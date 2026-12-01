@@ -71,7 +71,7 @@
 :root {
   /* ── oklch semantic tokens ──────────── */
   --primary:          var(--mf-primary-500);
-  --primary-fg:       oklch(0.12 0.03 250);
+  --primary-fg:       oklch(0.15 0.03 20);
   --primary-glow:     color-mix(in oklch, var(--mf-primary-500) 22%, transparent);
   --primary-glow-lg:  color-mix(in oklch, var(--mf-primary-500) 42%, transparent);
 
@@ -95,7 +95,7 @@
   --bg4: #162440;
   --bg5: #1c2e50;
 
-  --cyan:  #00d4ff;
+  --cyan:  #f23b3b;
   --cyan2: var(--mf-primary-600);
   --cyan3: rgba(0,212,255,.10);
   --cyan4: rgba(0,212,255,.05);
@@ -107,12 +107,12 @@
      Azul, índigo, roxo e rosa passam a ser o ciano da marca em três
      luminosidades. Verde, vermelho, âmbar e laranja ficam: ali a cor é o
      significado, e um crachá de erro em ciano não avisa ninguém de nada. */
-  --blue:   #00d4ff;
-  --blue2:  #00a8cc;
+  --blue:   #f23b3b;
+  --blue2:  #c42b2b;
   --blue3:  rgba(0,212,255,.12);
-  --indigo: #00a8cc;
-  --purple: #00c2ea;
-  --pink:   #00d4ff;
+  --indigo: #c42b2b;
+  --purple: #e85d5d;
+  --pink:   #f23b3b;
   --green:  #10b981;
   --red:    #f43f5e;
   --amber:  #f59e0b;
@@ -416,7 +416,7 @@ body {
 .drawer-group       { margin-bottom: 2px; }
 .drawer-group-label {
   font-family: var(--font-mono);
-  font-size: 9px; font-weight: 700; color: oklch(0.45 0.04 235);
+  font-size: 9px; font-weight: 700; color: oklch(0.55 0.10 26);
   letter-spacing: 2px; padding: 10px 10px 4px; text-transform: uppercase;
   transition: opacity .2s;
 }
@@ -436,7 +436,7 @@ body {
   border-color: oklch(1 0 0 / 0.05);
 }
 .drawer-item:hover svg {
-  color: oklch(0.9 0.02 220);
+  color: oklch(0.9 0.03 26);
   filter: drop-shadow(0 0 5px oklch(1 0 0 / 0.15));
   transition: color .18s, filter .18s;
 }
@@ -502,7 +502,7 @@ body {
 }
 .drawer-avatar {
   width: 32px; height: 32px; border-radius: 50%;
-  background: linear-gradient(135deg, var(--mf-primary-600), oklch(0.55 0.20 250));
+  background: linear-gradient(135deg, var(--mf-primary-600), oklch(0.50 0.21 18));
   display: flex; align-items: center; justify-content: center;
   font-size: 11px; font-weight: 700; color: #fff; flex-shrink: 0;
   box-shadow: 0 0 12px color-mix(in oklch, var(--mf-primary-500) 40%, transparent);
@@ -588,7 +588,7 @@ body {
   display: inline-flex; align-items: center; gap: 7px;
   padding: 8px 16px; border-radius: 9px; font-size: 13px; font-weight: 600;
   background: linear-gradient(135deg, var(--cyan2) 0%, var(--cyan) 100%);
-  color: oklch(0.12 0.03 250); border: none; cursor: pointer;
+  color: oklch(0.15 0.03 20); border: none; cursor: pointer;
   box-shadow: 0 0 18px var(--glow-sm), 0 2px 8px rgba(0,0,0,.3);
   transition: all .2s cubic-bezier(.4,0,.2,1);
   white-space: nowrap;
