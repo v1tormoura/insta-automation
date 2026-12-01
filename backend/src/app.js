@@ -70,7 +70,9 @@ app.use('/oauth', require('./routes/oauthRoutes'));
 app.use('/meta', require('./routes/metaCallbacksRoutes'));
 // Funil: link rastreado (/r/:codigo) e webhook do bot — públicos, autenticados pelo código/token.
 const funilRotas = require('./routes/funilRoutes');
+const presellRotas = require('./routes/presellRoutes');
 app.use(funilRotas.publico);
+app.use(presellRotas.publico);
 
 // ── Com login (JWT) ─────────────────────────────────────────────────────────
 app.use('/events',        auth, require('./routes/eventsRoutes'));
@@ -92,6 +94,7 @@ app.use('/insights',      auth, require('./routes/insightRoutes'));
 app.use('/analytics',     auth, require('./routes/analyticsRoutes'));
 app.use('/jobs',          auth, require('./routes/jobRoutes'));
 app.use('/funil',         auth, funilRotas.painel);
+app.use('/presell',       auth, presellRotas.painel);
 app.use('/meta-apps',     auth, require('./routes/metaAppRoutes'));
 app.use('/convites',      auth, require('./routes/convitesRoutes'));
 app.use('/usuarios',      auth, auth.soAdmin, require('./routes/usuariosRoutes'));
