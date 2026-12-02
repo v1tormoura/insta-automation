@@ -149,6 +149,7 @@ const ic = (children, w = 18) => (
 const ICONS = {
   variacoes: ic(<><path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></>),
   atividade: ic(<><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4l2 2"/></>),
+  presell:   ic(<><rect x='3' y='4' width='18' height='16' rx='3'/><circle cx='12' cy='9' r='2.2'/><path d='M8.5 16c.6-2 2-3 3.5-3s2.9 1 3.5 3'/></>),
   webhook:   ic(<><path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2"/><path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06"/><path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8"/></>),
   dashboard: ic(<><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>),
   posts:     ic(<><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></>),
@@ -227,6 +228,7 @@ const NAV_GROUPS = [
       { to: '/metricas-perfis', mod: 'metricas', label: 'Perfis',            sub: 'Seguidores e curtidas',  icon: ICONS.perfis      },
       { to: '/top-posts', mod: 'metricas',       label: 'Top Posts',         sub: 'Republique os melhores', icon: ICONS.topposts    },
       { to: '/webhook', mod: 'metricas',         label: 'Webhook',           sub: 'Leads e vendas do bot',  icon: ICONS.webhook     },
+      { to: '/presell', mod: 'metricas',         label: 'Presell',           sub: 'Página de link na bio',  icon: ICONS.presell     },
     ],
   },
   {

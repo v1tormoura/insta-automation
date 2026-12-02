@@ -31,6 +31,7 @@ const telas = {
   MediaLibrary: () => import('./pages/MediaLibrary'),
   Variacoes: () => import('./pages/Variacoes'),
   Webhook: () => import('./pages/Webhook'),
+  Presell: () => import('./pages/Presell'),
   Atividade: () => import('./pages/Atividade'),
   OAuthAccounts: () => import('./pages/OAuthAccounts'),
   ApiMeta: () => import('./pages/ApiMeta'),
@@ -57,6 +58,7 @@ const MinhaConta = lazy(telas.MinhaConta);
 const MediaLibrary = lazy(telas.MediaLibrary);
 const Variacoes = lazy(telas.Variacoes);
 const Webhook = lazy(telas.Webhook);
+const Presell = lazy(telas.Presell);
 const Atividade = lazy(telas.Atividade);
 const OAuthAccounts = lazy(telas.OAuthAccounts);
 import Login from './pages/Login';
@@ -172,6 +174,7 @@ export default function App() {
               <Route path="/importar"            element={<Navigate to="/variacoes" replace />} />
               <Route path="/variacoes"           element={<Variacoes />} />
               <Route path="/webhook"             element={<Webhook />} />
+              <Route path="/presell"             element={<Presell />} />
               <Route path="/atividade"           element={<Atividade />} />
               <Route path="/funil"               element={<Navigate to="/webhook" replace />} />
             </Routes>

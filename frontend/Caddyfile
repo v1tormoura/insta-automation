@@ -16,6 +16,13 @@ www.{$DOMAIN} {
 		}
 	}
 
+	# Presell publicado: DOMINIO/p/<endereço> é servido pelo app (página pública).
+	handle /p/* {
+		reverse_proxy app:3000 {
+			flush_interval -1
+		}
+	}
+
 	# O painel (React): qualquer rota desconhecida cai no index.html.
 	handle {
 		root * /srv

@@ -21,6 +21,8 @@ const publico = express.Router();
 const painel = express.Router();
 
 const baseDaApi = req => config.publicUrl || `${req.protocol}://${req.get('host')}`;
+/** Raiz pública do domínio (sem o /api): a página fica em DOMINIO/p/<slug>. */
+const raizPublica = req => baseDaApi(req).replace(/\/api$/, '');
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{1,46}[a-z0-9])?$/;
 const MAX_CONFIG_BYTES = 3 * 1024 * 1024;
 const MAX_PAGINAS = 50;
@@ -33,7 +35,7 @@ publico.get('/p/:slug', async (req, res) => {
   if (!pagina) return res.status(404).type('html').send('<meta charset=utf-8><body style="font-family:sans-serif;background:#0b0b12;color:#fff;display:grid;place-items:center;height:100vh;margin:0">Página não encontrada.</body>');
   sql`insert into presell_eventos ${sql({ paginaId: pagina.id, tipo: 'visita' })}`.catch(() => {});
   const cfg = presell.normalizarConfig(pagina.config);
-  const base = baseDaApi(req);
+  const base = raizPublica(req);
   const html = presell.construirHtml(cfg, { linkDe: c => `${base}/p/${slug}/c/${c.id}` });
   res.type('html').send(html);
 });
@@ -73,10 +75,11 @@ async function estatisticas(ids) {
 }
 
 function formatar(p, base, stats) {
+  const raiz = base.replace(/\/api$/, '');
   return {
     id: p.id, nome: p.nome, template: p.template, config: p.config,
     slug: p.slug, publicada: p.publicada,
-    url: p.publicada && p.slug ? `${base}/p/${p.slug}` : null,
+    url: p.publicada && p.slug ? `${raiz}/p/${p.slug}` : null,
     stats: stats || { views7d: 0, clicks7d: 0, views30d: 0, clicks30d: 0, byCard: {} },
     criadoEm: p.criadoEm, atualizadoEm: p.atualizadoEm,
   };
