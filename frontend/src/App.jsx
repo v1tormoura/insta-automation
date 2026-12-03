@@ -18,10 +18,7 @@ const telas = {
   Scheduler: () => import('./pages/Scheduler'),
   Logs: () => import('./pages/Logs'),
   Legends: () => import('./pages/Legends'),
-  Health: () => import('./pages/Health'),
   Stories: () => import('./pages/Stories'),
-  Loop: () => import('./pages/Loop'),
-  JobManager: () => import('./pages/JobManager'),
   ConfigNotificacoes: () => import('./pages/ConfigNotificacoes'),
   ConectarGuiado: () => import('./pages/ConectarGuiado'),
   TopPosts: () => import('./pages/TopPosts'),
@@ -29,11 +26,9 @@ const telas = {
   MetricasDosPerfis: () => import('./pages/MetricasDosPerfis'),
   MinhaConta: () => import('./pages/MinhaConta'),
   MediaLibrary: () => import('./pages/MediaLibrary'),
-  Variacoes: () => import('./pages/Variacoes'),
   Webhook: () => import('./pages/Webhook'),
   Presell: () => import('./pages/Presell'),
   Atividade: () => import('./pages/Atividade'),
-  OAuthAccounts: () => import('./pages/OAuthAccounts'),
   ApiMeta: () => import('./pages/ApiMeta'),
   Usuarios: () => import('./pages/Usuarios'),
 };
@@ -44,10 +39,7 @@ const Posts = lazy(telas.Posts);
 const Scheduler = lazy(telas.Scheduler);
 const Logs = lazy(telas.Logs);
 const Legends = lazy(telas.Legends);
-const Health = lazy(telas.Health);
 const Stories = lazy(telas.Stories);
-const Loop = lazy(telas.Loop);
-const JobManager = lazy(telas.JobManager);
 const ConfigNotificacoes = lazy(telas.ConfigNotificacoes);
 import OAuthCallback from './pages/OAuthCallback';
 const ConectarGuiado = lazy(telas.ConectarGuiado);
@@ -56,11 +48,9 @@ const Performance = lazy(telas.Performance);
 const MetricasDosPerfis = lazy(telas.MetricasDosPerfis);
 const MinhaConta = lazy(telas.MinhaConta);
 const MediaLibrary = lazy(telas.MediaLibrary);
-const Variacoes = lazy(telas.Variacoes);
 const Webhook = lazy(telas.Webhook);
 const Presell = lazy(telas.Presell);
 const Atividade = lazy(telas.Atividade);
-const OAuthAccounts = lazy(telas.OAuthAccounts);
 import Login from './pages/Login';
 import Termos from './pages/Termos';
 import Privacidade from './pages/Privacidade';
@@ -156,10 +146,7 @@ export default function App() {
               <Route path="/scheduler"    element={<Scheduler />} />
               <Route path="/logs"         element={<Logs />} />
               <Route path="/legends"      element={<Legends />} />
-              <Route path="/health"       element={<Health />} />
               <Route path="/stories"      element={<Stories />} />
-              <Route path="/loop"         element={<Loop />} />
-              <Route path="/jobs"         element={<JobManager />} />
               <Route path="/campaigns/*"    element={<Navigate to="/" replace />} />
               <Route path="/settings/notificacoes" element={<ConfigNotificacoes />} />
               <Route path="/top-posts"      element={<TopPosts />} />
@@ -169,14 +156,13 @@ export default function App() {
               <Route path="/minha-conta"    element={<MinhaConta />} />
               <Route path="/api-meta"       element={<SoAdmin><ApiMeta /></SoAdmin>} />
               <Route path="/usuarios"       element={<SoAdmin><Usuarios /></SoAdmin>} />
-              <Route path="/oauth-contas"   element={<OAuthAccounts />} />
               <Route path="/biblioteca"          element={<MediaLibrary />} />
-              <Route path="/importar"            element={<Navigate to="/variacoes" replace />} />
-              <Route path="/variacoes"           element={<Variacoes />} />
               <Route path="/webhook"             element={<Webhook />} />
               <Route path="/presell"             element={<Presell />} />
               <Route path="/atividade"           element={<Atividade />} />
               <Route path="/funil"               element={<Navigate to="/webhook" replace />} />
+              {/* Rotas antigas (telas removidas: loop, jobs, saúde, variações, oauth) caem no painel. */}
+              <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
             </Suspense>
             </LimiteDeRota>

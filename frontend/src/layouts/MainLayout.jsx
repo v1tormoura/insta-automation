@@ -205,9 +205,7 @@ const NAV_GROUPS = [
     title: 'PUBLICAR',
     items: [
       { to: '/posts', mod: 'publicar',         label: 'Postar',       sub: 'Criar e agendar',        icon: ICONS.posts     },
-      { to: '/loop', mod: 'publicar',          label: 'Loop',         sub: 'Ciclos contínuos',       icon: ICONS.loop      },
       { to: '/stories', mod: 'publicar',       label: 'Stories',      sub: 'Publicar em massa',      icon: ICONS.stories   },
-      { to: '/jobs', mod: 'jobs',              label: 'Execuções',    sub: 'Lotes em andamento',     icon: ICONS.jobs      },
       { to: '/scheduler', mod: 'jobs',         label: 'Agendamentos', sub: 'Calendário de posts',    icon: ICONS.scheduler },
     ],
   },
@@ -216,7 +214,6 @@ const NAV_GROUPS = [
     title: 'CONTEÚDO',
     items: [
       { to: '/biblioteca', mod: 'publicar',      label: 'Biblioteca',     sub: 'Mídias e pastas',     icon: ICONS.media       },
-      { to: '/variacoes', mod: 'publicar',       label: 'Variações',      sub: 'Formatos e conversão',   icon: ICONS.variacoes },
       { to: '/legends', mod: 'publicar',         label: 'Legendas',       sub: 'Textos salvos',       icon: ICONS.legends     },
     ],
   },
@@ -237,8 +234,6 @@ const NAV_GROUPS = [
     title: 'CONTAS',
     items: [
       { to: '/accounts', mod: 'contas',     label: 'Contas',      sub: 'Gerenciar contas',     icon: ICONS.accounts },
-      { to: '/health', mod: 'contas',       label: 'Saúde',       sub: 'Status das contas',    icon: ICONS.health   },
-      { to: '/oauth-contas', mod: 'contas', label: 'OAuth',       sub: 'Conexões por conta',   icon: ICONS.oauth    },
     ],
   },
   {

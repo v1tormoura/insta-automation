@@ -8,7 +8,7 @@ import {
   Clock3, Flame, FolderOpen, HeartPulse, Layers3,
   Plus, RefreshCw, Send,
   ShieldCheck,
-  Play, Repeat2, ListVideo, Eye, Timer,
+  ListVideo, Eye, Timer,
 } from 'lucide-react';
 /* O gráfico usa o recharts (~350 KB): carrega à parte, depois dos números. */
 const GraficoDePrevisao = lazy(() => import('../components/GraficoDePrevisao'));
@@ -497,140 +497,6 @@ function QueuePanel({ d, accountStats }) {
 }
 
 /* ══════════════════════════════════════════════════════
-   ── LOOPS EM EXECUÇÃO
-   ══════════════════════════════════════════════════════ */
-function LoopsPanel({ loops }) {
-  const activeLoops = useMemo(() => loops.filter(l => l.status === 'ativo'), [loops]);
-
-  const grouped = useMemo(() => {
-    const map = {};
-    for (const loop of activeLoops) {
-      for (const acc of (loop.accounts || [])) {
-        const k = acc.id || acc;
-        if (!map[k]) map[k] = { account: acc, loops: [] };
-        map[k].loops.push(loop);
-      }
-    }
-    return Object.values(map);
-  }, [activeLoops]);
-
-  const totalRemaining = useMemo(() => activeLoops.reduce((s, l) => {
-    const total = l.mediaFiles?.length || 0;
-    if (total === 0) return s;
-    // currentIndex é a próxima RODADA desta volta; cada uma leva simultaneousLimit mídias.
-    const feitas = Math.min(total, (l.currentIndex || 0) * Math.max(1, l.simultaneousLimit || 1));
-    return s + (total - feitas);
-  }, 0), [activeLoops]);
-
-  const fmtNext = l => {
-    const proxima = l.nextPostAt || l.nextRunAt;
-    if (proxima) {
-      const diff = new Date(proxima) - Date.now();
-      if (diff <= 0) return 'agora';
-      const m = Math.round(diff / 60000);
-      return `em ${m}m`;
-    }
-    return `${l.intervalMinutes || '—'}m`;
-  };
-
-  return (
-    <div style={{ ...card, display:'flex', flexDirection:'column', borderColor:'color-mix(in oklch, var(--mf-mod-publicar) 12%, transparent)' }} className="lift">
-      {/* purple ambient orb */}
-      <div style={{ position:'absolute', top:-60, right:-40, width:180, height:180, borderRadius: 'var(--mf-r-full)', background:'radial-gradient(circle,color-mix(in oklch, var(--mf-mod-publicar) 8%, transparent),transparent 70%)', pointerEvents:'none' }} />
-      <div style={{ position:'absolute', top:0, left:20, right:20, height:1, background:'linear-gradient(90deg,transparent,color-mix(in oklch, var(--mf-primary-500) 55%, transparent),transparent)' }} />
-
-      {/* Header */}
-      <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'12px 16px', borderBottom:'1px solid var(--mf-border-subtle)', flexShrink:0 }}>
-        <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-          <div style={{ width:28, height:28, borderRadius: 'var(--mf-r-sm)', background:'color-mix(in oklch, var(--mf-mod-publicar) 10%, transparent)', border:'1px solid color-mix(in oklch, var(--mf-mod-publicar) 22%, transparent)', display:'flex', alignItems:'center', justifyContent:'center' }}>
-            <Repeat2 size={13} style={{ color:'var(--mf-mod-publicar)' }} />
-          </div>
-          <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', fontWeight:700, letterSpacing:'.12em', color:'var(--mf-text-2)', textTransform:'uppercase' }}>Loops em execução</span>
-        </div>
-        <Link to="/loop" style={{ display:'flex', alignItems:'center', gap:4, fontSize: 'var(--mf-t-micro)', color:'var(--mf-text-3)', textDecoration:'none', padding:'2px 8px', borderRadius: 'var(--mf-r-sm)', border:'1px solid var(--mf-border)', background:'var(--mf-border-subtle)', transition:'all .15s' }}
-          onMouseEnter={e => { e.currentTarget.style.color='var(--mf-mod-publicar)'; e.currentTarget.style.borderColor='color-mix(in oklch, var(--mf-mod-publicar) 25%, transparent)'; }}
-          onMouseLeave={e => { e.currentTarget.style.color='var(--mf-text-3)'; e.currentTarget.style.borderColor='var(--mf-border)'; }}
-        >Gerenciar <ChevronRight size={12} /></Link>
-      </div>
-
-      {/* Summary hero */}
-      <div style={{ padding:'12px 16px 12px', borderBottom:'1px solid var(--mf-border-subtle)', flexShrink:0, position:'relative' }}>
-        <div style={{ display:'flex', alignItems:'baseline', gap:10 }}>
-          <div style={{ fontSize:42, fontWeight:800, letterSpacing:'-2px', lineHeight:1, background:'linear-gradient(135deg,var(--mf-mod-publicar),var(--mf-mod-publicar),var(--mf-primary-500))', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent', backgroundClip:'text', fontVariantNumeric:'tabular-nums' }}>
-            <NumberTicker value={totalRemaining} />
-          </div>
-          <div style={{ fontSize: 'var(--mf-t-xs)', color:'var(--mf-text-3)', lineHeight:1.4 }}>
-            reels<br/>restantes
-          </div>
-        </div>
-        <div style={{ display:'flex', alignItems:'center', gap:6, marginTop:8 }}>
-          <span style={{ display:'inline-flex', alignItems:'center', gap:5, background:'color-mix(in oklch, var(--mf-mod-publicar) 10%, transparent)', border:'1px solid color-mix(in oklch, var(--mf-mod-publicar) 22%, transparent)', borderRadius: 'var(--mf-r-xl)', padding:'2px 8px', fontSize: 'var(--mf-t-micro)', fontWeight:700, color:'var(--mf-mod-publicar)' }}>
-            <Play size={9} style={{ fill:'var(--mf-mod-publicar)' }} />{activeLoops.length} loop(s) ativo(s)
-          </span>
-          {grouped.length > 0 && (
-            <span style={{ fontSize: 'var(--mf-t-micro)', color:'var(--mf-text-3)' }}>{grouped.length} conta(s)</span>
-          )}
-        </div>
-      </div>
-
-      {/* Per-account list */}
-      <div style={{ flex:1, overflow:'auto', padding:'4px 0' }}>
-        {grouped.length === 0 ? (
-          <div style={{ display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', height:120, color:'var(--mf-text-3)', gap:8 }}>
-            <Repeat2 size={24} opacity={.2} />
-            <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', letterSpacing:'.06em' }}>NENHUM LOOP ATIVO</span>
-          </div>
-        ) : (
-          grouped.slice(0, 8).map(({ account, loops: al }, gi) => {
-            const loop      = al[0];
-            const total     = loop.mediaFiles?.length || 0;
-            const sent      = loop.postsCount || 0;
-            const cyclePos  = total > 0 ? sent % total : 0;
-            const remaining = total > 0 ? total - cyclePos : 0;
-            const pct       = total > 0 ? Math.round(cyclePos / total * 100) : 0;
-            const avatarSrc = account.avatar ? `${API_BASE}${account.avatar}` : null;
-            const isDone    = remaining === 0;
-
-            return (
-              <motion.div key={account.id || gi} initial={{ opacity:0, x:6 }} animate={{ opacity:1, x:0 }} transition={{ delay:gi*.04 }}
-                style={{ padding:'8px 16px', borderBottom:'1px solid var(--mf-border-subtle)', transition:'background .15s' }}
-                onMouseEnter={e => e.currentTarget.style.background='color-mix(in oklch, var(--mf-mod-publicar) 3%, transparent)'}
-                onMouseLeave={e => e.currentTarget.style.background='transparent'}
-              >
-                <div style={{ display:'flex', alignItems:'center', gap:10 }}>
-                  <div style={{ width:32, height:32, borderRadius: 'var(--mf-r-full)', overflow:'hidden', border:`1.5px solid ${isDone?'color-mix(in oklch, var(--mf-success-500) 35%, transparent)':'color-mix(in oklch, var(--mf-mod-publicar) 30%, transparent)'}`, flexShrink:0, background:'var(--mf-surface-1)', display:'flex', alignItems:'center', justifyContent:'center' }}>
-                    {avatarSrc
-                      ? <img src={avatarSrc} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} onError={e => { e.target.style.display='none'; }} />
-                      : <span style={{ fontSize: 'var(--mf-t-xs)', fontWeight:700, color: isDone?'var(--mf-success-500)':'var(--mf-mod-publicar)' }}>{(account.username||'?')[0].toUpperCase()}</span>
-                    }
-                  </div>
-                  <div style={{ flex:1, minWidth:0 }}>
-                    <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:6 }}>
-                      <div style={{ fontSize: 'var(--mf-t-xs)', fontWeight:700, color:'var(--mf-text)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>@{account.username}</div>
-                      <div style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-xs)', fontWeight:800, color: isDone?'var(--mf-success-500)':'var(--mf-mod-publicar)', flexShrink:0, fontVariantNumeric:'tabular-nums' }}>{cyclePos}/{total}</div>
-                    </div>
-                    <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginTop:2 }}>
-                      <span style={{ fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', maxWidth:'60%' }}>{loop.name}</span>
-                      <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', color: isDone?'var(--mf-success-500)':'color-mix(in oklch, var(--mf-mod-publicar) 70%, transparent)' }}>
-                        {isDone ? 'ciclo concluído' : `${remaining} · ${fmtNext(loop)}`}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                <div style={{ marginTop:7, height:3, background:'var(--mf-border)', borderRadius: 'var(--mf-r-xs)', overflow:'hidden' }}>
-                  <motion.div initial={{ width:0 }} animate={{ width:`${pct}%` }} transition={{ duration:.7, ease }}
-                    style={{ height:'100%', borderRadius: 'var(--mf-r-xs)', background: isDone ? 'linear-gradient(90deg,var(--mf-success-500),var(--mf-success-500))' : 'linear-gradient(90deg,var(--mf-primary-600),var(--mf-mod-publicar))', boxShadow: isDone ? '0 0 8px color-mix(in oklch, var(--mf-success-500) 50%, transparent)' : '0 0 8px color-mix(in oklch, var(--mf-mod-publicar) 50%, transparent)' }} />
-                </div>
-              </motion.div>
-            );
-          })
-        )}
-      </div>
-    </div>
-  );
-}
-
-/* ══════════════════════════════════════════════════════
    ── TOP CONTAS · VISUALIZAÇÕES
    ══════════════════════════════════════════════════════ */
 const MEDALS = ['🥇','🥈','🥉'];
@@ -893,7 +759,6 @@ export default function Dashboard() {
   const [data,          setData]          = useState(null);
   const [accountStats,  setAccountStats]  = useState([]);
   const [topInsights,   setTopInsights]   = useState([]);
-  const [loops,         setLoops]         = useState([]);
   const [syncingIns,    setSyncingIns]    = useState(false);
   const [refreshing,    setRefreshing]    = useState(false);
   const [period,        setPeriod]        = useState(7);
@@ -911,23 +776,22 @@ export default function Dashboard() {
     finally { setPrimeiraCarga(false); } }, []);
   const loadStats   = useCallback(async () => { try { const r = await api.get('/dashboard/account-stats');                                 setAccountStats(r.data||[]); } catch { /* segue sem este dado */ } }, []);
   const loadInsights= useCallback(async () => { try { const r = await api.get('/insights', { params:{ period:'30d', limit:6 } });          setTopInsights(r.data?.insights||[]); } catch { /* segue sem este dado */ } }, []);
-  const loadLoops   = useCallback(async () => { try { const r = await api.get('/loops');                                                    setLoops(r.data||[]); }  catch { /* segue sem este dado */ } }, []);
 
   loadRef.current = load;
 
-  useEffect(() => { load(); loadStats(); loadInsights(); loadLoops(); }, [load, loadStats, loadInsights, loadLoops]);
+  useEffect(() => { load(); loadStats(); loadInsights(); }, [load, loadStats, loadInsights]);
   useEffect(() => {
-    const id = setInterval(() => { loadRef.current?.(); loadStats(); loadInsights(); loadLoops(); }, 15_000);
+    const id = setInterval(() => { loadRef.current?.(); loadStats(); loadInsights(); }, 15_000);
     return () => clearInterval(id);
-  }, [loadStats, loadInsights, loadLoops]);
+  }, [loadStats, loadInsights]);
 
-  useServerEvents(['posts','accounts','jobs','stories','insights'], () => {
-    loadRef.current?.(); loadStats(); loadInsights(); loadLoops();
+  useServerEvents(['posts','accounts','stories','insights'], () => {
+    loadRef.current?.(); loadStats(); loadInsights();
   });
 
   const handleRefresh = () => {
     setRefreshing(true);
-    Promise.all([load(), loadStats(), loadInsights(), loadLoops()]).finally(() => {
+    Promise.all([load(), loadStats(), loadInsights()]).finally(() => {
       setTimeout(() => setRefreshing(false), 600);
       avisar('success', 'Dados sincronizados');
     });
@@ -1106,11 +970,10 @@ export default function Dashboard() {
           <LivePostsPanel />
         </BlurFade>
 
-        {/* ── FILA · LOOPS · TOP CONTAS ── */}
+        {/* ── FILA · TOP CONTAS ── */}
         <BlurFade delay={0.1} inView>
-          <div className="dash-main-panels">
+          <div className="dash-main-panels dash-main-panels--2">
             <QueuePanel d={d} accountStats={accountStats} />
-            <LoopsPanel loops={loops} />
             <TopViewsRanking d={d} />
           </div>
         </BlurFade>

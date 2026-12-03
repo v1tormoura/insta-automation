@@ -416,6 +416,8 @@
   gap: 12px;
   align-items: start;
 }
+/* Sem o painel de Loops: duas colunas (Fila + Top Contas). */
+.dash-main-panels--2 { grid-template-columns: 1fr 1.15fr; }
 
 /* ── Responsive ──────────────────────────────────────── */
 @media (max-width: 1450px) { .bottom-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } }

@@ -64,5 +64,32 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js', { scope: '/' })
       .catch(err => console.warn('[SW] não registrou:', err.message));
+
+    /* ── Limpeza do app antigo (publicador) cacheado no aparelho ──────────
+       Quando o domínio trocou de app, o PWA anterior ficou instalado em
+       muitos celulares: um service worker que intercepta `fetch` e caches do
+       workbox servem a CASCA VELHA — e o menu/telas não atualizam, por mais
+       que a gente faça deploy. O sintoma clássico é "no mobile não abre o
+       menu": é o app antigo em cache, não o novo.
+
+       O SW do Nexora NÃO usa cache nenhum (ver public/sw.js), então apagar
+       todos os caches e remover qualquer service worker que não seja o nosso
+       é seguro — e faz o app novo aparecer no próximo carregamento. Roda uma
+       vez por aparelho e depois vira no-op (não há mais o que limpar). */
+    (async () => {
+      try {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        for (const reg of regs) {
+          const url = reg.active?.scriptURL || reg.waiting?.scriptURL || reg.installing?.scriptURL || '';
+          if (url && !url.endsWith('/sw.js')) await reg.unregister();
+        }
+      } catch { /* navegador sem suporte / sem permissão */ }
+      try {
+        if ('caches' in window) {
+          const chaves = await caches.keys();
+          await Promise.all(chaves.map(k => caches.delete(k)));
+        }
+      } catch { /* idem */ }
+    })();
   });
 }
