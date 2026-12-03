@@ -5,7 +5,7 @@ import Segmentado from '../components/Segmentado';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   AlertTriangle, ChevronDown, ChevronRight, Users2,
-  Clock3, Flame, FolderOpen, HeartPulse, Layers3,
+  Clock3, Flame, FolderOpen, Layers3,
   Plus, RefreshCw, Send,
   ShieldCheck,
   ListVideo, Eye, Timer,
@@ -97,9 +97,9 @@ const PERIODS = [
 
 const quickActions = [
   { title: 'Postar agora',  subtitle: 'Nova publicação manual',         icon: Send,      to: '/posts'     },
-  { title: 'Loop',          subtitle: 'Ciclo contínuo de filas',        icon: RefreshCw, to: '/loop'      },
+  { title: 'Agendamentos',  subtitle: 'Calendário de posts',            icon: Clock3,    to: '/scheduler' },
   { title: 'Stories',       subtitle: 'Publicar para todos os stories', icon: Plus,      to: '/stories'   },
-  { title: 'Saúde',         subtitle: 'Diagnóstico das contas',         icon: HeartPulse,to: '/health'    },
+  { title: 'Contas',        subtitle: 'Perfis e conexões',              icon: Users2,    to: '/accounts'  },
 ];
 
 /* ── AvatarChip ── */
@@ -538,9 +538,55 @@ function TopViewsRanking({ d }) {
         >Top posts <ChevronRight size={12} /></Link>
       </div>
 
-      {/* Ranking list */}
+      {/* ── Pódio: top 3 (1º no centro, elevado, com destaque dourado) ── */}
+      {(() => {
+        const top = list.slice(0, 3);
+        const ordem = [1, 0, 2]; // 2º à esquerda, 1º no centro, 3º à direita
+        const avatarDe = a => a?.avatar
+          ? (a.avatar.startsWith('/uploads') ? `${API_BASE}${a.avatar}` : proxyImg(a.avatar))
+          : null;
+        return (
+          <div style={{ display:'flex', alignItems:'flex-end', justifyContent:'center', gap:8, padding:'20px 14px 16px' }}>
+            {ordem.map(pos => {
+              const acc = top[pos];
+              if (!acc) return <div key={`vazio-${pos}`} style={{ flex:1, maxWidth:120 }} />;
+              const first = pos === 0;
+              const url = avatarDe(acc);
+              const rc = ['var(--mf-warning-500)','var(--mf-text-2)','#cd7c3a'][pos];
+              const sz = first ? 54 : 42;
+              return (
+                <motion.div key={acc.accountId || pos}
+                  initial={{ opacity:0, y:12 }} animate={{ opacity:1, y:0 }} transition={{ duration:.4, delay:pos*.06, ease }}
+                  style={{ flex:1, maxWidth:first?150:120, display:'flex', flexDirection:'column', alignItems:'center', textAlign:'center',
+                    padding: first ? '14px 8px 12px' : '10px 8px 10px', marginBottom: first ? 0 : 10,
+                    borderRadius:'var(--mf-r-lg)',
+                    border:`1px solid ${first ? 'color-mix(in oklch, var(--mf-warning-500) 45%, transparent)' : 'var(--mf-border)'}`,
+                    background: first
+                      ? 'linear-gradient(180deg, color-mix(in oklch, var(--mf-warning-500) 16%, transparent), color-mix(in oklch, var(--mf-warning-500) 4%, transparent), transparent)'
+                      : 'var(--mf-surface-1)',
+                    boxShadow: first ? '0 0 22px color-mix(in oklch, var(--mf-warning-500) 22%, transparent)' : 'none',
+                  }}>
+                  <div style={{ fontSize: first?22:18, lineHeight:1, marginBottom:6 }}>{MEDALS[pos]}</div>
+                  <div style={{ width:sz, height:sz, borderRadius:'var(--mf-r-full)', overflow:'hidden', flexShrink:0,
+                    border:`2px solid ${rc}`, background:'var(--mf-surface-2)', display:'flex', alignItems:'center', justifyContent:'center',
+                    boxShadow: first ? '0 0 14px color-mix(in oklch, var(--mf-warning-500) 40%, transparent)' : 'none' }}>
+                    {url
+                      ? <img src={url} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} onError={e => { e.target.style.display='none'; }} />
+                      : <span style={{ fontSize: first?20:16, fontWeight:800, color:rc }}>{(acc.username||'?')[0].toUpperCase()}</span>}
+                  </div>
+                  <div style={{ marginTop:8, fontSize: first?13:12, fontWeight:700, color: first?'#ffe9a0':'var(--mf-text)', maxWidth:'100%', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>@{acc.username}</div>
+                  <div style={{ marginTop:3, fontSize: first?18:15, fontWeight:800, letterSpacing:'-0.5px', fontVariantNumeric:'tabular-nums', color: first?'var(--mf-warning-500)':'var(--mf-mod, var(--mf-accent-500))' }}>{fmtK(acc.totalViews||0)}</div>
+                  <div style={{ fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', color:'var(--mf-text-3)' }}>views</div>
+                </motion.div>
+              );
+            })}
+          </div>
+        );
+      })()}
+
+      {/* Ranking (4º em diante) */}
       <div>
-        {list.map((acc, i) => {
+        {list.slice(3).map((acc, i0) => { const i = i0 + 3;
           const views    = acc.totalViews || 0;
           const pct      = Math.round((views / maxViews) * 100);
           const isTop3   = i < 3;
