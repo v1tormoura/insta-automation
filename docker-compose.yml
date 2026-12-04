@@ -1,10 +1,14 @@
-# Tudo na VPS: a API (com a fila) e o painel com HTTPS automático (Caddy).
-# O banco fica no Supabase.
+# Tudo na VPS: a API (com a fila), o painel com HTTPS automático (Caddy) e o
+# banco Postgres NA PRÓPRIA VPS (rápido, <1ms por consulta).
 #
-#   cp .env.example .env   # e preencha
+#   cp .env.example .env         # e preencha (inclusive DB_PASSWORD)
 #   docker compose up -d --build
 #
 # Painel em https://DOMAIN e API em https://DOMAIN/api.
+#
+# Por que o banco é local: com o Supabase longe da VPS (~200ms por consulta),
+# o painel fazia dezenas de idas e voltas e empacava no "Carregando". Com o
+# Postgres aqui do lado, cada tela monta na hora.
 
 x-log: &log
   logging:
@@ -20,6 +24,10 @@ services:
     environment:
       PUBLIC_URL: https://${DOMAIN:?defina DOMAIN no .env}/api
       FRONTEND_URL: https://${DOMAIN}
+      # Banco na própria VPS. Esta linha tem PRIORIDADE sobre o DATABASE_URL
+      # do .env (o Supabase antigo fica ignorado). O backend detecta "@db" como
+      # local e dispensa SSL automaticamente.
+      DATABASE_URL: postgresql://postgres:${DB_PASSWORD:?defina DB_PASSWORD no .env}@db:5432/insta
     volumes:
       # Biblioteca de mídia e arquivos processados. A Meta baixa daqui.
       - uploads:/app/uploads
@@ -27,6 +35,24 @@ services:
     # APP_PORT muda a porta local quando a 3000 já está em uso.
     ports:
       - "127.0.0.1:${APP_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    <<: *log
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD no .env}
+      POSTGRES_DB: insta
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d insta"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   web:
     <<: *log
@@ -51,3 +77,4 @@ volumes:
   uploads:
   caddy_data:
   caddy_config:
+  pgdata:
