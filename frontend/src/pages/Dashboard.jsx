@@ -17,6 +17,19 @@ import { avisar } from '../services/avisos';
 import { getUsuario } from '../services/auth';
 import { MetricaLinha, ListaDeMetricas } from '../components/Metrica';
 import FilaDePostagens from '../components/FilaDePostagens';
+import ProgressRing from '../components/viz/ProgressRing';
+
+/** Barra de proporção das contas (ativas × restantes), estilo publicador. */
+function BarraDeContas({ ativas = 0, total = 0 }) {
+  const inativas = Math.max(0, total - ativas);
+  if (total <= 0) return null;
+  return (
+    <div style={{ display: 'flex', height: 7, width: '100%', gap: 3 }} aria-hidden>
+      {ativas > 0 && <span style={{ flexGrow: ativas, borderRadius: 'var(--mf-r-full)', background: 'var(--mf-success-500)' }} />}
+      {inativas > 0 && <span style={{ flexGrow: inativas, borderRadius: 'var(--mf-r-full)', background: 'var(--mf-border-strong)' }} />}
+    </div>
+  );
+}
 import { useServerEvents } from '../services/useServerEvents';
 import { NumberTicker } from '../components/magicui/number-ticker';
 import { BlurFade } from '../components/magicui/blur-fade';
@@ -157,7 +170,7 @@ function SelectBtn({ active, onClick, children }) {
    • a linha ganha o ponto final destacado, que é onde o olho procura "agora";
    • o tamanho do número responde ao PRÓPRIO card (cqw), então o mesmo
      componente serve a uma coluna estreita e a um bloco largo. */
-function MetricCard({ title, value, meta, orbType = 'cyan', spark = [], delay = 0, Icone }) {
+function MetricCard({ title, value, meta, orbType = 'cyan', spark = [], delay = 0, Icone, ring, barra }) {
   /* `orbType` nomeava um matiz ("violet"), não um significado — e por isso o
      contador de ERROS aparecia em violeta, a cor de publicação, sem nada
      que dissesse "isto é um problema". Os nomes de intenção entram aqui e
@@ -223,6 +236,7 @@ function MetricCard({ title, value, meta, orbType = 'cyan', spark = [], delay = 
             <NumberTicker value={Number(String(value).replace(/\D/g, '')) || 0} />
           </div>
         </div>
+        {ring && <div style={{ marginLeft: 'auto', alignSelf: 'center' }}>{ring}</div>}
       </div>
 
       <div className="metric-card__pe">
@@ -246,6 +260,7 @@ function MetricCard({ title, value, meta, orbType = 'cyan', spark = [], delay = 
           </svg>
         )}
       </div>
+      {barra && <div style={{ padding: '0 var(--mf-4) var(--mf-4)' }}>{barra}</div>}
     </motion.article>
   );
 }
@@ -963,15 +978,17 @@ export default function Dashboard() {
               que os quatro faziam. */}
           <MetricCard title="CONTAS ATIVAS"  value={fmt(d.activeAccounts)}
             meta={(d.totalAccounts || 0) > (d.activeAccounts || 0) ? `de ${fmt(d.totalAccounts)} conectadas` : 'todas conectadas'}
-            orbType="cyan" spark={[]} delay={0} Icone={Users2} />
+            orbType="cyan" spark={[]} delay={0} Icone={Users2}
+            barra={<BarraDeContas ativas={d.activeAccounts || 0} total={d.totalAccounts || 0} />} />
           <MetricCard title="POSTAGENS HOJE" value={fmt(d.postsToday)}
             meta={d.dailyPostLimit > 0 ? `meta ${fmt(d.dailyPostLimit)}` : ''}
             orbType="warm" spark={sparkDaily} delay={.06} Icone={Send} />
           <MetricCard title="ERROS HOJE"     value={fmt(d.errorsToday)}
-            /* Curto porque o rodapé trunca em 510px — medido na tela. E diz
-               ONDE olhar, que é o que falta quando o número não é zero. */
-            meta={d.errorsToday > 0 ? 'ver em Execuções' : 'nenhum erro'}
-            orbType="erro" spark={sparkErrors} delay={.12} Icone={AlertTriangle} />
+            meta={d.errorsToday > 0 ? 'ver no histórico' : `sucesso ${d.successRate ?? 100}% (geral)`}
+            orbType="erro" spark={sparkErrors} delay={.12} Icone={AlertTriangle}
+            ring={<ProgressRing value={(d.successRate ?? 100) / 100} size={46} stroke={5} color="var(--mf-success-500)" label="Taxa de sucesso das publicações">
+              <span style={{ fontSize: '10px', fontWeight: 800, fontFamily: 'var(--mf-mono)', color: 'var(--mf-success-500)' }}>{d.successRate ?? 100}%</span>
+            </ProgressRing>} />
           <MetricCard title="FILA"           value={fmt(filaTotal)}
             meta={filaTotal === 0 ? 'nada esperando' : (d.processingPosts > 0 ? `${fmt(d.processingPosts)} saindo agora` : 'aguardando o intervalo')}
             orbType="fila" spark={[]} delay={.18} Icone={Layers3} />
