@@ -399,14 +399,7 @@ export default function ApiMeta() {
             <FormField label="Meta App ID" value={form.appId} onChange={v => setForm(f => ({ ...f, appId: v }))} placeholder="Ex: 1234567890123456" required hint="developers.facebook.com → Seu App → Configurações → Básico → App ID" />
             <FormField label={editId ? 'Meta App Secret (deixe vazio para não alterar)' : 'Meta App Secret'} value={form.appSecret} onChange={v => setForm(f => ({ ...f, appSecret: v }))} placeholder="••••••••••••••••" type="password" required={!editId} hint="developers.facebook.com → Configurações → Básico → App Secret → Mostrar" />
 
-            <div style={{ borderTop: '1px solid var(--border)', margin: '16px 0' }} />
-            <div style={{ fontSize: 'var(--mf-t-micro)', fontWeight: 700, color: 'var(--mf-text-3)', letterSpacing: .5, marginBottom: 14, textTransform: 'uppercase' }}>Campos opcionais</div>
-
-            <FormField label="Instagram App ID (sub-app separado)" value={form.instagramAppId} onChange={v => setForm(f => ({ ...f, instagramAppId: v }))} placeholder="Ex: 9876543210987654" hint="Se você tem um sub-app exclusivo para Instagram Business Login" />
-            <FormField label={editId ? 'Instagram App Secret (deixe vazio para não alterar)' : 'Instagram App Secret'} value={form.instagramAppSecret} onChange={v => setForm(f => ({ ...f, instagramAppSecret: v }))} placeholder="••••••••••••••••" type="password" />
-            <FormField label="Meta Login Config ID (opcional)" value={form.loginConfigId} onChange={v => setForm(f => ({ ...f, loginConfigId: v }))} placeholder="deixe vazio para login padrão" hint="Apenas necessário se você criou uma configuração de login customizada" />
-
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 8 }}>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20 }}>
               <button onClick={closeForm} style={{ padding: '8px 16px', borderRadius: 'var(--mf-r-md)', border: '1px solid var(--border)', background: 'transparent', color: 'var(--mf-text-2)', fontSize: 'var(--mf-t-sm)', fontWeight: 600, cursor: 'pointer' }}>Cancelar</button>
               <button
                 onClick={saveForm}
