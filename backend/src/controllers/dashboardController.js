@@ -309,3 +309,31 @@ exports.getLivePosts = async (req, res) => {
     completed: concluidos,
   });
 };
+
+/* ── Top usuários por visualização (30 dias) — só o administrador ─────────────
+   O mesmo ranking de clientes do painel antigo (publicador: TopUsersSection):
+   soma as views das contas de cada usuário e ordena. */
+exports.getTopUsuarios = async (req, res) => {
+  if (req.user?.papel !== 'admin') return res.json([]);
+  const linhas = await sql`
+    select u.id, u.nome, u.email, u.avatar,
+      coalesce(iv.total_views, 0)::int as total_views,
+      coalesce(iv.total_likes, 0)::int as total_likes,
+      coalesce(ac.contas, 0)::int as contas
+    from usuarios u
+    left join (
+      select usuario_id,
+             sum(video_views) as total_views,
+             sum(like_count)  as total_likes
+      from insights
+      where posted_at >= now() - interval '30 days' and media_type <> 'STORY'
+      group by usuario_id
+    ) iv on iv.usuario_id = u.id
+    left join (
+      select usuario_id, count(*) as contas from accounts group by usuario_id
+    ) ac on ac.usuario_id = u.id
+    where u.status = 'ativo'
+    order by coalesce(iv.total_views, 0) desc, u.created_at asc
+    limit 10`;
+  res.json(linhas);
+};

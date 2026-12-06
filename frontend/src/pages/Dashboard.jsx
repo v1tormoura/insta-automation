@@ -516,166 +516,231 @@ function QueuePanel({ d, accountStats }) {
    ══════════════════════════════════════════════════════ */
 const MEDALS = ['🥇','🥈','🥉'];
 
+/* Ranking "top players" ordenável, no estilo do publicador (RankingPanel):
+   abas (Views / Curtidas / Posts), pódio dos 3 primeiros e lista do 4º em
+   diante com barra comparada ao líder. Constante no módulo (estável). */
+const SORTS_CONTAS = [
+  { key: 'views',    label: 'Views',    val: a => a.totalViews || 0, fmt: fmtK,        unit: 'views'    },
+  { key: 'curtidas', label: 'Curtidas', val: a => a.totalLikes || 0, fmt: fmtK,        unit: 'curtidas' },
+  { key: 'posts',    label: 'Posts',    val: a => a.totalPosts || 0, fmt: v => fmt(v), unit: 'posts'    },
+];
+const valDeConta = k => (SORTS_CONTAS.find(s => s.key === k) || SORTS_CONTAS[0]).val;
+
 function TopViewsRanking({ d }) {
-  const list     = useMemo(() => (d.avgEngagementByAccount || []).slice(0, 9), [d.avgEngagementByAccount]);
-  const maxViews = useMemo(() => Math.max(...list.map(a => a.totalViews || 0), 1), [list]);
-  const totalV   = useMemo(() => list.reduce((s,a) => s+(a.totalViews||0), 0), [list]);
+  const SORTS = SORTS_CONTAS;
+  const [sortKey, setSortKey] = useState('views');
+  const sort = SORTS.find(s => s.key === sortKey) || SORTS[0];
+
+  const list = useMemo(() => {
+    const val = valDeConta(sortKey);
+    const arr = [...(d.avgEngagementByAccount || [])];
+    arr.sort((a, b) => val(b) - val(a));
+    return arr.slice(0, 8);
+  }, [d.avgEngagementByAccount, sortKey]);
+  const maxV   = useMemo(() => Math.max(...list.map(valDeConta(sortKey)), 1), [list, sortKey]);
+  const totalV = useMemo(() => { const val = valDeConta(sortKey); return list.reduce((s, a) => s + val(a), 0); }, [list, sortKey]);
+
+  const avatarDe = a => a?.avatar
+    ? (a.avatar.startsWith('/uploads') ? `${API_BASE}${a.avatar}` : proxyImg(a.avatar))
+    : null;
 
   if (list.length === 0) return (
     <div style={{ ...card, padding:'32px', textAlign:'center', color:'var(--mf-text-3)' }}>
       <Eye size={28} style={{ marginBottom:10, opacity:.18 }} />
-      <div style={{ fontSize: 'var(--mf-t-sm)' }}>Nenhum dado. Faça Sync em Top Posts.</div>
+      <div style={{ fontSize:'var(--mf-t-sm)' }}>Sem métricas nos últimos 30 dias. Faça Sync em Top Posts.</div>
     </div>
   );
 
-  const rankColor = i => ['var(--mf-warning-500)','var(--mf-text-3)','#cd7c3a'][i] || 'var(--mf-border-strong)';
+  const top = list.slice(0, 3);
+  const rest = list.slice(3);
+  const ordem = [1, 0, 2]; // 2º à esquerda, 1º no centro, 3º à direita
 
   return (
     <div style={{ ...card, overflow:'hidden', borderColor:'color-mix(in oklch, var(--mf-warning-500) 10%, transparent)' }} className="lift">
-      {/* gold ambient */}
-      <div style={{ position:'absolute', top:-50, right:-40, width:160, height:160, borderRadius: 'var(--mf-r-full)', background:'radial-gradient(circle,color-mix(in oklch, var(--mf-warning-500) 7%, transparent),transparent 70%)', pointerEvents:'none' }} />
+      <div style={{ position:'absolute', top:-50, right:-40, width:160, height:160, borderRadius:'var(--mf-r-full)', background:'radial-gradient(circle,color-mix(in oklch, var(--mf-warning-500) 7%, transparent),transparent 70%)', pointerEvents:'none' }} />
       <div style={{ position:'absolute', top:0, left:20, right:20, height:1, background:'linear-gradient(90deg,transparent,oklch(0.85 0.15 80 / 0.5),transparent)' }} />
 
       {/* Header */}
       <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'12px 16px', borderBottom:'1px solid var(--mf-border-subtle)' }}>
         <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-          <div style={{ width:28, height:28, borderRadius: 'var(--mf-r-sm)', background:'color-mix(in oklch, var(--mf-warning-500) 10%, transparent)', border:'1px solid color-mix(in oklch, var(--mf-warning-500) 22%, transparent)', display:'flex', alignItems:'center', justifyContent:'center' }}>
+          <div style={{ width:28, height:28, borderRadius:'var(--mf-r-sm)', background:'color-mix(in oklch, var(--mf-warning-500) 10%, transparent)', border:'1px solid color-mix(in oklch, var(--mf-warning-500) 22%, transparent)', display:'flex', alignItems:'center', justifyContent:'center' }}>
             <Eye size={13} style={{ color:'var(--mf-warning-500)' }} />
           </div>
           <div>
-            <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', fontWeight:700, letterSpacing:'.12em', color:'var(--mf-text-2)', textTransform:'uppercase', display:'block' }}>Top Contas · Views</span>
-            <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)', letterSpacing:'.04em' }}>30 DIAS · {fmtK(totalV)} TOTAL</span>
+            <span style={{ fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', fontWeight:700, letterSpacing:'.12em', color:'var(--mf-text-2)', textTransform:'uppercase', display:'block' }}>Top Contas</span>
+            <span style={{ fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', color:'var(--mf-text-3)', letterSpacing:'.04em' }}>RANKING · 30 DIAS · {fmtK(totalV)} {sort.unit.toUpperCase()}</span>
           </div>
         </div>
-        <Link to="/top-posts" style={{ display:'flex', alignItems:'center', gap:4, fontSize: 'var(--mf-t-micro)', color:'var(--mf-text-3)', textDecoration:'none', padding:'2px 8px', borderRadius: 'var(--mf-r-sm)', border:'1px solid var(--mf-border)', background:'var(--mf-border-subtle)', transition:'all .15s' }}
-          onMouseEnter={e => { e.currentTarget.style.color='var(--mf-warning-500)'; e.currentTarget.style.borderColor='color-mix(in oklch, var(--mf-warning-500) 25%, transparent)'; }}
-          onMouseLeave={e => { e.currentTarget.style.color='var(--mf-text-3)'; e.currentTarget.style.borderColor='var(--mf-border)'; }}
-        >Top posts <ChevronRight size={12} /></Link>
+        <Link to="/top-posts" style={{ display:'flex', alignItems:'center', gap:4, fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)', textDecoration:'none', padding:'2px 8px', borderRadius:'var(--mf-r-sm)', border:'1px solid var(--mf-border)', background:'var(--mf-border-subtle)' }}>Top posts <ChevronRight size={12} /></Link>
       </div>
 
-      {/* ── Pódio: top 3 (1º no centro, elevado, com destaque dourado) ── */}
-      {(() => {
-        const top = list.slice(0, 3);
-        const ordem = [1, 0, 2]; // 2º à esquerda, 1º no centro, 3º à direita
-        const avatarDe = a => a?.avatar
-          ? (a.avatar.startsWith('/uploads') ? `${API_BASE}${a.avatar}` : proxyImg(a.avatar))
-          : null;
-        return (
-          <div style={{ display:'flex', alignItems:'flex-end', justifyContent:'center', gap:8, padding:'20px 14px 16px' }}>
-            {ordem.map(pos => {
-              const acc = top[pos];
-              if (!acc) return <div key={`vazio-${pos}`} style={{ flex:1, maxWidth:120 }} />;
-              const first = pos === 0;
-              const url = avatarDe(acc);
-              const rc = ['var(--mf-warning-500)','var(--mf-text-2)','#cd7c3a'][pos];
-              const sz = first ? 54 : 42;
-              return (
-                <motion.div key={acc.accountId || pos}
-                  initial={{ opacity:0, y:12 }} animate={{ opacity:1, y:0 }} transition={{ duration:.4, delay:pos*.06, ease }}
-                  style={{ flex:1, maxWidth:first?150:120, display:'flex', flexDirection:'column', alignItems:'center', textAlign:'center',
-                    padding: first ? '14px 8px 12px' : '10px 8px 10px', marginBottom: first ? 0 : 10,
-                    borderRadius:'var(--mf-r-lg)',
-                    border:`1px solid ${first ? 'color-mix(in oklch, var(--mf-warning-500) 45%, transparent)' : 'var(--mf-border)'}`,
-                    background: first
-                      ? 'linear-gradient(180deg, color-mix(in oklch, var(--mf-warning-500) 16%, transparent), color-mix(in oklch, var(--mf-warning-500) 4%, transparent), transparent)'
-                      : 'var(--mf-surface-1)',
-                    boxShadow: first ? '0 0 22px color-mix(in oklch, var(--mf-warning-500) 22%, transparent)' : 'none',
-                  }}>
-                  <div style={{ fontSize: first?22:18, lineHeight:1, marginBottom:6 }}>{MEDALS[pos]}</div>
-                  <div style={{ width:sz, height:sz, borderRadius:'var(--mf-r-full)', overflow:'hidden', flexShrink:0,
-                    border:`2px solid ${rc}`, background:'var(--mf-surface-2)', display:'flex', alignItems:'center', justifyContent:'center',
-                    boxShadow: first ? '0 0 14px color-mix(in oklch, var(--mf-warning-500) 40%, transparent)' : 'none' }}>
-                    {url
-                      ? <img src={url} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} onError={e => { e.target.style.display='none'; }} />
-                      : <span style={{ fontSize: first?20:16, fontWeight:800, color:rc }}>{(acc.username||'?')[0].toUpperCase()}</span>}
-                  </div>
-                  <div style={{ marginTop:8, fontSize: first?13:12, fontWeight:700, color: first?'#ffe9a0':'var(--mf-text)', maxWidth:'100%', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>@{acc.username}</div>
-                  <div style={{ marginTop:3, fontSize: first?18:15, fontWeight:800, letterSpacing:'-0.5px', fontVariantNumeric:'tabular-nums', color: first?'var(--mf-warning-500)':'var(--mf-mod, var(--mf-accent-500))' }}>{fmtK(acc.totalViews||0)}</div>
-                  <div style={{ fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', color:'var(--mf-text-3)' }}>views</div>
-                </motion.div>
-              );
-            })}
-          </div>
-        );
-      })()}
-
-      {/* Ranking (4º em diante) */}
-      <div>
-        {list.slice(3).map((acc, i0) => { const i = i0 + 3;
-          const views    = acc.totalViews || 0;
-          const pct      = Math.round((views / maxViews) * 100);
-          const isTop3   = i < 3;
-          const isTop    = i === 0;
-          const rc       = rankColor(i);
-          const avatarUrl = acc.avatar
-            ? (acc.avatar.startsWith('/uploads') ? `${API_BASE}${acc.avatar}` : proxyImg(acc.avatar))
-            : null;
-
+      {/* Abas de ordenação (top players) */}
+      <div style={{ display:'flex', gap:6, padding:'12px 16px 2px' }}>
+        {SORTS.map(s => {
+          const on = s.key === sortKey;
           return (
-            <motion.div key={acc.accountId || i}
-              whileHover={{ background: isTop ? 'color-mix(in oklch, var(--mf-warning-500) 3%, transparent)' : 'var(--mf-border-subtle)' }}
-              transition={{ duration:.15 }}
-              style={{
-                padding: isTop ? '11px 16px 9px' : '9px 16px 7px',
-                borderBottom: i < list.length-1 ? '1px solid var(--mf-border-subtle)' : 'none',
-                borderLeft: isTop ? '2px solid color-mix(in oklch, var(--mf-warning-500) 50%, transparent)' : isTop3 ? `2px solid ${rc}40` : '2px solid transparent',
-                background: isTop ? 'linear-gradient(90deg,color-mix(in oklch, var(--mf-warning-500) 3%, transparent),transparent)' : 'transparent',
-              }}
-            >
-              <div style={{ display:'flex', alignItems:'center', gap:10 }}>
-                {/* rank */}
-                <div style={{ width:22, textAlign:'center', flexShrink:0 }}>
-                  {isTop3
-                    ? <span style={{ fontSize: 'var(--mf-t-body)', lineHeight:1 }}>{MEDALS[i]}</span>
-                    : <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', fontWeight:700, color:'var(--mf-border-strong)' }}>{String(i+1).padStart(2,'0')}</span>
-                  }
-                </div>
+            <button key={s.key} onClick={() => setSortKey(s.key)}
+              style={{ flex:1, padding:'6px 4px', borderRadius:'var(--mf-r-md)', cursor:'pointer', fontSize:'var(--mf-t-micro)', fontWeight:700, letterSpacing:'.04em',
+                border:`1px solid ${on ? 'color-mix(in oklch, var(--mf-warning-500) 45%, transparent)' : 'var(--mf-border)'}`,
+                background: on ? 'color-mix(in oklch, var(--mf-warning-500) 14%, transparent)' : 'transparent',
+                color: on ? 'var(--mf-warning-500)' : 'var(--mf-text-3)', transition:'all .15s' }}>
+              {s.label}
+            </button>
+          );
+        })}
+      </div>
 
-                {/* avatar */}
-                <div style={{ width: isTop?34:28, height: isTop?34:28, borderRadius: 'var(--mf-r-full)', overflow:'hidden', flexShrink:0,
-                  border:`${isTop?'2px':'1.5px'} solid ${isTop?'color-mix(in oklch, var(--mf-warning-500) 50%, transparent)':'var(--mf-border-strong)'}`,
-                  background:'var(--mf-surface-1)', display:'flex', alignItems:'center', justifyContent:'center',
-                  boxShadow: isTop ? '0 0 12px color-mix(in oklch, var(--mf-warning-500) 30%, transparent)' : 'none',
-                  transition:'all .2s',
-                }}>
-                  {avatarUrl
-                    ? <img src={avatarUrl} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} onError={e => { e.target.style.display='none'; }} />
-                    : <span style={{ fontSize: isTop?13:11, fontWeight:700, color: isTop?'var(--mf-warning-500)':'var(--mf-mod, var(--mf-accent-500))' }}>{(acc.username||'?')[0].toUpperCase()}</span>
-                  }
-                </div>
-
-                {/* info */}
-                <div style={{ flex:1, minWidth:0 }}>
-                  <div style={{ fontSize: isTop?13:12, fontWeight:700, color: isTop?'#ffe9a0':'var(--mf-text)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>
-                    @{acc.username}
-                  </div>
-                  <div style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)', marginTop:2, letterSpacing:'.03em' }}>
-                    {acc.totalPosts} posts · {fmtK(acc.avgViews)}/post
-                  </div>
-                </div>
-
-                {/* views */}
-                <div style={{ textAlign:'right', flexShrink:0 }}>
-                  <div style={{ fontSize: isTop?18:14, fontWeight:800, letterSpacing:'-0.5px', fontVariantNumeric:'tabular-nums',
-                    color: isTop?'var(--mf-warning-500)':'var(--mf-mod, var(--mf-accent-500))',
-                    textShadow: isTop ? '0 0 16px color-mix(in oklch, var(--mf-warning-500) 50%, transparent)' : '0 0 10px color-mix(in oklch, var(--mf-mod-contas) 30%, transparent)',
-                  }}>{fmtK(views)}</div>
-                  <div style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)', marginTop:1 }}>views</div>
-                </div>
+      {/* Pódio — top 3 */}
+      <div style={{ display:'flex', alignItems:'flex-end', justifyContent:'center', gap:8, padding:'14px 14px 12px' }}>
+        {ordem.map(pos => {
+          const acc = top[pos];
+          if (!acc) return <div key={`v-${pos}`} style={{ flex:1, maxWidth:120 }} />;
+          const first = pos === 0;
+          const url = avatarDe(acc);
+          const rc = ['var(--mf-warning-500)','var(--mf-text-2)','#cd7c3a'][pos];
+          const sz = first ? 54 : 42;
+          return (
+            <motion.div key={acc.accountId || pos} initial={{ opacity:0, y:12 }} animate={{ opacity:1, y:0 }} transition={{ duration:.4, delay:pos*.06, ease }}
+              style={{ flex:1, maxWidth:first?150:120, display:'flex', flexDirection:'column', alignItems:'center', textAlign:'center',
+                padding:first?'14px 8px 12px':'10px 8px 10px', marginBottom:first?0:10, borderRadius:'var(--mf-r-lg)',
+                border:`1px solid ${first ? 'color-mix(in oklch, var(--mf-warning-500) 45%, transparent)' : 'var(--mf-border)'}`,
+                background:first ? 'linear-gradient(180deg, color-mix(in oklch, var(--mf-warning-500) 16%, transparent), color-mix(in oklch, var(--mf-warning-500) 4%, transparent), transparent)' : 'var(--mf-surface-1)',
+                boxShadow:first ? '0 0 22px color-mix(in oklch, var(--mf-warning-500) 22%, transparent)' : 'none' }}>
+              <div style={{ fontSize:first?22:18, lineHeight:1, marginBottom:6 }}>{MEDALS[pos]}</div>
+              <div style={{ width:sz, height:sz, borderRadius:'var(--mf-r-full)', overflow:'hidden', flexShrink:0, border:`2px solid ${rc}`, background:'var(--mf-surface-2)', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:first ? '0 0 14px color-mix(in oklch, var(--mf-warning-500) 40%, transparent)' : 'none' }}>
+                {url ? <img src={url} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} onError={e => { e.target.style.display='none'; }} /> : <span style={{ fontSize:first?20:16, fontWeight:800, color:rc }}>{(acc.username||'?')[0].toUpperCase()}</span>}
               </div>
-
-              {/* bar */}
-              <div style={{ marginTop:6, height: isTop?3:2, background:'var(--mf-border-subtle)', borderRadius: 'var(--mf-r-xs)', overflow:'hidden', marginLeft:22+10+(isTop?34:28)+10 }}>
-                <motion.div initial={{ width:0 }} animate={{ width:`${pct}%` }} transition={{ duration:.65, delay:i*.04, ease }}
-                  style={{ height:'100%', borderRadius: 'var(--mf-r-xs)',
-                    background: isTop ? 'linear-gradient(90deg,var(--mf-warning-500),var(--mf-warning-500),var(--mf-mod, var(--mf-accent-500)))' : isTop3 ? `${rc}` : 'color-mix(in oklch, var(--mf-mod-contas) 45%, transparent)',
-                    boxShadow: isTop ? '0 0 8px color-mix(in oklch, var(--mf-warning-500) 50%, transparent)' : 'none',
-                  }} />
-              </div>
+              <div style={{ marginTop:8, fontSize:first?13:12, fontWeight:700, color:first?'#ffe9a0':'var(--mf-text)', maxWidth:'100%', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>@{acc.username}</div>
+              <div style={{ marginTop:3, fontSize:first?18:15, fontWeight:800, letterSpacing:'-0.5px', fontVariantNumeric:'tabular-nums', color:first?'var(--mf-warning-500)':'var(--mf-mod, var(--mf-accent-500))' }}>{sort.fmt(sort.val(acc))}</div>
+              <div style={{ fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', color:'var(--mf-text-3)' }}>{sort.unit}</div>
             </motion.div>
           );
         })}
       </div>
+
+      {/* Lista do 4º em diante, com barra comparada ao líder */}
+      {rest.length > 0 && (
+        <div style={{ padding:'0 12px 12px', display:'flex', flexDirection:'column', gap:6 }}>
+          {rest.map((acc, i) => {
+            const v = sort.val(acc);
+            const pct = Math.round((v / maxV) * 100);
+            const url = avatarDe(acc);
+            return (
+              <div key={acc.accountId || i} style={{ display:'flex', alignItems:'center', gap:10, padding:'7px 10px', borderRadius:'var(--mf-r-md)', border:'1px solid var(--mf-border-subtle)', background:'var(--mf-surface-1)' }}>
+                <span style={{ width:18, textAlign:'center', fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', fontWeight:700, color:'var(--mf-text-3)' }}>{i + 4}</span>
+                <div style={{ width:28, height:28, borderRadius:'var(--mf-r-full)', overflow:'hidden', flexShrink:0, border:'1.5px solid var(--mf-border-strong)', background:'var(--mf-surface-2)', display:'flex', alignItems:'center', justifyContent:'center' }}>
+                  {url ? <img src={url} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} onError={e => { e.target.style.display='none'; }} /> : <span style={{ fontSize:11, fontWeight:700, color:'var(--mf-mod, var(--mf-accent-500))' }}>{(acc.username||'?')[0].toUpperCase()}</span>}
+                </div>
+                <div style={{ flex:1, minWidth:0 }}>
+                  <div style={{ fontSize:12, fontWeight:700, color:'var(--mf-text)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>@{acc.username}</div>
+                  <div style={{ marginTop:4, height:3, background:'var(--mf-border-subtle)', borderRadius:'var(--mf-r-full)', overflow:'hidden' }}>
+                    <div style={{ height:'100%', width:`${Math.max(3,pct)}%`, borderRadius:'var(--mf-r-full)', background:'linear-gradient(90deg, var(--mf-warning-500), var(--mf-mod, var(--mf-accent-500)))' }} />
+                  </div>
+                </div>
+                <div style={{ textAlign:'right', flexShrink:0, fontFamily:'var(--mf-mono)', fontSize:13, fontWeight:800, color:'var(--mf-text)', fontVariantNumeric:'tabular-nums' }}>{sort.fmt(v)}</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Nota */}
+      <div style={{ margin:'0 12px 12px', padding:'8px 12px', borderRadius:'var(--mf-r-md)', border:'1px solid var(--mf-border-subtle)', background:'var(--mf-surface-1)', fontSize:'var(--mf-t-nano)', color:'var(--mf-text-3)', lineHeight:1.5 }}>
+        Total em 30 dias · Reels e feed. Ordene por Views, Curtidas ou Posts.
+      </div>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════
+   ── TOP USUÁRIOS · VISUALIZAÇÕES (só o administrador)
+   ══════════════════════════════════════════════════════
+   O ranking de clientes do painel antigo (publicador: TopUsersSection):
+   soma as views das contas de cada usuário, pódio + lista. */
+function TopUsuariosPanel() {
+  const [lista, setLista] = useState([]);
+  const [pronto, setPronto] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    api.get('/dashboard/top-usuarios')
+      .then(({ data }) => { if (vivo) { setLista(Array.isArray(data) ? data : []); setPronto(true); } })
+      .catch(() => { if (vivo) setPronto(true); });
+    return () => { vivo = false; };
+  }, []);
+  if (!pronto || lista.length === 0) return null;
+
+  const maxV = Math.max(...lista.map(u => u.totalViews || 0), 1);
+  const ini = n => (String(n || '?').trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('') || '?').toUpperCase();
+  const nomeDe = u => u.nome || u.email || 'Usuário';
+  const avatarDe = u => u.avatar ? (u.avatar.startsWith('/uploads') ? `${API_BASE}${u.avatar}` : proxyImg(u.avatar)) : null;
+  const top = lista.slice(0, 3);
+  const rest = lista.slice(3);
+  const ordem = [1, 0, 2];
+
+  return (
+    <div style={{ ...card, overflow:'hidden', borderColor:'color-mix(in oklch, var(--mf-mod-metricas) 12%, transparent)' }} className="lift">
+      <div style={{ position:'absolute', top:0, left:20, right:20, height:1, background:'linear-gradient(90deg,transparent,color-mix(in oklch, var(--mf-mod-metricas) 50%, transparent),transparent)' }} />
+      <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'12px 16px', borderBottom:'1px solid var(--mf-border-subtle)' }}>
+        <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+          <div style={{ width:28, height:28, borderRadius:'var(--mf-r-sm)', background:'color-mix(in oklch, var(--mf-mod-metricas) 12%, transparent)', border:'1px solid color-mix(in oklch, var(--mf-mod-metricas) 24%, transparent)', display:'flex', alignItems:'center', justifyContent:'center' }}>
+            <Users2 size={13} style={{ color:'var(--mf-mod-metricas)' }} />
+          </div>
+          <div>
+            <span style={{ fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', fontWeight:700, letterSpacing:'.12em', color:'var(--mf-text-2)', textTransform:'uppercase', display:'block' }}>Top Usuários · Visualizações</span>
+            <span style={{ fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', color:'var(--mf-text-3)', letterSpacing:'.04em' }}>RANKING DO SISTEMA · 30 DIAS</span>
+          </div>
+        </div>
+        <Link to="/usuarios" style={{ display:'flex', alignItems:'center', gap:4, fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)', textDecoration:'none', padding:'2px 8px', borderRadius:'var(--mf-r-sm)', border:'1px solid var(--mf-border)', background:'var(--mf-border-subtle)' }}>Usuários <ChevronRight size={12} /></Link>
+      </div>
+
+      {/* Pódio */}
+      <div style={{ display:'flex', alignItems:'flex-end', justifyContent:'center', gap:8, padding:'16px 14px 12px' }}>
+        {ordem.map(pos => {
+          const u = top[pos];
+          if (!u) return <div key={`v-${pos}`} style={{ flex:1, maxWidth:120 }} />;
+          const first = pos === 0;
+          const url = avatarDe(u);
+          const rc = ['var(--mf-warning-500)','var(--mf-text-2)','#cd7c3a'][pos];
+          const sz = first ? 54 : 42;
+          return (
+            <div key={u.id || pos} style={{ flex:1, maxWidth:first?150:120, display:'flex', flexDirection:'column', alignItems:'center', textAlign:'center', padding:first?'14px 8px 12px':'10px 8px 10px', marginBottom:first?0:10, borderRadius:'var(--mf-r-lg)', border:`1px solid ${first ? 'color-mix(in oklch, var(--mf-mod-metricas) 45%, transparent)' : 'var(--mf-border)'}`, background:first ? 'linear-gradient(180deg, color-mix(in oklch, var(--mf-mod-metricas) 16%, transparent), color-mix(in oklch, var(--mf-mod-metricas) 4%, transparent), transparent)' : 'var(--mf-surface-1)', boxShadow:first ? '0 0 22px color-mix(in oklch, var(--mf-mod-metricas) 22%, transparent)' : 'none' }}>
+              <div style={{ fontSize:first?22:18, lineHeight:1, marginBottom:6 }}>{MEDALS[pos]}</div>
+              <div style={{ width:sz, height:sz, borderRadius:'var(--mf-r-full)', overflow:'hidden', flexShrink:0, border:`2px solid ${rc}`, background:'var(--mf-surface-2)', display:'flex', alignItems:'center', justifyContent:'center' }}>
+                {url ? <img src={url} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} onError={e=>{e.target.style.display='none';}} /> : <span style={{ fontSize:first?18:14, fontWeight:800, color:rc }}>{ini(nomeDe(u))}</span>}
+              </div>
+              <div style={{ marginTop:8, fontSize:first?13:12, fontWeight:700, color:'var(--mf-text)', maxWidth:'100%', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{nomeDe(u)}</div>
+              <div style={{ marginTop:3, fontSize:first?18:15, fontWeight:800, letterSpacing:'-0.5px', fontVariantNumeric:'tabular-nums', color:'var(--mf-mod-metricas)' }}>{fmtK(u.totalViews||0)}</div>
+              <div style={{ fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', color:'var(--mf-text-3)' }}>views · {u.contas||0} conta(s)</div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Lista do 4º em diante */}
+      {rest.length > 0 && (
+        <div style={{ padding:'0 12px 12px', display:'flex', flexDirection:'column', gap:6 }}>
+          {rest.map((u, i) => {
+            const v = u.totalViews || 0;
+            const pct = Math.round((v / maxV) * 100);
+            const url = avatarDe(u);
+            return (
+              <div key={u.id || i} style={{ display:'flex', alignItems:'center', gap:10, padding:'7px 10px', borderRadius:'var(--mf-r-md)', border:'1px solid var(--mf-border-subtle)', background:'var(--mf-surface-1)' }}>
+                <span style={{ width:18, textAlign:'center', fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', fontWeight:700, color:'var(--mf-text-3)' }}>{i + 4}</span>
+                <div style={{ width:28, height:28, borderRadius:'var(--mf-r-full)', overflow:'hidden', flexShrink:0, border:'1.5px solid var(--mf-border-strong)', background:'var(--mf-surface-2)', display:'flex', alignItems:'center', justifyContent:'center' }}>
+                  {url ? <img src={url} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} onError={e=>{e.target.style.display='none';}} /> : <span style={{ fontSize:11, fontWeight:700, color:'var(--mf-mod-metricas)' }}>{ini(nomeDe(u))}</span>}
+                </div>
+                <div style={{ flex:1, minWidth:0 }}>
+                  <div style={{ fontSize:12, fontWeight:700, color:'var(--mf-text)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{nomeDe(u)}</div>
+                  <div style={{ marginTop:4, height:3, background:'var(--mf-border-subtle)', borderRadius:'var(--mf-r-full)', overflow:'hidden' }}>
+                    <div style={{ height:'100%', width:`${Math.max(3,pct)}%`, borderRadius:'var(--mf-r-full)', background:'linear-gradient(90deg, var(--mf-mod-metricas), var(--mf-primary-500))' }} />
+                  </div>
+                </div>
+                <div style={{ textAlign:'right', flexShrink:0, fontFamily:'var(--mf-mono)', fontSize:13, fontWeight:800, color:'var(--mf-text)', fontVariantNumeric:'tabular-nums' }}>{fmtK(v)}</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -1040,6 +1105,13 @@ export default function Dashboard() {
             <TopViewsRanking d={d} />
           </div>
         </BlurFade>
+
+        {/* ── TOP USUÁRIOS · VISUALIZAÇÕES (só o administrador) ── */}
+        {getUsuario()?.papel === 'admin' && (
+          <BlurFade delay={0.11} inView>
+            <TopUsuariosPanel />
+          </BlurFade>
+        )}
 
         {/* ── Quick actions ── */}
         <section className="quick-grid">

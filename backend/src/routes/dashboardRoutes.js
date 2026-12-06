@@ -1,10 +1,11 @@
 const router = require('express').Router();
 
-const { getDashboard, getAccountStats, getLivePosts } = require('../controllers/dashboardController');
+const { getDashboard, getAccountStats, getLivePosts, getTopUsuarios } = require('../controllers/dashboardController');
 
 router.get('/', getDashboard);
 router.get('/account-stats', getAccountStats);
 router.get('/live-posts', getLivePosts);
+router.get('/top-usuarios', getTopUsuarios);
 
 /* Mapa do Dashboard: audiência por estado (demografia oficial da Meta). */
 router.get('/audiencia-estados', async (req, res) => {
