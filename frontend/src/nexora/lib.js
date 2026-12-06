@@ -45,13 +45,15 @@ export function formatRelative(iso) {
 
 export const fmtBRL = v => Number(v || 0).toLocaleString(LOCALE, { style: 'currency', currency: 'BRL' });
 
-/* Fotos: as do painel (/uploads) vêm da API; as do Instagram passam pelo proxy de imagem. */
+/* Fotos (como utils/avatar.js): o CDN do Instagram recusa hotlink, então
+   endereço externo passa pelo /image-proxy da API; caminho relativo
+   (foto que o próprio insta guardou, ex. /uploads/avatars/...) é da API. */
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 export function imageUrl(url) {
   if (!url) return null;
-  if (url.startsWith('/uploads/')) return `${API_BASE}${url}`;
   if (url.startsWith('data:') || url.startsWith('blob:')) return url;
-  return `${API_BASE}/image-proxy?url=${encodeURIComponent(url)}`;
+  if (url.startsWith('http')) return `${API_BASE}/image-proxy?url=${encodeURIComponent(url)}`;
+  return `${API_BASE}${url.startsWith('/') ? '' : '/'}${url}`;
 }
 
 /* ── Ranking de usuários (features/ranking/parts.tsx) ─────────────────── */
