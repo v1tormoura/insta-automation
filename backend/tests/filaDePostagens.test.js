@@ -303,11 +303,15 @@ describe('a ligação com o resto do sistema', () => {
     expect(tela).toContain("api.post('/posts/fila/limpar')");
   });
 
-  test('o painel está no dashboard', () => {
-    /* Um componente perfeito que ninguém renderiza. */
-    const dash = ler('../../frontend/src/pages/Dashboard.jsx');
-    expect(dash).toContain("import FilaDePostagens from '../components/FilaDePostagens'");
-    expect(dash).toContain('<FilaDePostagens />');
+  test('o painel tem tela própria (Publicar → Fila)', () => {
+    /* Um componente perfeito que ninguém renderiza. Saiu do Dashboard quando
+       ele virou o do Nexora antigo, que também guarda a fila numa tela só dela. */
+    const tela = ler('../../frontend/src/pages/Fila.jsx');
+    expect(tela).toContain("import FilaDePostagens from '../components/FilaDePostagens'");
+    expect(tela).toContain('<FilaDePostagens />');
+    const app = ler('../../frontend/src/App.jsx');
+    expect(app).toContain("import('./pages/Fila')");
+    expect(app).toContain('<Route path="/fila"');
   });
 });
 

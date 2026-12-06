@@ -31,6 +31,8 @@ const telas = {
   Atividade: () => import('./pages/Atividade'),
   ApiMeta: () => import('./pages/ApiMeta'),
   Usuarios: () => import('./pages/Usuarios'),
+  Ranking: () => import('./pages/Ranking'),
+  Fila: () => import('./pages/Fila'),
 };
 
 const Dashboard = lazy(telas.Dashboard);
@@ -56,6 +58,8 @@ import Termos from './pages/Termos';
 import Privacidade from './pages/Privacidade';
 const ApiMeta = lazy(telas.ApiMeta);
 const Usuarios = lazy(telas.Usuarios);
+const Ranking = lazy(telas.Ranking);
+const Fila = lazy(telas.Fila);
 import { isAuthenticated, isAdmin } from './services/auth';
 
 /* Depois que a primeira tela aparece, as outras são baixadas em segundo
@@ -143,6 +147,7 @@ export default function App() {
               <Route path="/"             element={<Dashboard />} />
               <Route path="/accounts"     element={<Accounts />} />
               <Route path="/posts"        element={<Posts />} />
+              <Route path="/fila"         element={<Fila />} />
               <Route path="/scheduler"    element={<Scheduler />} />
               <Route path="/logs"         element={<Logs />} />
               <Route path="/legends"      element={<Legends />} />
@@ -156,6 +161,7 @@ export default function App() {
               <Route path="/minha-conta"    element={<MinhaConta />} />
               <Route path="/api-meta"       element={<SoAdmin><ApiMeta /></SoAdmin>} />
               <Route path="/usuarios"       element={<SoAdmin><Usuarios /></SoAdmin>} />
+              <Route path="/admin/ranking"  element={<SoAdmin><Ranking /></SoAdmin>} />
               <Route path="/biblioteca"          element={<MediaLibrary />} />
               <Route path="/webhook"             element={<Webhook />} />
               <Route path="/presell"             element={<Presell />} />

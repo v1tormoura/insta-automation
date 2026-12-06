@@ -17,6 +17,7 @@
 /* ── Core imports ────────────────────────────────────── */
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./nexora/nexora.css";
 
 /* ── Tailwind v4 theme ───────────────────────────────── */
 @theme {
@@ -176,7 +177,10 @@
 /* ════════════════════════════════════════════════════════
    BASE
    ════════════════════════════════════════════════════════ */
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+/* Fora das telas do Nexora (`.nx`): fora de camada, este reset vence toda classe
+   de espaçamento do Tailwind (`p-5`, `mt-2`, `space-y-4`), que elas usam. Lá o
+   preflight do Tailwind já zera margem e padding. `:where` não muda a especificidade. */
+:where(:not(.nx, .nx *)), :where(:not(.nx, .nx *))::before, :where(:not(.nx, .nx *))::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 html { height: 100%; overflow-x: hidden; overscroll-behavior-x: none; }
 body {

@@ -13,7 +13,10 @@
   -webkit-font-smoothing: antialiased;
 }
 [data-mf] *, [data-mf] *::before, [data-mf] *::after { box-sizing: border-box; }
-[data-mf] button { font: inherit; color: inherit; }
+/* Fora das telas do Nexora (`.nx`): lá os botões usam as classes do Tailwind
+   (`text-xs`, `text-muted-foreground`...), e esta regra, fora de camada,
+   venceria todas. `:where` mantém a especificidade de antes no resto do app. */
+[data-mf] button:where(:not(.nx, .nx *)) { font: inherit; color: inherit; }
 
 /* Foco visível sempre — e só no teclado. `:focus-visible` evita o anel no
    clique de mouse sem punir quem navega por tabulação. */

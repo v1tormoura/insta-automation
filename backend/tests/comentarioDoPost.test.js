@@ -199,7 +199,7 @@ describe('a ligação com o worker', () => {
   });
 
   test('a pergunta de engajamento saiu das telas', () => {
+    // A tela do Loop foi removida do painel; sobra a de Postar.
     expect(ler('../../frontend/src/pages/Posts.jsx')).not.toContain('engageComment');
-    expect(ler('../../frontend/src/pages/Loop.jsx')).not.toContain('engageComment');
   });
 });

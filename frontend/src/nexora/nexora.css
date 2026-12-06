@@ -1,0 +1,217 @@
+/* ══ Nexora — o visual do painel antigo (publicador) ═══════════════════════
+ *
+ * Os mesmos tokens de cor, raios, fonte e efeitos do Nexora antigo, para as
+ * telas portadas de lá (Dashboard, Ranking) ficarem idênticas: as classes do
+ * Tailwind são as mesmas do código original (`bg-card`, `text-muted-foreground`,
+ * `from-primary to-brand-2`...).
+ *
+ * Os nomes das variáveis levam `--nx-` porque o insta já tem `--primary`,
+ * `--card` e `--border` com outro significado. Raio e fonte valem só dentro
+ * de `.nx` (o contêiner das telas portadas), para não mudar o resto do app.
+ */
+
+:root {
+  /* Escuro: o padrão do insta (e do Nexora). */
+  --nx-background: oklch(0.13 0.012 20);
+  --nx-foreground: oklch(0.965 0.006 20);
+  --nx-card: oklch(0.172 0.015 20);
+  --nx-card-foreground: oklch(0.965 0.006 20);
+  --nx-popover: oklch(0.195 0.016 20);
+  --nx-popover-foreground: oklch(0.965 0.006 20);
+  --nx-primary: oklch(0.64 0.235 26);
+  --nx-primary-foreground: oklch(0.99 0.003 20);
+  --nx-secondary: oklch(0.215 0.016 20);
+  --nx-muted: oklch(0.215 0.016 20);
+  --nx-muted-foreground: oklch(0.71 0.016 20);
+  --nx-accent: oklch(0.64 0.235 26 / 0.1);
+  --nx-destructive: oklch(0.68 0.2 15);
+  --nx-success: oklch(0.78 0.18 152);
+  --nx-warning: oklch(0.82 0.15 78);
+  --nx-info: oklch(0.76 0.15 45);
+  --nx-border: oklch(0.64 0.235 26 / 0.17);
+  --nx-border-strong: oklch(0.64 0.235 26 / 0.34);
+  --nx-input: oklch(0.64 0.235 26 / 0.22);
+  --nx-ring: oklch(0.64 0.235 26);
+  --nx-brand: oklch(0.64 0.235 26);
+  --nx-brand-2: oklch(0.5 0.21 18);
+  --nx-surface-2: oklch(0.205 0.016 20);
+  --nx-surface-3: oklch(0.245 0.018 20);
+  --nx-card-edge: oklch(0.64 0.235 26 / 0.5);
+  --nx-card-glow: 0 1px 2px oklch(0 0 0 / 0.55), 0 0 0 1px oklch(0.64 0.235 26 / 0.03), 0 10px 34px -20px oklch(0.55 0.23 25 / 0.55);
+  --nx-glow-primary: 0 0 0 1px oklch(0.68 0.24 26 / 0.4), 0 6px 24px -6px oklch(0.64 0.235 26 / 0.55);
+  --nx-chart-1: oklch(0.64 0.235 26);
+  --nx-chart-2: oklch(0.5 0.21 18);
+  --nx-chart-critical: oklch(0.8 0.15 70);
+  --nx-chart-grid: oklch(0.64 0.235 26 / 0.07);
+  --nx-chart-surface: oklch(0.172 0.015 20);
+}
+
+:root[data-tema='claro'] {
+  --nx-background: oklch(0.985 0.003 20);
+  --nx-foreground: oklch(0.2 0.018 20);
+  --nx-card: oklch(1 0 0);
+  --nx-card-foreground: oklch(0.2 0.018 20);
+  --nx-popover: oklch(1 0 0);
+  --nx-popover-foreground: oklch(0.2 0.018 20);
+  --nx-primary: oklch(0.565 0.225 25);
+  --nx-primary-foreground: oklch(0.99 0.003 20);
+  --nx-secondary: oklch(0.965 0.006 20);
+  --nx-muted: oklch(0.965 0.006 20);
+  --nx-muted-foreground: oklch(0.5 0.02 20);
+  --nx-accent: oklch(0.565 0.225 25 / 0.07);
+  --nx-destructive: oklch(0.52 0.21 15);
+  --nx-success: oklch(0.55 0.15 152);
+  --nx-warning: oklch(0.62 0.15 65);
+  --nx-info: oklch(0.6 0.17 40);
+  --nx-border: oklch(0.2 0.018 20 / 0.11);
+  --nx-border-strong: oklch(0.2 0.018 20 / 0.2);
+  --nx-input: oklch(0.2 0.018 20 / 0.15);
+  --nx-ring: oklch(0.565 0.225 25);
+  --nx-brand: oklch(0.565 0.225 25);
+  --nx-brand-2: oklch(0.47 0.2 18);
+  --nx-surface-2: oklch(0.965 0.006 20);
+  --nx-surface-3: oklch(0.935 0.009 20);
+  --nx-card-edge: transparent;
+  --nx-card-glow: 0 1px 2px oklch(0.2 0.018 20 / 0.06), 0 10px 30px -18px oklch(0.2 0.018 20 / 0.2);
+  --nx-glow-primary: 0 0 0 1px oklch(0.565 0.225 25 / 0.3), 0 6px 22px -8px oklch(0.565 0.225 25 / 0.45);
+  --nx-chart-1: oklch(0.565 0.225 25);
+  --nx-chart-2: oklch(0.47 0.2 18);
+  --nx-chart-critical: oklch(0.7 0.16 65);
+  --nx-chart-grid: oklch(0.2 0.018 20 / 0.07);
+  --nx-chart-surface: oklch(1 0 0);
+}
+
+/* As cores viram classes do Tailwind com os nomes do Nexora (bg-card, text-primary...). */
+@theme inline {
+  --color-background: var(--nx-background);
+  --color-foreground: var(--nx-foreground);
+  --color-card: var(--nx-card);
+  --color-card-foreground: var(--nx-card-foreground);
+  --color-popover: var(--nx-popover);
+  --color-popover-foreground: var(--nx-popover-foreground);
+  --color-primary: var(--nx-primary);
+  --color-primary-foreground: var(--nx-primary-foreground);
+  --color-secondary: var(--nx-secondary);
+  --color-muted: var(--nx-muted);
+  --color-muted-foreground: var(--nx-muted-foreground);
+  --color-accent: var(--nx-accent);
+  --color-destructive: var(--nx-destructive);
+  --color-success: var(--nx-success);
+  --color-warning: var(--nx-warning);
+  --color-info: var(--nx-info);
+  --color-border: var(--nx-border);
+  --color-border-strong: var(--nx-border-strong);
+  --color-input: var(--nx-input);
+  --color-ring: var(--nx-ring);
+  --color-brand: var(--nx-brand);
+  --color-brand-2: var(--nx-brand-2);
+  --color-surface-2: var(--nx-surface-2);
+  --color-surface-3: var(--nx-surface-3);
+}
+
+@layer base {
+  /* O contêiner das telas do Nexora: fonte, cor do texto, raios e a borda padrão. */
+  .nx {
+    --radius-sm: 8px;
+    --radius-md: 10px;
+    --radius-lg: 0.75rem;
+    --radius-xl: 1rem;
+    font-family: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    color: var(--nx-foreground);
+    -webkit-font-smoothing: antialiased;
+  }
+  .nx *,
+  .nx ::before,
+  .nx ::after {
+    border-color: var(--nx-border);
+  }
+  .nx :where(h1, h2, h3) {
+    letter-spacing: -0.02em;
+  }
+  /* O insta dá `font-family: var(--font)` (Geist) a todo botão e campo; aqui é a do Nexora. */
+  .nx :is(button, input, select, textarea) {
+    font-family: inherit;
+  }
+}
+
+/* Peças visuais do Nexora (as classes Tailwind ao lado continuam valendo por cima). */
+@layer components {
+  /* Rótulo de métrica/seção: caixa alta e espaçado. */
+  .nx-eyebrow {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--nx-muted-foreground);
+  }
+  /* Cartão "ciber": filete de luz na borda de cima + brilho que vaza embaixo. */
+  .nx-card-cyber {
+    box-shadow: var(--nx-card-glow);
+  }
+  .nx-card-cyber::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 1px;
+    border-radius: inherit;
+    background: linear-gradient(90deg, transparent, var(--nx-card-edge), transparent);
+    pointer-events: none;
+  }
+  /* Quadradinho de ícone tingido de vermelho. */
+  .nx-icon-tile {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    border-radius: 10px;
+    border: 1px solid color-mix(in oklch, var(--nx-primary) 30%, transparent);
+    background: color-mix(in oklch, var(--nx-primary) 10%, transparent);
+    color: var(--nx-primary);
+  }
+  /* Luz vermelha vazando dos cantos (topo das páginas de destaque). */
+  .nx-hero-glow {
+    background-image:
+      radial-gradient(55% 90% at 0% 0%, color-mix(in oklab, var(--nx-brand) 26%, transparent), transparent 70%),
+      radial-gradient(45% 70% at 100% 100%, color-mix(in oklab, var(--nx-brand-2) 22%, transparent), transparent 70%),
+      radial-gradient(30% 40% at 70% 0%, color-mix(in oklab, var(--nx-brand) 10%, transparent), transparent 70%);
+  }
+  /* Texto em degradê da marca (vermelho → carmim), com brilho. */
+  .nx-text-gradient {
+    background: linear-gradient(100deg, color-mix(in oklab, var(--nx-brand) 70%, white) 0%, var(--nx-brand) 45%, var(--nx-brand-2) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 0 18px color-mix(in oklab, var(--nx-brand) 35%, transparent));
+  }
+  /* Entrada suave dos blocos ao carregar. */
+  .nx-rise-in {
+    animation: nx-rise-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+}
+
+@layer utilities {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  /* No Nexora os números usam a mesma fonte do texto, com largura fixa. */
+  .nx .font-mono {
+    font-family: inherit;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes nx-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-rise-in {
+    animation: none;
+  }
+}

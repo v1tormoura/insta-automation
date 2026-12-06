@@ -177,6 +177,8 @@ const ICONS = {
   calendario:  ic(<><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></>, 14),
   usuario:     ic(<><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 016-6h4a6 6 0 016 6v1"/></>),
   perfis:      ic(<><circle cx="9" cy="7" r="3"/><path d="M3 21v-2a4 4 0 014-4h4a4 4 0 014 4v2"/><path d="M18 14v-3M21 14V8"/></>),
+  fila:        ic(<><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></>),
+  trofeu:      ic(<><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></>),
   oauth:       ic(<><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></>),
 };
 
@@ -205,6 +207,7 @@ const NAV_GROUPS = [
     title: 'PUBLICAR',
     items: [
       { to: '/posts', mod: 'publicar',         label: 'Postar',       sub: 'Criar e agendar',        icon: ICONS.posts     },
+      { to: '/fila', mod: 'publicar',          label: 'Fila',         sub: 'O que está saindo',      icon: ICONS.fila      },
       { to: '/stories', mod: 'publicar',       label: 'Stories',      sub: 'Publicar em massa',      icon: ICONS.stories   },
       { to: '/scheduler', mod: 'jobs',         label: 'Agendamentos', sub: 'Calendário de posts',    icon: ICONS.scheduler },
     ],
@@ -240,6 +243,7 @@ const NAV_GROUPS = [
     title: 'SISTEMA',
     items: [
       { to: '/usuarios', mod: 'sistema',              label: 'Usuários',    sub: 'Cadastros e acessos',        icon: ICONS.perfis, admin: true },
+      { to: '/admin/ranking', mod: 'sistema',         label: 'Ranking',     sub: 'Top usuários do sistema',    icon: ICONS.trofeu, admin: true },
       { to: '/api-meta', mod: 'sistema',              label: 'API Meta',    sub: 'Apps Meta / OAuth',          icon: ICONS.apimeta, admin: true },
       { to: '/settings/notificacoes', mod: 'sistema', label: 'Notificações', sub: 'Quando e como avisar',      icon: ICONS.bell    },
       { to: '/minha-conta', mod: 'sistema',           label: 'Minha Conta', sub: 'Perfil, senha e aparência',  icon: ICONS.usuario },

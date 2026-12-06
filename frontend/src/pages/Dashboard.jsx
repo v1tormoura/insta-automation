@@ -1,1250 +1,1181 @@
-import '../dashboard.css';
-import { useEffect, useState, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import Segmentado from '../components/Segmentado';
-import { motion, AnimatePresence } from 'framer-motion';
+/**
+ * Dashboard — o mesmo do Nexora antigo (publicador: DashboardPage,
+ * DashboardPanels, LiveMetrics e TopUsersCard), com os dados do insta.
+ *
+ *   Topo (saudação ao vivo e atalhos) · Visão geral (4 indicadores + contas
+ *   adicionadas e com problema) · Vendas do bot · Instagram (contas
+ *   conectadas, top contas e top posts) · Publicações (desempenho de 14 dias
+ *   e saúde das contas) · Ranking de usuários (só o administrador).
+ *
+ * Dados: /dashboard/nexora, /dashboard/vendas, /dashboard/ranking-usuarios
+ * (backend/src/controllers/nexoraController.js) e /analytics/global-metrics.
+ */
+
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
-  AlertTriangle, ChevronDown, ChevronRight, Users2,
-  Clock3, Flame, FolderOpen, Layers3,
-  Plus, RefreshCw, Send,
-  ShieldCheck,
-  ListVideo, Eye, Timer,
+  Activity, AlertTriangle, ArrowRight, CalendarClock, CalendarDays, CalendarRange, Camera as Instagram,
+  CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Crown, ExternalLink, Eye, Flame, Globe, HeartPulse,
+  Infinity as InfinityIcon, LayoutDashboard, Map as MapIcon, PenSquare, Play, Plus, RefreshCw, Send, Sparkles,
+  TrendingUp, Trophy, UserPlus, Users, Wallet, Webhook, XCircle,
 } from 'lucide-react';
-/* O gráfico usa o recharts (~350 KB): carrega à parte, depois dos números. */
-const GraficoDePrevisao = lazy(() => import('../components/GraficoDePrevisao'));
 import api from '../services/api';
 import { avisar } from '../services/avisos';
 import { getUsuario } from '../services/auth';
-import { MetricaLinha, ListaDeMetricas } from '../components/Metrica';
-import FilaDePostagens from '../components/FilaDePostagens';
-import ProgressRing from '../components/viz/ProgressRing';
+import { useServerEvents } from '../services/useServerEvents';
+import MapaDeAudiencia from '../components/MapaDeAudiencia';
+import { useApi, useNow } from '../nexora/useApi';
+import {
+  cn, displayName, fmtBRL, formatCompact, formatNumber, formatPercent, formatRelative, formatShortDay, imageUrl,
+  PERIOD_LABEL, PERIOD_OPTIONS, ranked,
+} from '../nexora/lib';
+import { AccountAvatar, ButtonLink, Card, ErrorState, Eyebrow, Medal, RankRow, Section, Segmented, Skeleton, StatBox, UserAvatar } from '../nexora/ui';
+import { Donut, PerformanceChart, ProgressRing, Sparkline } from '../nexora/charts';
 
-/** Barra de proporção das contas (ativas × restantes), estilo publicador. */
-function BarraDeContas({ ativas = 0, total = 0 }) {
-  const inativas = Math.max(0, total - ativas);
-  if (total <= 0) return null;
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+}
+
+const today = () => new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+/* ── Peças ─────────────────────────────────────────────────────────────── */
+
+function PanelLink({ to, children }) {
   return (
-    <div style={{ display: 'flex', height: 7, width: '100%', gap: 3 }} aria-hidden>
-      {ativas > 0 && <span style={{ flexGrow: ativas, borderRadius: 'var(--mf-r-full)', background: 'var(--mf-success-500)' }} />}
-      {inativas > 0 && <span style={{ flexGrow: inativas, borderRadius: 'var(--mf-r-full)', background: 'var(--mf-border-strong)' }} />}
+    <Link to={to} className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-primary">
+      {children} <ArrowRight className="size-3.5" />
+    </Link>
+  );
+}
+
+function Kpi({ label, value, icon: Icon, foot, trend, loading, children, visual }) {
+  return (
+    <Card className="group relative flex h-full flex-col overflow-hidden p-5 transition-colors hover:border-border-strong">
+      <div
+        className="pointer-events-none absolute -top-16 -right-16 size-40 rounded-full opacity-0 blur-3xl transition-opacity duration-500 group-hover:opacity-100"
+        style={{ background: 'color-mix(in oklch, var(--nx-primary) 22%, transparent)' }}
+        aria-hidden
+      />
+      <div className="flex items-start justify-between gap-3">
+        <p className="nx-eyebrow">{label}</p>
+        <span className="nx-icon-tile size-8 rounded-lg">
+          <Icon className="size-4" aria-hidden />
+        </span>
+      </div>
+      <div className="mt-2 flex items-end justify-between gap-3">
+        {loading ? <Skeleton className="h-9 w-24" /> : <p className="font-mono text-[34px] leading-none font-semibold tracking-tight tabular">{value}</p>}
+        {children}
+      </div>
+      {trend && <Sparkline data={trend} className="mt-3" />}
+      {visual && <div className="mt-3 flex h-9 items-center">{visual}</div>}
+      {foot && <div className="mt-auto pt-2 text-[13px] text-muted-foreground">{foot}</div>}
+    </Card>
+  );
+}
+
+function Onboarding() {
+  const steps = [
+    { icon: Instagram, title: 'Conecte suas contas', text: 'Autorização oficial da Meta. Nunca pedimos senha.' },
+    { icon: Sparkles, title: 'Suba fotos e vídeos', text: 'A Biblioteca guarda tudo para reutilizar.' },
+    { icon: CalendarRange, title: 'Publique ou agende', text: 'Agora, num horário ou em sequência com intervalo.' },
+  ];
+  return (
+    <Card className="relative overflow-hidden p-6 sm:p-8">
+      <div className="nx-hero-glow pointer-events-none absolute inset-0" aria-hidden />
+      <div className="relative grid gap-8 lg:grid-cols-[1.2fr_1fr] lg:items-center">
+        <div className="space-y-4">
+          <p className="nx-eyebrow text-primary">Primeiros passos</p>
+          <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">Vamos colocar suas contas para publicar.</h2>
+          <p className="max-w-lg text-muted-foreground">Comece conectando uma conta profissional do Instagram (Empresa ou Criador de conteúdo).</p>
+          <ButtonLink to="/accounts" size="lg">
+            <Instagram /> Conectar Instagram
+          </ButtonLink>
+        </div>
+        <ol className="space-y-3">
+          {steps.map(({ icon: Icon, title, text }, i) => (
+            <li key={title} className="flex items-center gap-4 rounded-xl border bg-surface-2/50 p-3.5">
+              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary font-mono text-sm font-bold text-primary-foreground shadow-[var(--nx-glow-primary)]">{i + 1}</span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold">{title}</p>
+                <p className="text-xs text-muted-foreground">{text}</p>
+              </div>
+              <Icon className="size-4 text-primary" aria-hidden />
+            </li>
+          ))}
+        </ol>
+      </div>
+    </Card>
+  );
+}
+
+function Hero({ data, loading }) {
+  const first = (getUsuario()?.nome || '').trim().split(' ')[0] || '';
+  const queue = (data?.jobs.scheduled ?? 0) + (data?.jobs.active ?? 0);
+  return (
+    <section className="relative border-b border-border/60 pb-7">
+      <span className="pointer-events-none absolute -bottom-px left-0 h-px w-56 bg-gradient-to-r from-primary to-transparent" aria-hidden />
+      <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+        <div className="space-y-4">
+          <p className="inline-flex w-fit items-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-[11.5px] font-bold text-primary">
+            <span className="relative flex size-2">
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60" />
+              <span className="relative inline-flex size-2 rounded-full bg-success" />
+            </span>
+            Ao vivo · {today()}
+          </p>
+          <h1 className="text-[34px] leading-[1.04] font-extrabold tracking-tight sm:text-[48px]">
+            {greeting()}
+            {first && (
+              <>
+                , <span className="nx-text-gradient" data-sem-traducao>{first}</span>
+              </>
+            )}
+          </h1>
+          {loading ? (
+            <Skeleton className="h-5 w-72" />
+          ) : (
+            <p className="text-muted-foreground">
+              <strong className="font-semibold text-foreground">{formatNumber(data?.accounts.total)}</strong> {data?.accounts.total === 1 ? 'conta' : 'contas'} ·{' '}
+              <strong className="font-semibold text-foreground">{formatNumber(queue)}</strong> na fila ·{' '}
+              <strong className="font-semibold text-foreground">{formatNumber(data?.jobs.publishedToday)}</strong> publicadas hoje
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <ButtonLink to="/posts" size="lg">
+            <PenSquare /> Nova publicação
+          </ButtonLink>
+          <ButtonLink to="/accounts" size="lg" variant="outline">
+            <Plus /> Conta
+          </ButtonLink>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ── Cabeçalho dos quadros de destaque ─────────────────────────────────── */
+
+function ShowcaseHeader({ icon: Icon, title, eyebrow, to, cta, right }) {
+  return (
+    <div className="relative flex items-center gap-3 px-5 pt-5">
+      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-primary to-brand-2 text-primary-foreground shadow-[var(--nx-glow-primary)]">
+        <Icon className="size-5" aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h2 className="text-[15px] leading-tight font-extrabold tracking-tight uppercase sm:truncate sm:text-[17px]">{title}</h2>
+        <Eyebrow icon={Crown} className="mt-0.5 whitespace-nowrap">
+          {eyebrow}
+        </Eyebrow>
+      </div>
+      {right}
+      {to && cta && (
+        <Link
+          to={to}
+          aria-label={cta}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/35 bg-primary/10 px-2 py-1.5 text-[11px] font-bold tracking-wide text-primary uppercase transition-colors hover:bg-primary/20 sm:px-3"
+        >
+          <span className="hidden sm:inline">{cta}</span> <ArrowRight className="size-3.5" aria-hidden />
+        </Link>
+      )}
     </div>
   );
 }
-import { useServerEvents } from '../services/useServerEvents';
-import { NumberTicker } from '../components/magicui/number-ticker';
-import { BlurFade } from '../components/magicui/blur-fade';
-import ConnectedAccountsMetrics from '../components/ConnectedAccountsMetrics';
-import MapaDeAudiencia from '../components/MapaDeAudiencia';
-import ResumoDoWebhook from '../components/ResumoDoWebhook';
-import { EsqueletoMetricas } from '../components/Estados';
 
-/* ── helpers (unchanged) ── */
-const fmt  = v => Number(v || 0).toLocaleString('pt-BR');
-const fmtK = v => { const n = Number(v||0); return n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(1)+'K':String(n); };
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-const proxyImg = url => {
-  if (!url) return '';
-  if (url.startsWith('/uploads/')) return `${API_BASE}${url}`;
-  return `${API_BASE}/image-proxy?url=${encodeURIComponent(url)}`;
-};
+/* ── Contas adicionadas / com problema (hoje · 7 dias · 30 dias) ───────── */
 
-/* ── animation presets ── */
-const fadeUp  = { hidden:{ opacity:0, y:16 }, show:{ opacity:1, y:0 } };
-const stagger = { show:{ transition:{ staggerChildren:.06 } } };
-const spring  = { type:'spring', stiffness:260, damping:22 };
-const ease    = [0.21, 0.47, 0.32, 0.98];
-
-/* ── design tokens (inline) — oklch dark-first navy */
-/* Superfície única de painel. Todo card da dashboard herda daqui, então a
-   troca de tema/densidade acontece nos tokens e não em ~20 objetos inline. */
-const card = {
-  background: 'var(--mf-surface-1)',
-  border: '1px solid var(--mf-border)',
-  borderRadius: 'var(--mf-r-lg)',
-  position: 'relative',
-  overflow: 'hidden',
-  containerType: 'inline-size',
-};
-
-/* ── InsightThumb ── */
-function InsightThumb({ ins, rank }) {
-  const [err, setErr] = useState(false);
-  const src = !err ? proxyImg(ins.thumbnailUrl || ins.mediaUrl) : null;
-  const color = ['var(--mf-mod-publicar)','var(--mf-info-500)','var(--mf-mod-contas)','var(--mf-success-500)','var(--mf-warning-500)','var(--mf-danger-500)'][rank] || 'var(--mf-mod, var(--mf-accent-500))';
+function WideMetric({ label, icon: Icon, values, tone, loading, to }) {
   return (
-    <motion.div whileHover={{ scale:1.03, y:-3 }} transition={spring}
-      style={{ position:'relative', aspectRatio:'9/16', borderRadius: 'var(--mf-r-md)', overflow:'hidden', background:'var(--mf-surface-1)', border:'1px solid var(--mf-border)', cursor:'pointer' }}>
-      {src
-        ? <img src={src} alt="" onError={() => setErr(true)} style={{ width:'100%', height:'100%', objectFit:'cover' }} />
-        : <div style={{ width:'100%', height:'100%', display:'flex', alignItems:'center', justifyContent:'center', color:'var(--mf-border)' }}><Flame size={24} /></div>
-      }
-      <div style={{ position:'absolute', inset:0, background:'linear-gradient(to bottom,rgba(0,0,0,.3) 0%,transparent 40%,rgba(0,0,0,.7) 100%)' }} />
-      <div style={{ position:'absolute', top:7, right:7, background:color, color:'var(--mf-primary-fg)', fontSize: 'var(--mf-t-nano)', fontWeight:800, width:20, height:20, borderRadius: 'var(--mf-r-full)', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:`0 0 10px ${color}80` }}>
-        #{rank+1}
-      </div>
-      <div style={{ position:'absolute', bottom:7, left:7, right:7 }}>
-        <div style={{ fontSize: 'var(--mf-t-nano)', color:'oklch(1 0 0)', fontWeight:600, textShadow:'0 1px 2px oklch(0 0 0 / 0.6)', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>@{ins.username}</div>
-        <div style={{ fontSize: 'var(--mf-t-nano)', color:'oklch(1 0 0 / 0.86)', textShadow:'0 1px 2px oklch(0 0 0 / 0.6)', display:'flex', gap:6, marginTop:2 }}>
-          <span>👁 {fmtK(ins.videoViews || ins.impressions)}</span>
-          <span>❤️ {fmtK(ins.likeCount)}</span>
+    <Link to={to} className="block">
+      <Card className="flex items-center gap-4 p-4 transition hover:border-border-strong">
+        <span className={cn('nx-icon-tile size-11 rounded-xl', tone === 'warning' && values?.d30 ? 'border-warning/40 bg-warning/10 text-warning' : '')}>
+          <Icon className="size-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="nx-eyebrow">{label}</p>
+          {loading || !values ? (
+            <Skeleton className="mt-2 h-7 w-40" />
+          ) : (
+            <div className="mt-1 grid grid-cols-3 gap-3">
+              {[
+                ['Hoje', values.today],
+                ['7 dias', values.d7],
+                [tone === 'warning' ? 'Agora' : '30 dias', values.d30],
+              ].map(([k, v]) => (
+                <div key={k}>
+                  <p className={cn('font-mono text-2xl leading-none font-semibold tabular', tone === 'warning' && v ? 'text-warning' : '')}>{formatNumber(v)}</p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">{k}</p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-      </div>
-    </motion.div>
+      </Card>
+    </Link>
   );
 }
 
-const tooltipStyle = {
-  background: 'var(--mf-surface-1)',
-  border: '1px solid color-mix(in oklch, var(--mf-mod-contas) 20%, transparent)',
-  borderRadius: 'var(--mf-r-md)',
-  color: 'var(--mf-text)',
-  boxShadow: 'var(--mf-shadow-3)',
-  fontSize: 'var(--mf-t-xs)',
-};
+/* ── Vendas do bot · hoje (Webhook) ────────────────────────────────────── */
+
+const weekday = date => new Date(`${date}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit' });
+
+function BotSalesCard() {
+  const { data: s, isLoading, refetch } = useApi('/dashboard/vendas', { intervalo: 30_000 });
+  useNow(30_000); // "último evento há…" anda sozinho
+  // Cada evento do webhook chega pelo tempo real e o card relê na hora.
+  useServerEvents(['funil'], refetch);
+  const today = s?.today;
+  const st = s?.stages;
+  const series = s?.series ?? [];
+  const max = Math.max(1, ...series.map(d => d.revenue));
+  const conv = st?.joined ? (st.purchased / st.joined) * 100 : 0;
+  const items = [
+    ['Leads', formatNumber(today?.joined ?? 0), `${formatNumber(st?.joined ?? 0)} em 7 dias`],
+    ['Clicaram em comprar', formatNumber(today?.checkout ?? 0), `${formatNumber(st?.checkout ?? 0)} em 7 dias`],
+    ['Vendas', formatNumber(today?.purchased ?? 0), `${formatNumber(st?.purchased ?? 0)} em 7 dias · ${formatPercent(Math.round(conv * 10) / 10)} conv.`],
+    ['Receita', fmtBRL(today?.revenue ?? 0), `${fmtBRL(s?.revenue ?? 0)} em 7 dias`],
+  ];
+
+  return (
+    <Card className="p-5" data-bot-sales>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <span className="nx-icon-tile size-9 rounded-xl">
+          <Webhook className="size-4" aria-hidden />
+        </span>
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-semibold tracking-tight">Vendas do bot · hoje</h2>
+          <p className="text-xs text-muted-foreground">
+            {isLoading ? 'carregando…' : s?.lastEventAt ? `último evento ${formatRelative(s.lastEventAt)}` : 'nenhum evento nos últimos 7 dias'}
+          </p>
+        </div>
+        <Link to="/webhook" className="ml-auto inline-flex items-center gap-0.5 text-xs font-semibold text-primary hover:underline">
+          Abrir Webhook <ChevronRight className="size-3.5" />
+        </Link>
+      </div>
+      <div className="grid grid-cols-2 items-end gap-x-4 gap-y-5 md:grid-cols-4 xl:grid-cols-[repeat(4,minmax(0,1fr))_minmax(180px,1.3fr)]">
+        {items.map(([label, value, sub]) => (
+          <div key={label} className="min-w-0">
+            <p className="nx-eyebrow leading-snug">{label}</p>
+            {isLoading ? <Skeleton className="mt-1.5 h-8 w-20" /> : <p className="mt-1 truncate font-mono text-[28px] leading-tight font-semibold tracking-tight tabular">{value}</p>}
+            <p className="truncate text-xs text-muted-foreground">{sub}</p>
+          </div>
+        ))}
+        <div className="col-span-2 flex h-14 items-end gap-1 md:col-span-4 xl:col-span-1" role="img" aria-label="Receita dos últimos 7 dias">
+          {series.map((d, i) => (
+            <div
+              key={d.date}
+              title={`${weekday(d.date)}: ${fmtBRL(d.revenue)} · ${d.purchased} venda(s)`}
+              className={cn('flex-1 rounded-t-[3px] transition-[height] duration-500', d.revenue ? (i === series.length - 1 ? 'bg-primary shadow-[var(--nx-glow-primary)]' : 'bg-primary/75') : 'bg-border')}
+              style={{ height: d.revenue ? `${Math.max(6, (d.revenue / max) * 100)}%` : 3 }}
+            />
+          ))}
+        </div>
+      </div>
+      {!isLoading && !s?.lastEventAt && (
+        <p className="mt-4 rounded-xl border border-dashed px-3 py-2.5 text-xs text-muted-foreground">
+          Cole o endereço do Webhook no seu bot (ou checkout) para ver aqui, na hora, cada lead, clique em comprar e venda.{' '}
+          <Link to="/webhook" className="font-semibold text-primary hover:underline">
+            Configurar
+          </Link>
+        </p>
+      )}
+    </Card>
+  );
+}
+
+/* ── Métricas globais · contas conectadas ──────────────────────────────── */
 
 const PERIODS = [
-  { label: 'Hoje',    value: 'hoje' },
-  { label: '7 dias',  value: '7d'   },
-  { label: '30 dias', value: '30d'  },
+  ['hoje', 'Hoje'],
+  ['7d', '7 dias'],
+  ['30d', '30 dias'],
+  ['90d', '90 dias'],
 ];
 
-const quickActions = [
-  { title: 'Postar agora',  subtitle: 'Nova publicação manual',         icon: Send,      to: '/posts'     },
-  { title: 'Agendamentos',  subtitle: 'Calendário de posts',            icon: Clock3,    to: '/scheduler' },
-  { title: 'Stories',       subtitle: 'Publicar para todos os stories', icon: Plus,      to: '/stories'   },
-  { title: 'Contas',        subtitle: 'Perfis e conexões',              icon: Users2,    to: '/accounts'  },
-];
+/** /analytics/global-metrics do insta no formato do GlobalMetricsDTO do Nexora. */
+function paraGlobal(r) {
+  if (!r) return undefined;
+  const post = p =>
+    p && p.igMediaId
+      ? { username: p.username, thumbnailUrl: p.thumbnailUrl || null, permalink: p.permalink || null, views: p.videoViews || 0 }
+      : null;
+  return {
+    label: r.periodLabel,
+    views: r.totalViews || 0,
+    reach: r.totalReach || 0,
+    followers: r.totalFollowers || 0,
+    followersGrowth: r.novosSeguidoresMedido ? r.novosSeguidores : null,
+    storyViews: r.totalStoryViews || 0,
+    connectedAccounts: r.connectedAccountsCount || 0,
+    bestPost: post(r.bestPost),
+    bestByAccount: (r.bestPostByAccount || []).map(a => ({
+      accountId: a.accountId,
+      username: a.username,
+      profilePictureUrl: a.avatar || null,
+      post: a.hasPost ? post(a) : null,
+    })),
+    syncedAt: r.updatedAt || null,
+  };
+}
 
-/* ── AvatarChip ── */
-function AvatarChip({ username, avatar, size = 32 }) {
-  const [err, setErr] = useState(false);
-  const src = avatar && !err ? proxyImg(avatar) : null;
-  if (src) return <img src={src} alt={username} onError={() => setErr(true)} style={{ width:size, height:size, borderRadius: 'var(--mf-r-full)', objectFit:'cover', flexShrink:0 }} />;
+function Disc({ icon: Icon, tone }) {
   return (
-    <span style={{ width:size, height:size, borderRadius: 'var(--mf-r-full)', background:'linear-gradient(135deg,color-mix(in oklch, var(--mf-primary-500) 40%, transparent),color-mix(in oklch, var(--mf-mod-publicar) 40%, transparent))', color:'var(--mf-mod-publicar)', fontSize:Math.floor(size/2.5), fontWeight:700, display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
-      {(username||'?').slice(0,2).toUpperCase()}
+    <span
+      className="grid size-8 shrink-0 place-items-center rounded-full border"
+      style={{ color: tone, borderColor: `color-mix(in oklch, ${tone} 35%, transparent)`, background: `color-mix(in oklch, ${tone} 12%, transparent)`, boxShadow: `0 0 14px color-mix(in oklch, ${tone} 28%, transparent)` }}
+    >
+      <Icon className="size-4" aria-hidden />
     </span>
   );
 }
 
-/* ══════════════════════════════════════════════════════════════════════════
-   PRIMITIVAS VISUAIS — migradas para o design system (src/design/*.css)
-   As props e o comportamento são exatamente os de antes: só a apresentação
-   mudou, então nenhum consumidor precisou ser alterado.
-   ══════════════════════════════════════════════════════════════════════════ */
-
-/* ── PanelHeader ── */
-function PanelHeader({ title, icon: Icon, right }) {
+function Tile({ label, icon, tone, extra, children, foot }) {
   return (
-    <div className="mf-card__head">
-      <div className="mf-row" style={{ gap: 'var(--mf-2)', minWidth: 0 }}>
-        {Icon && <Icon size={14} style={{ color: 'var(--mf-mod, var(--mf-accent-500))', flexShrink: 0 }} />}
-        <span className="mf-trunc" style={{
-          fontSize: 'var(--mf-t-micro)', fontWeight: 700, letterSpacing: '.09em',
-          color: 'var(--mf-text-3)', textTransform: 'uppercase',
-        }}>{title}</span>
-      </div>
-      {right}
-    </div>
-  );
-}
-
-/* Mantido para o resto da página, agora no vocabulário novo. */
-function SelectBtn({ active, onClick, children }) {
-  return (
-    <button onClick={onClick} className="mf-btn mf-btn--sm"
-      style={{
-        height: 26, padding: '0 8px', fontSize: 'var(--mf-t-micro)',
-        background: active ? 'color-mix(in oklch, var(--mf-accent-500) 14%, transparent)' : 'var(--mf-border-subtle)',
-        color: active ? 'var(--mf-accent-500)' : 'var(--mf-text-3)',
-        border: `1px solid ${active ? 'color-mix(in oklch, var(--mf-accent-500) 30%, transparent)' : 'var(--mf-border)'}`,
-      }}>{children}</button>
-  );
-}
-
-/* ── MetricCard ───────────────────────────────────────────────────────────
-   Continua recebendo title/value/meta/orbType/spark. O que mudou:
-   • a cor sai do módulo, não de um hex por card;
-   • o número usa fonte tabular — sem isso, um contador que vai de 9 para 10
-     empurra o texto ao lado a cada atualização;
-   • a linha ganha o ponto final destacado, que é onde o olho procura "agora";
-   • o tamanho do número responde ao PRÓPRIO card (cqw), então o mesmo
-     componente serve a uma coluna estreita e a um bloco largo. */
-function MetricCard({ title, value, meta, orbType = 'cyan', spark = [], delay = 0, Icone, ring, barra }) {
-  /* `orbType` nomeava um matiz ("violet"), não um significado — e por isso o
-     contador de ERROS aparecia em violeta, a cor de publicação, sem nada
-     que dissesse "isto é um problema". Os nomes de intenção entram aqui e
-     os antigos continuam valendo, então nenhuma chamada quebra. */
-  const POR_TIPO = {
-    erro:      'var(--mf-danger-500)',
-    alerta:    'var(--mf-warning-500)',
-    sucesso:   'var(--mf-success-500)',
-    fila:      'var(--mf-mod-publicar)',
-    // nomes antigos, por matiz
-    warm:      'var(--mf-mod-jobs)',
-    violet:    'var(--mf-mod-publicar)',
-    cyan:      'var(--mf-mod-contas)',
-  };
-  const cor = POR_TIPO[orbType] || 'var(--mf-mod-contas)';
-  const nums = spark.length ? spark : [0, 0];
-  const mx = Math.max(...nums), mn = Math.min(...nums), faixa = mx - mn || 1;
-  const pontos = nums.map((p, i) => `${(i / Math.max(1, nums.length - 1)) * 100},${34 - ((p - mn) / faixa) * 26}`);
-  const d = pontos.join(' L ');
-  const gid = `mg-${String(title).replace(/\W+/g, '')}`;
-  /* x,y do último ponto, para o marcador luminoso no fim da série. */
-  const [ultimoX, ultimoY] = pontos[pontos.length - 1].split(',').map(Number);
-
-  return (
-    /* Bloco, não cartão.
-
-       Ele era um `.mf-card` com quatro camadas decorativas empilhadas —
-       filete no topo, textura de grade, halo no canto e o brilho diagonal do
-       `.sheen` — mais um orbe de 62px, com 154px de altura mínima. Cada
-       camada era defensável sozinha; somadas, produziam exatamente a queixa
-       do redesign: excesso de elemento e cartão em todo lugar.
-
-       O que sobrou é o que a pessoa vem buscar: rótulo, número, contexto,
-       tendência. A separação entre um bloco e o vizinho passou a ser o vão da
-       própria grade, de 1px — sem moldura por bloco, e sem borda solta no fim
-       de fileira, que é o defeito de pôr `border-right` em cada item.
-
-       O número em peso 300 não é capricho: a Geist é variável de 100 a 900,
-       então 300 é instância real, e um número grande em peso leve lê como
-       dado medido, enquanto o mesmo número em 700 lê como anúncio. */
-    <motion.article
-      variants={fadeUp} transition={{ duration: .35, ease, delay }}
-      className="metric-card"
-      style={{ '--mf-mod': cor }}
-    >
-      <div className="metric-card__topo">
-        {/* O disco de icone.
-
-            Ha uma tensao aqui, e vale registrar: o comentario acima conta que
-            este cartao PERDEU quatro camadas decorativas de proposito. O disco
-            volta porque nao e decoracao — com o rotulo em 10px e maiusculas, o
-            icone e o que identifica os quatro cartoes numa varredura, antes de
-            qualquer texto ser lido. E um so, e nao quatro camadas. */}
-        {Icone && (
-          <span className="metric-card__ico" aria-hidden="true"><Icone size={15} /></span>
-        )}
-        <div style={{ minWidth: 0 }}>
-          {/* O rótulo usa a cor do módulo, não o cinza: é ele que diz de que
-              área é o número, e em cinza essa informação se perdia. */}
-          <div className="mf-mono mf-trunc metric-card__rot"
-               style={{ color: 'color-mix(in oklch, var(--mf-mod) 72%, var(--mf-text-3))' }}>{title}</div>
-          <div className="mf-mono metric-card__num">
-            <NumberTicker value={Number(String(value).replace(/\D/g, '')) || 0} />
-          </div>
-        </div>
-        {ring && <div style={{ marginLeft: 'auto', alignSelf: 'center' }}>{ring}</div>}
-      </div>
-
-      <div className="metric-card__pe">
-        <span className="mf-trunc metric-card__meta">{meta}</span>
-        {nums.length > 2 && (
-          <svg viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true"
-               className="metric-card__spark" style={{ overflow: 'visible' }}>
-            <defs>
-              <linearGradient id={gid} x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stopColor="var(--mf-mod)" stopOpacity=".25" />
-                <stop offset="100%" stopColor="var(--mf-mod)" stopOpacity="1" />
-              </linearGradient>
-            </defs>
-            <path d={`M ${d}`} fill="none" stroke={`url(#${gid})`} strokeWidth="1.5"
-                  vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" />
-            {/* O mesmo ponto luminoso do WideMetric, em miniatura — aqui o
-                gráfico é pequeno demais para preenchimento de área caber sem
-                virar mancha; o marcador do fim sozinho já resolve. */}
-            <circle cx={ultimoX} cy={ultimoY} r="3.2" fill="var(--mf-mod)" opacity=".25" />
-            <circle cx={ultimoX} cy={ultimoY} r="1.4" fill="var(--mf-mod)" />
-          </svg>
-        )}
-      </div>
-      {barra && <div style={{ padding: '0 var(--mf-4) var(--mf-4)' }}>{barra}</div>}
-    </motion.article>
-  );
-}
-
-/* ── Visual ───────────────────────────────────────────────────────────────
-   As ilustrações (ampulheta, orbe, cristal, gelo) permanecem: são a
-   assinatura visual que o produto já tinha, e trocá-las seria descartar
-   identidade em nome de padronização. */
-/* ── WideMetric ── */
-function WideMetric({ title, value, subtitle, activePeriod, onPeriodChange, chip, tone = 'cyan', spark = [] }) {
-  const mod = tone === 'muted' ? 'sistema' : 'metricas';
-  const nums = spark.length ? spark : [0, 0];
-  const mx = Math.max(...nums), mn = Math.min(...nums), faixa = mx - mn || 1;
-
-  /* Pontos como array, não só a string do path — o marcador do fim e a área
-     preenchida precisam das coordenadas do último ponto, e recalculá-las a
-     partir da string seria refazer a mesma conta duas vezes. */
-  const pontos = nums.map((p, i) => [
-    (i / Math.max(1, nums.length - 1)) * 100,
-    26 - ((p - mn) / faixa) * 22,
-  ]);
-  const d = pontos.map(([x, y]) => `${x},${y}`).join(' L ');
-  const [ultimoX, ultimoY] = pontos[pontos.length - 1];
-  /* A área fecha na base do viewBox (y=30) e volta pelo início — é o que
-     transforma a linha solta num preenchimento, a mesma linguagem visual do
-     resto do painel ciber. */
-  const areaD = `M ${pontos[0][0]},30 L ${d} L ${ultimoX},30 Z`;
-  const areaGid = `wm-area-${String(title).replace(/\W+/g, '')}`;
-  const negativo = String(chip || '').startsWith('-');
-
-  return (
-    <motion.article transition={spring} whileHover={{ y: -2 }}
-      className="mf-card mf-card--hover sheen metric-wide"
-      style={{ '--mf-mod': `var(--mf-mod-${mod})`, padding: 'var(--mf-4) var(--mf-5)' }}>
-      <span aria-hidden="true" style={{ position: 'absolute', top: 0, left: 20, right: 20, height: 1,
-        background: 'linear-gradient(90deg, transparent, color-mix(in oklch, var(--mf-mod) 40%, transparent), transparent)' }} />
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--mf-4)',
-        flexWrap: 'wrap', position: 'relative', zIndex: 1 }}>
-        <div style={{ minWidth: 0 }}>
-          <span className="mf-trunc" style={{ display: 'block', fontSize: 'var(--mf-t-micro)', fontWeight: 700,
-            letterSpacing: '.08em', color: 'var(--mf-text-3)', textTransform: 'uppercase', marginBottom: 5 }}>{title}</span>
-          <div className="mf-mono" style={{ fontSize: 'clamp(1.4rem, 1.1rem + 0.9cqw, 1.85rem)',
-            fontWeight: 650, letterSpacing: '-.03em', color: 'var(--mf-text)', lineHeight: 1 }}>{value}</div>
-          <small style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)' }}>{subtitle}</small>
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 'var(--mf-2)' }}>
-          <Segmentado opcoes={PERIODS} valor={activePeriod} onChange={onPeriodChange} mod={mod} rotulo="Período" />
-          {chip && (
-            <span className="mf-badge" data-tone={negativo ? undefined : 'info'}>{chip}</span>
-          )}
+    <Card className="flex min-h-[132px] flex-col p-4">
+      <div className="flex items-center justify-between gap-2">
+        <p className="nx-eyebrow truncate">{label}</p>
+        <div className="flex items-center gap-2">
+          {extra}
+          <Disc icon={icon} tone={tone} />
         </div>
       </div>
-
-      {/* `overflow: visible` deixa o halo do ponto final vazar um pouco além
-          do viewBox — cortá-lo no limite exato apagaria metade do brilho que
-          é o próprio motivo dele existir. */}
-      <svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"
-        style={{ width: '100%', height: 30, marginTop: 'var(--mf-3)', display: 'block',
-                 position: 'relative', zIndex: 1, overflow: 'visible' }}>
-        <defs>
-          <linearGradient id={areaGid} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%"   stopColor="var(--mf-mod)" stopOpacity=".28" />
-            <stop offset="100%" stopColor="var(--mf-mod)" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-
-        {/* A área: o que separa "linha desenhada" de "gráfico" — o mesmo
-            preenchimento suave que o resto do painel usa para dar volume. */}
-        <path d={areaD} fill={`url(#${areaGid})`} stroke="none" />
-
-        <path d={`M ${d}`} fill="none" stroke="var(--mf-mod)" strokeWidth="1.6"
-          vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" opacity=".85" />
-
-        {/* O ponto luminoso no fim da série — onde a linha aterrissa "agora".
-            Duas camadas em vez de um filtro de blur: um halo translúcido maior
-            atrás e um núcleo sólido pequeno na frente. Mais barato que
-            feGaussianBlur e não depende do suporte a filtro do renderizador. */}
-        <circle cx={ultimoX} cy={ultimoY} r="2.1" fill="var(--mf-mod)" />
-      </svg>
-
-    </motion.article>
+      <div className="mt-2 flex-1">{children}</div>
+      {foot && <div className="mt-2 text-xs text-muted-foreground">{foot}</div>}
+    </Card>
   );
 }
 
-/* ══════════════════════════════════════════════════════
-   ── FILA DE POSTAGENS
-   ══════════════════════════════════════════════════════ */
-function QueuePanel({ d, accountStats }) {
-  const naFila      = (d.pendingPosts || 0) + (d.scheduledPosts || 0);
-  const processando = d.processingPosts  || 0;
-  const cutoff24h   = Date.now() + 24 * 60 * 60 * 1000;
-  const proximas24h = (d.upcomingPosts || []).filter(p =>
-    !p.scheduledAt || new Date(p.scheduledAt) <= cutoff24h
-  ).length;
-  const emCooldown  = d.cooldownAccounts || 0;
-  const postsHoje   = d.postsToday      || 0;
-  const metaHoje    = d.dailyPostLimit  || 0;
-  const progresso   = metaHoje > 0 ? Math.min(100, Math.round(postsHoje / metaHoje * 100)) : 0;
-  const queueItems  = (d.upcomingPosts  || []).slice(0, 5);
-  const pausedCount = accountStats.filter(a => a.autoPaused || a.pausedByLimit).length;
-  const proximoItem = queueItems[0];
+function PostThumb({ post, className }) {
+  const [falhou, setFalhou] = useState(false);
+  const src = imageUrl(post?.thumbnailUrl);
+  return (
+    <span className={cn('grid shrink-0 place-items-center overflow-hidden rounded-md border bg-muted text-muted-foreground', className)}>
+      {src && !falhou ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFalhou(true)} className="size-full object-cover" /> : <Play className="size-3.5" />}
+    </span>
+  );
+}
 
-  /* Cada métrica recebe uma cor do sistema em vez de um hex próprio: a mesma
-     cor que identifica o módulo na barra lateral reaparece aqui, então o
-     usuário liga "roxo = publicar" sem precisar aprender uma legenda nova. */
-  const stats4 = [
-    { label:'Na fila',     value:naFila,      cor:'var(--mf-mod-contas)',   icon:Layers3   },
-    { label:'Processando', value:processando, cor:'var(--mf-success-500)',  icon:RefreshCw },
-    { label:'Próx. 24h',   value:proximas24h, cor:'var(--mf-mod-publicar)', icon:Timer     },
-    { label:'Cooldown',    value:emCooldown,  cor:'var(--mf-warning-500)',  icon:Clock3    },
-  ];
+const big = 'font-mono text-[30px] leading-none font-semibold tracking-tight tabular';
 
-  const fmtTime = v => {
-    if (!v) return 'agora';
-    const d = new Date(v);
-    const diff = d - Date.now();
-    if (diff < 60000) return 'agora';
-    if (diff < 3600000) return `em ${Math.round(diff/60000)}m`;
-    return d.toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' });
+function GlobalMetrics() {
+  const [period, setPeriod] = useState('hoje');
+  const [detail, setDetail] = useState(false);
+  const [coletando, setColetando] = useState(false);
+  const { data: raw, isLoading, isFetching, error, refetch, updatedAt } = useApi('/analytics/global-metrics', { params: { period }, intervalo: 30_000 });
+  useServerEvents(['insights', 'accounts'], refetch);
+  useNow(30_000);
+  const d = paraGlobal(raw);
+  const growth = d?.followersGrowth;
+  const sign = growth == null ? '' : growth > 0 ? '+' : growth < 0 ? '−' : '';
+  const inPeriod = period === 'hoje' ? 'hoje' : `nos últimos ${period.replace('d', '')} dias`;
+
+  const collectStories = async () => {
+    setColetando(true);
+    try {
+      await api.post('/analytics/story-insights/sync');
+      avisar('sucesso', 'Coletando os stories', 'Os números chegam em instantes.');
+      for (const delay of [5_000, 15_000]) setTimeout(refetch, delay);
+    } catch (e) {
+      avisar('erro', 'Não foi possível coletar', e?.response?.data?.error || e.message);
+    } finally {
+      setColetando(false);
+    }
   };
 
-  const STATUS_LABEL = { pendente:'PENDENTE', processando:'PROCESSANDO', concluido:'CONCLUÍDO', agendado:'AGENDADO', parcial:'PARCIAL', erro:'ERRO' };
-  const STATUS_COLOR = { pendente:'var(--mf-warning-500)', processando:'var(--mf-mod, var(--mf-accent-500))', concluido:'var(--mf-success-500)', agendado:'var(--mf-text-2)', parcial:'var(--mf-warning-500)', erro:'var(--mf-danger-500)' };
-
   return (
-    <div className="mf-card mf-card--hover sheen" style={{ ...card, '--mf-mod':'var(--mf-mod-publicar)', display:'flex', flexDirection:'column' }}>
-      <span aria-hidden="true" style={{ position:'absolute', top:0, left:20, right:20, height:1,
-        background:'linear-gradient(90deg, transparent, color-mix(in oklch, var(--mf-mod) 45%, transparent), transparent)' }} />
-      <span aria-hidden="true" style={{ position:'absolute', inset:'-60px -40px auto auto', width:180, height:180, borderRadius:'var(--mf-r-full)',
-        background:'radial-gradient(circle, color-mix(in oklch, var(--mf-mod) 9%, transparent), transparent 70%)', pointerEvents:'none' }} />
-
-      {/* Header */}
-      <div className="mf-card__head">
-        <div className="mf-row" style={{ gap:'var(--mf-2)', minWidth:0 }}>
-          <span style={{ width:26, height:26, borderRadius:'var(--mf-r-sm)', display:'grid', placeItems:'center', flexShrink:0,
-            background:'color-mix(in oklch, var(--mf-mod) 12%, transparent)',
-            border:'1px solid color-mix(in oklch, var(--mf-mod) 26%, transparent)' }}>
-            <Send size={12} style={{ color:'var(--mf-mod)' }} />
-          </span>
-          <span className="mf-trunc" style={{ fontSize:'var(--mf-t-micro)', fontWeight:700, letterSpacing:'.09em', color:'var(--mf-text-3)', textTransform:'uppercase' }}>Fila de postagens</span>
-        </div>
-        <Link to="/scheduler" className="mf-btn mf-btn--ghost mf-btn--sm" style={{ textDecoration:'none', flexShrink:0 }}>
-          Ver agenda <ChevronRight size={12} />
-        </Link>
-      </div>
-
-      {/* 2×2 stat grid */}
-      <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8, padding:'12px 12px 8px' }}>
-        {stats4.map((s, idx) => {
-          const Icon = s.icon;
-          return (
-            <motion.div key={s.label} initial={{ opacity:0, y:8 }} animate={{ opacity:1, y:0 }} transition={{ delay:idx*.06, duration:.3 }}
-              style={{ '--c':s.cor, position:'relative', overflow:'hidden', minWidth:0,
-                background:'color-mix(in oklch, var(--c) 8%, transparent)',
-                border:'1px solid color-mix(in oklch, var(--c) 20%, transparent)',
-                borderRadius:'var(--mf-r-md)', padding:'var(--mf-3)' }}>
-              <span aria-hidden="true" style={{ position:'absolute', inset:'auto -8px -10px auto', width:44, height:44, borderRadius:'var(--mf-r-full)',
-                background:'radial-gradient(circle, color-mix(in oklch, var(--c) 16%, transparent), transparent 70%)' }} />
-              <Icon size={12} style={{ color:'var(--c)', opacity:.9, display:'block', marginBottom:6 }} />
-              {/* mono + tabular: o valor troca a cada poll, e um dígito mais
-                  largo empurraria o rótulo logo abaixo a cada atualização */}
-              <div className="mf-mono" style={{ fontSize:'clamp(1.25rem, 1rem + 1.6cqw, 1.6rem)', fontWeight:650, color:'var(--c)', lineHeight:1, letterSpacing:'-.03em' }}>
-                <NumberTicker value={s.value} />
-              </div>
-              <div className="mf-trunc" style={{ fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)', marginTop:5, letterSpacing:'.05em', textTransform:'uppercase', fontWeight:600 }}>{s.label}</div>
-            </motion.div>
-          );
-        })}
-      </div>
-
-      {/* Progress bar */}
-      {metaHoje > 0 && (
-        <div style={{ padding:'0 12px 8px' }}>
-          <div style={{ display:'flex', justifyContent:'space-between', gap:'var(--mf-2)', marginBottom:6 }}>
-            <span style={{ fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)', letterSpacing:'.06em', textTransform:'uppercase', fontWeight:600 }}>Progresso de hoje</span>
-            <span className="mf-mono" style={{ fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)' }}>
-              {postsHoje}/{metaHoje} · <span style={{ color:'var(--mf-mod)', fontWeight:700 }}>{progresso}%</span>
+    <section aria-labelledby="global-metrics-title" className="space-y-3" data-global-metrics>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="size-2 rounded-full bg-primary shadow-[0_0_10px_var(--nx-primary)]" aria-hidden />
+          <h2 id="global-metrics-title" className="text-xs font-bold tracking-[0.08em] text-muted-foreground uppercase">
+            Contas conectadas
+          </h2>
+          <span className="rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-[11px] text-primary">{d?.label ?? 'Hoje'}</span>
+          {updatedAt > 0 && (
+            <span className="inline-flex items-center gap-1.5 text-[11px] whitespace-nowrap text-muted-foreground" title={`Atualizado às ${new Date(updatedAt).toLocaleTimeString('pt-BR')}`}>
+              <span className="relative flex size-1.5">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60" />
+                <span className="relative inline-flex size-1.5 rounded-full bg-success" />
+              </span>
+              ao vivo
             </span>
-          </div>
-          <div className="mf-prog" role="progressbar" aria-valuenow={progresso} aria-valuemin={0} aria-valuemax={100}
-            aria-label={`Progresso de hoje: ${postsHoje} de ${metaHoje}`}>
-            <motion.div className="mf-prog__fill" initial={{ width:0 }} animate={{ width:`${progresso}%` }} transition={{ duration:.9, ease }} />
-          </div>
-        </div>
-      )}
-
-      {/* Próximo disparo */}
-      {proximoItem && (
-        <div style={{ margin:'0 var(--mf-4) var(--mf-3)', padding:'var(--mf-2) var(--mf-3)', display:'flex', alignItems:'center', gap:'var(--mf-2)', flexShrink:0, minWidth:0,
-          background:'color-mix(in oklch, var(--mf-mod) 7%, transparent)',
-          border:'1px solid color-mix(in oklch, var(--mf-mod) 18%, transparent)',
-          borderRadius:'var(--mf-r-md)' }}>
-          <span style={{ width:7, height:7, borderRadius:'var(--mf-r-full)', background:'var(--mf-success-500)', flexShrink:0, animation:'mf-pulse 1.8s var(--mf-ease-inout) infinite' }} />
-          <span style={{ fontSize:'var(--mf-t-xs)', color:'var(--mf-text-2)', flexShrink:0 }}>Próximo</span>
-          <span className="mf-trunc" style={{ fontSize:'var(--mf-t-xs)', fontWeight:700, color:'var(--mf-mod)' }}>@{(() => { const a = (proximoItem.accounts||[]).find(x => x && typeof x === 'object' && x.username); return a?.username || '—'; })()}</span>
-          <span className="mf-mono" style={{ fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)', marginLeft:'auto', flexShrink:0 }}>{fmtTime(proximoItem.scheduledAt)}</span>
-        </div>
-      )}
-
-      {/* Queue list */}
-      <div style={{ flex:1, overflow:'hidden', padding:'0 8px' }}>
-        {queueItems.length === 0 ? (
-          <div className="mf-empty" style={{ minHeight:110, padding:'var(--mf-4)' }}>
-            <span className="mf-empty__ico"><Layers3 size={18} /></span>
-            <span className="mf-empty__t">Fila vazia</span>
-            <span className="mf-empty__d">Nada agendado no momento.</span>
-          </div>
-        ) : (
-          <div>
-            {queueItems.map((item, i) => {
-              const acc = (item.accounts||[]).find(a => a && typeof a === 'object' && a.username);
-              return (
-              <motion.div key={item.id || i} initial={{ opacity:0, x:-6 }} animate={{ opacity:1, x:0 }} transition={{ delay:i*.04 }}
-                style={{ display:'flex', alignItems:'center', gap:'var(--mf-2)', padding:'8px 4px', minWidth:0, borderRadius:'var(--mf-r-sm)', borderBottom:'1px solid var(--mf-border-subtle)', transition:'background var(--mf-fast) var(--mf-ease-out)' }}
-                onMouseEnter={e => e.currentTarget.style.background='var(--mf-surface-2)'}
-                onMouseLeave={e => e.currentTarget.style.background='transparent'}
-              >
-                <AvatarChip username={acc?.username} avatar={acc?.avatar} size={26} />
-                <div style={{ flex:1, minWidth:0 }}>
-                  <div style={{ fontSize: 'var(--mf-t-xs)', fontWeight:600, color:'var(--mf-text)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>@{acc?.username || '—'}</div>
-                  <div style={{ fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', marginTop:1 }}>{item.postType || 'Reels'}</div>
-                </div>
-                <div style={{ textAlign:'right', flexShrink:0 }}>
-                  <div style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)' }}>{fmtTime(item.scheduledAt)}</div>
-                  <div style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', fontWeight:700, color: STATUS_COLOR[item.status] || 'var(--mf-text-3)', marginTop:2, letterSpacing:'.04em' }}>
-                    {STATUS_LABEL[item.status] || String(item.status||'PENDENTE').toUpperCase()}
-                  </div>
-                </div>
-              </motion.div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Paused alert */}
-      <AnimatePresence>
-        {pausedCount > 0 && (
-          <motion.div initial={{ opacity:0, y:4 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0 }}
-            style={{ margin:'8px 14px 14px', padding:'8px 12px', background:'color-mix(in oklch, var(--mf-warning-500) 6%, transparent)', border:'1px solid color-mix(in oklch, var(--mf-warning-500) 18%, transparent)', borderRadius: 'var(--mf-r-md)', display:'flex', alignItems:'center', gap:7, fontSize: 'var(--mf-t-micro)', color:'var(--mf-warning-500)' }}>
-            <AlertTriangle size={13} style={{ flexShrink:0 }} />
-            {pausedCount} conta(s) em pausa automática.
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
-
-/* ══════════════════════════════════════════════════════
-   ── TOP CONTAS · VISUALIZAÇÕES
-   ══════════════════════════════════════════════════════ */
-const MEDALS = ['🥇','🥈','🥉'];
-
-/* Ranking "top players" ordenável, no estilo do publicador (RankingPanel):
-   abas (Views / Curtidas / Posts), pódio dos 3 primeiros e lista do 4º em
-   diante com barra comparada ao líder. Constante no módulo (estável). */
-const SORTS_CONTAS = [
-  { key: 'views',    label: 'Views',    val: a => a.totalViews || 0, fmt: fmtK,        unit: 'views'    },
-  { key: 'curtidas', label: 'Curtidas', val: a => a.totalLikes || 0, fmt: fmtK,        unit: 'curtidas' },
-  { key: 'posts',    label: 'Posts',    val: a => a.totalPosts || 0, fmt: v => fmt(v), unit: 'posts'    },
-];
-const valDeConta = k => (SORTS_CONTAS.find(s => s.key === k) || SORTS_CONTAS[0]).val;
-
-function TopViewsRanking({ d }) {
-  const SORTS = SORTS_CONTAS;
-  const [sortKey, setSortKey] = useState('views');
-  const sort = SORTS.find(s => s.key === sortKey) || SORTS[0];
-
-  const list = useMemo(() => {
-    const val = valDeConta(sortKey);
-    const arr = [...(d.avgEngagementByAccount || [])];
-    arr.sort((a, b) => val(b) - val(a));
-    return arr.slice(0, 8);
-  }, [d.avgEngagementByAccount, sortKey]);
-  const maxV   = useMemo(() => Math.max(...list.map(valDeConta(sortKey)), 1), [list, sortKey]);
-  const totalV = useMemo(() => { const val = valDeConta(sortKey); return list.reduce((s, a) => s + val(a), 0); }, [list, sortKey]);
-
-  const avatarDe = a => a?.avatar
-    ? (a.avatar.startsWith('/uploads') ? `${API_BASE}${a.avatar}` : proxyImg(a.avatar))
-    : null;
-
-  if (list.length === 0) return (
-    <div style={{ ...card, padding:'32px', textAlign:'center', color:'var(--mf-text-3)' }}>
-      <Eye size={28} style={{ marginBottom:10, opacity:.18 }} />
-      <div style={{ fontSize:'var(--mf-t-sm)' }}>Sem métricas nos últimos 30 dias. Faça Sync em Top Posts.</div>
-    </div>
-  );
-
-  const top = list.slice(0, 3);
-  const rest = list.slice(3);
-  const ordem = [1, 0, 2]; // 2º à esquerda, 1º no centro, 3º à direita
-
-  return (
-    <div style={{ ...card, overflow:'hidden', borderColor:'color-mix(in oklch, var(--mf-warning-500) 10%, transparent)' }} className="lift">
-      <div style={{ position:'absolute', top:-50, right:-40, width:160, height:160, borderRadius:'var(--mf-r-full)', background:'radial-gradient(circle,color-mix(in oklch, var(--mf-warning-500) 7%, transparent),transparent 70%)', pointerEvents:'none' }} />
-      <div style={{ position:'absolute', top:0, left:20, right:20, height:1, background:'linear-gradient(90deg,transparent,oklch(0.85 0.15 80 / 0.5),transparent)' }} />
-
-      {/* Header */}
-      <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'12px 16px', borderBottom:'1px solid var(--mf-border-subtle)' }}>
-        <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-          <div style={{ width:28, height:28, borderRadius:'var(--mf-r-sm)', background:'color-mix(in oklch, var(--mf-warning-500) 10%, transparent)', border:'1px solid color-mix(in oklch, var(--mf-warning-500) 22%, transparent)', display:'flex', alignItems:'center', justifyContent:'center' }}>
-            <Eye size={13} style={{ color:'var(--mf-warning-500)' }} />
-          </div>
-          <div>
-            <span style={{ fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', fontWeight:700, letterSpacing:'.12em', color:'var(--mf-text-2)', textTransform:'uppercase', display:'block' }}>Top Contas</span>
-            <span style={{ fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', color:'var(--mf-text-3)', letterSpacing:'.04em' }}>RANKING · 30 DIAS · {fmtK(totalV)} {sort.unit.toUpperCase()}</span>
-          </div>
-        </div>
-        <Link to="/top-posts" style={{ display:'flex', alignItems:'center', gap:4, fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)', textDecoration:'none', padding:'2px 8px', borderRadius:'var(--mf-r-sm)', border:'1px solid var(--mf-border)', background:'var(--mf-border-subtle)' }}>Top posts <ChevronRight size={12} /></Link>
-      </div>
-
-      {/* Abas de ordenação (top players) */}
-      <div style={{ display:'flex', gap:6, padding:'12px 16px 2px' }}>
-        {SORTS.map(s => {
-          const on = s.key === sortKey;
-          return (
-            <button key={s.key} onClick={() => setSortKey(s.key)}
-              style={{ flex:1, padding:'6px 4px', borderRadius:'var(--mf-r-md)', cursor:'pointer', fontSize:'var(--mf-t-micro)', fontWeight:700, letterSpacing:'.04em',
-                border:`1px solid ${on ? 'color-mix(in oklch, var(--mf-warning-500) 45%, transparent)' : 'var(--mf-border)'}`,
-                background: on ? 'color-mix(in oklch, var(--mf-warning-500) 14%, transparent)' : 'transparent',
-                color: on ? 'var(--mf-warning-500)' : 'var(--mf-text-3)', transition:'all .15s' }}>
-              {s.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Pódio — top 3 */}
-      <div style={{ display:'flex', alignItems:'flex-end', justifyContent:'center', gap:8, padding:'14px 14px 12px' }}>
-        {ordem.map(pos => {
-          const acc = top[pos];
-          if (!acc) return <div key={`v-${pos}`} style={{ flex:1, maxWidth:120 }} />;
-          const first = pos === 0;
-          const url = avatarDe(acc);
-          const rc = ['var(--mf-warning-500)','var(--mf-text-2)','#cd7c3a'][pos];
-          const sz = first ? 54 : 42;
-          return (
-            <motion.div key={acc.accountId || pos} initial={{ opacity:0, y:12 }} animate={{ opacity:1, y:0 }} transition={{ duration:.4, delay:pos*.06, ease }}
-              style={{ flex:1, maxWidth:first?150:120, display:'flex', flexDirection:'column', alignItems:'center', textAlign:'center',
-                padding:first?'14px 8px 12px':'10px 8px 10px', marginBottom:first?0:10, borderRadius:'var(--mf-r-lg)',
-                border:`1px solid ${first ? 'color-mix(in oklch, var(--mf-warning-500) 45%, transparent)' : 'var(--mf-border)'}`,
-                background:first ? 'linear-gradient(180deg, color-mix(in oklch, var(--mf-warning-500) 16%, transparent), color-mix(in oklch, var(--mf-warning-500) 4%, transparent), transparent)' : 'var(--mf-surface-1)',
-                boxShadow:first ? '0 0 22px color-mix(in oklch, var(--mf-warning-500) 22%, transparent)' : 'none' }}>
-              <div style={{ fontSize:first?22:18, lineHeight:1, marginBottom:6 }}>{MEDALS[pos]}</div>
-              <div style={{ width:sz, height:sz, borderRadius:'var(--mf-r-full)', overflow:'hidden', flexShrink:0, border:`2px solid ${rc}`, background:'var(--mf-surface-2)', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:first ? '0 0 14px color-mix(in oklch, var(--mf-warning-500) 40%, transparent)' : 'none' }}>
-                {url ? <img src={url} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} onError={e => { e.target.style.display='none'; }} /> : <span style={{ fontSize:first?20:16, fontWeight:800, color:rc }}>{(acc.username||'?')[0].toUpperCase()}</span>}
-              </div>
-              <div style={{ marginTop:8, fontSize:first?13:12, fontWeight:700, color:first?'#ffe9a0':'var(--mf-text)', maxWidth:'100%', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>@{acc.username}</div>
-              <div style={{ marginTop:3, fontSize:first?18:15, fontWeight:800, letterSpacing:'-0.5px', fontVariantNumeric:'tabular-nums', color:first?'var(--mf-warning-500)':'var(--mf-mod, var(--mf-accent-500))' }}>{sort.fmt(sort.val(acc))}</div>
-              <div style={{ fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', color:'var(--mf-text-3)' }}>{sort.unit}</div>
-            </motion.div>
-          );
-        })}
-      </div>
-
-      {/* Lista do 4º em diante, com barra comparada ao líder */}
-      {rest.length > 0 && (
-        <div style={{ padding:'0 12px 12px', display:'flex', flexDirection:'column', gap:6 }}>
-          {rest.map((acc, i) => {
-            const v = sort.val(acc);
-            const pct = Math.round((v / maxV) * 100);
-            const url = avatarDe(acc);
-            return (
-              <div key={acc.accountId || i} style={{ display:'flex', alignItems:'center', gap:10, padding:'7px 10px', borderRadius:'var(--mf-r-md)', border:'1px solid var(--mf-border-subtle)', background:'var(--mf-surface-1)' }}>
-                <span style={{ width:18, textAlign:'center', fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', fontWeight:700, color:'var(--mf-text-3)' }}>{i + 4}</span>
-                <div style={{ width:28, height:28, borderRadius:'var(--mf-r-full)', overflow:'hidden', flexShrink:0, border:'1.5px solid var(--mf-border-strong)', background:'var(--mf-surface-2)', display:'flex', alignItems:'center', justifyContent:'center' }}>
-                  {url ? <img src={url} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} onError={e => { e.target.style.display='none'; }} /> : <span style={{ fontSize:11, fontWeight:700, color:'var(--mf-mod, var(--mf-accent-500))' }}>{(acc.username||'?')[0].toUpperCase()}</span>}
-                </div>
-                <div style={{ flex:1, minWidth:0 }}>
-                  <div style={{ fontSize:12, fontWeight:700, color:'var(--mf-text)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>@{acc.username}</div>
-                  <div style={{ marginTop:4, height:3, background:'var(--mf-border-subtle)', borderRadius:'var(--mf-r-full)', overflow:'hidden' }}>
-                    <div style={{ height:'100%', width:`${Math.max(3,pct)}%`, borderRadius:'var(--mf-r-full)', background:'linear-gradient(90deg, var(--mf-warning-500), var(--mf-mod, var(--mf-accent-500)))' }} />
-                  </div>
-                </div>
-                <div style={{ textAlign:'right', flexShrink:0, fontFamily:'var(--mf-mono)', fontSize:13, fontWeight:800, color:'var(--mf-text)', fontVariantNumeric:'tabular-nums' }}>{sort.fmt(v)}</div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Nota */}
-      <div style={{ margin:'0 12px 12px', padding:'8px 12px', borderRadius:'var(--mf-r-md)', border:'1px solid var(--mf-border-subtle)', background:'var(--mf-surface-1)', fontSize:'var(--mf-t-nano)', color:'var(--mf-text-3)', lineHeight:1.5 }}>
-        Total em 30 dias · Reels e feed. Ordene por Views, Curtidas ou Posts.
-      </div>
-    </div>
-  );
-}
-
-/* ══════════════════════════════════════════════════════
-   ── TOP USUÁRIOS · VISUALIZAÇÕES (só o administrador)
-   ══════════════════════════════════════════════════════
-   O ranking de clientes do painel antigo (publicador: TopUsersSection):
-   soma as views das contas de cada usuário, pódio + lista. */
-function TopUsuariosPanel() {
-  const [lista, setLista] = useState([]);
-  const [pronto, setPronto] = useState(false);
-  useEffect(() => {
-    let vivo = true;
-    api.get('/dashboard/top-usuarios')
-      .then(({ data }) => { if (vivo) { setLista(Array.isArray(data) ? data : []); setPronto(true); } })
-      .catch(() => { if (vivo) setPronto(true); });
-    return () => { vivo = false; };
-  }, []);
-  if (!pronto || lista.length === 0) return null;
-
-  const maxV = Math.max(...lista.map(u => u.totalViews || 0), 1);
-  const ini = n => (String(n || '?').trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('') || '?').toUpperCase();
-  const nomeDe = u => u.nome || u.email || 'Usuário';
-  const avatarDe = u => u.avatar ? (u.avatar.startsWith('/uploads') ? `${API_BASE}${u.avatar}` : proxyImg(u.avatar)) : null;
-  const top = lista.slice(0, 3);
-  const rest = lista.slice(3);
-  const ordem = [1, 0, 2];
-
-  return (
-    <div style={{ ...card, overflow:'hidden', borderColor:'color-mix(in oklch, var(--mf-mod-metricas) 12%, transparent)' }} className="lift">
-      <div style={{ position:'absolute', top:0, left:20, right:20, height:1, background:'linear-gradient(90deg,transparent,color-mix(in oklch, var(--mf-mod-metricas) 50%, transparent),transparent)' }} />
-      <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'12px 16px', borderBottom:'1px solid var(--mf-border-subtle)' }}>
-        <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-          <div style={{ width:28, height:28, borderRadius:'var(--mf-r-sm)', background:'color-mix(in oklch, var(--mf-mod-metricas) 12%, transparent)', border:'1px solid color-mix(in oklch, var(--mf-mod-metricas) 24%, transparent)', display:'flex', alignItems:'center', justifyContent:'center' }}>
-            <Users2 size={13} style={{ color:'var(--mf-mod-metricas)' }} />
-          </div>
-          <div>
-            <span style={{ fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', fontWeight:700, letterSpacing:'.12em', color:'var(--mf-text-2)', textTransform:'uppercase', display:'block' }}>Top Usuários · Visualizações</span>
-            <span style={{ fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', color:'var(--mf-text-3)', letterSpacing:'.04em' }}>RANKING DO SISTEMA · 30 DIAS</span>
-          </div>
-        </div>
-        <Link to="/usuarios" style={{ display:'flex', alignItems:'center', gap:4, fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)', textDecoration:'none', padding:'2px 8px', borderRadius:'var(--mf-r-sm)', border:'1px solid var(--mf-border)', background:'var(--mf-border-subtle)' }}>Usuários <ChevronRight size={12} /></Link>
-      </div>
-
-      {/* Pódio */}
-      <div style={{ display:'flex', alignItems:'flex-end', justifyContent:'center', gap:8, padding:'16px 14px 12px' }}>
-        {ordem.map(pos => {
-          const u = top[pos];
-          if (!u) return <div key={`v-${pos}`} style={{ flex:1, maxWidth:120 }} />;
-          const first = pos === 0;
-          const url = avatarDe(u);
-          const rc = ['var(--mf-warning-500)','var(--mf-text-2)','#cd7c3a'][pos];
-          const sz = first ? 54 : 42;
-          return (
-            <div key={u.id || pos} style={{ flex:1, maxWidth:first?150:120, display:'flex', flexDirection:'column', alignItems:'center', textAlign:'center', padding:first?'14px 8px 12px':'10px 8px 10px', marginBottom:first?0:10, borderRadius:'var(--mf-r-lg)', border:`1px solid ${first ? 'color-mix(in oklch, var(--mf-mod-metricas) 45%, transparent)' : 'var(--mf-border)'}`, background:first ? 'linear-gradient(180deg, color-mix(in oklch, var(--mf-mod-metricas) 16%, transparent), color-mix(in oklch, var(--mf-mod-metricas) 4%, transparent), transparent)' : 'var(--mf-surface-1)', boxShadow:first ? '0 0 22px color-mix(in oklch, var(--mf-mod-metricas) 22%, transparent)' : 'none' }}>
-              <div style={{ fontSize:first?22:18, lineHeight:1, marginBottom:6 }}>{MEDALS[pos]}</div>
-              <div style={{ width:sz, height:sz, borderRadius:'var(--mf-r-full)', overflow:'hidden', flexShrink:0, border:`2px solid ${rc}`, background:'var(--mf-surface-2)', display:'flex', alignItems:'center', justifyContent:'center' }}>
-                {url ? <img src={url} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} onError={e=>{e.target.style.display='none';}} /> : <span style={{ fontSize:first?18:14, fontWeight:800, color:rc }}>{ini(nomeDe(u))}</span>}
-              </div>
-              <div style={{ marginTop:8, fontSize:first?13:12, fontWeight:700, color:'var(--mf-text)', maxWidth:'100%', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{nomeDe(u)}</div>
-              <div style={{ marginTop:3, fontSize:first?18:15, fontWeight:800, letterSpacing:'-0.5px', fontVariantNumeric:'tabular-nums', color:'var(--mf-mod-metricas)' }}>{fmtK(u.totalViews||0)}</div>
-              <div style={{ fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', color:'var(--mf-text-3)' }}>views · {u.contas||0} conta(s)</div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Lista do 4º em diante */}
-      {rest.length > 0 && (
-        <div style={{ padding:'0 12px 12px', display:'flex', flexDirection:'column', gap:6 }}>
-          {rest.map((u, i) => {
-            const v = u.totalViews || 0;
-            const pct = Math.round((v / maxV) * 100);
-            const url = avatarDe(u);
-            return (
-              <div key={u.id || i} style={{ display:'flex', alignItems:'center', gap:10, padding:'7px 10px', borderRadius:'var(--mf-r-md)', border:'1px solid var(--mf-border-subtle)', background:'var(--mf-surface-1)' }}>
-                <span style={{ width:18, textAlign:'center', fontFamily:'var(--mf-mono)', fontSize:'var(--mf-t-nano)', fontWeight:700, color:'var(--mf-text-3)' }}>{i + 4}</span>
-                <div style={{ width:28, height:28, borderRadius:'var(--mf-r-full)', overflow:'hidden', flexShrink:0, border:'1.5px solid var(--mf-border-strong)', background:'var(--mf-surface-2)', display:'flex', alignItems:'center', justifyContent:'center' }}>
-                  {url ? <img src={url} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} onError={e=>{e.target.style.display='none';}} /> : <span style={{ fontSize:11, fontWeight:700, color:'var(--mf-mod-metricas)' }}>{ini(nomeDe(u))}</span>}
-                </div>
-                <div style={{ flex:1, minWidth:0 }}>
-                  <div style={{ fontSize:12, fontWeight:700, color:'var(--mf-text)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{nomeDe(u)}</div>
-                  <div style={{ marginTop:4, height:3, background:'var(--mf-border-subtle)', borderRadius:'var(--mf-r-full)', overflow:'hidden' }}>
-                    <div style={{ height:'100%', width:`${Math.max(3,pct)}%`, borderRadius:'var(--mf-r-full)', background:'linear-gradient(90deg, var(--mf-mod-metricas), var(--mf-primary-500))' }} />
-                  </div>
-                </div>
-                <div style={{ textAlign:'right', flexShrink:0, fontFamily:'var(--mf-mono)', fontSize:13, fontWeight:800, color:'var(--mf-text)', fontVariantNumeric:'tabular-nums' }}>{fmtK(v)}</div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ══════════════════════════════════════════════════════
-   ── PAINEL DE POSTAGENS EM TEMPO REAL
-   ══════════════════════════════════════════════════════ */
-const LIVE_TABS = [
-  { key:'processing', label:'Processando', color:'var(--mf-mod-contas)',  emptyText:'Nenhuma publicação em andamento.' },
-  { key:'queue',      label:'Fila',        color:'var(--mf-mod-publicar)',  emptyText:'Fila vazia.' },
-  { key:'errors',     label:'Erros (1h)',  color:'var(--mf-danger-500)',  emptyText:'Nenhum erro na última hora.' },
-  { key:'completed',  label:'Concluídos (1h)', color:'var(--mf-success-500)', emptyText:'Nenhuma publicação concluída na última hora.' },
-];
-
-const LIVE_STATUS_COLOR = {
-  processando:'var(--mf-mod-contas)', pendente:'var(--mf-mod-publicar)', agendado:'var(--mf-warning-500)',
-  concluido:'var(--mf-success-500)',   parcial:'var(--mf-warning-500)',  erro:'var(--mf-danger-500)',
-};
-const LIVE_STATUS_LABEL = {
-  processando:'PROCESSANDO', pendente:'NA FILA', agendado:'AGENDADO',
-  concluido:'CONCLUÍDO',     parcial:'PARCIAL',  erro:'ERRO',
-};
-
-function LivePostRow({ post }) {
-  const acc     = (post.accounts||[])[0];
-  const caption = (post.caption||'').slice(0, 55) + ((post.caption||'').length > 55 ? '…' : '');
-  const sc      = LIVE_STATUS_COLOR[post.status] || '#888';
-  const sl      = LIVE_STATUS_LABEL[post.status] || post.status?.toUpperCase();
-  const fmtAgo  = t => {
-    if (!t) return '';
-    const s = Math.round((Date.now() - new Date(t)) / 1000);
-    if (s < 60)  return `${s}s atrás`;
-    if (s < 3600) return `${Math.round(s/60)}m atrás`;
-    return `${Math.round(s/3600)}h atrás`;
-  };
-
-  return (
-    <motion.div initial={{ opacity:0, x:-4 }} animate={{ opacity:1, x:0 }}
-      style={{ display:'flex', alignItems:'center', gap:10, padding:'8px 12px', borderBottom:'1px solid var(--mf-border-subtle)', transition:'background .15s' }}
-      onMouseEnter={e => e.currentTarget.style.background='var(--mf-border-subtle)'}
-      onMouseLeave={e => e.currentTarget.style.background='transparent'}
-    >
-      {acc && <AvatarChip username={acc.username} avatar={acc.avatar} size={28} />}
-      <div style={{ flex:1, minWidth:0 }}>
-        <div style={{ fontSize: 'var(--mf-t-micro)', fontWeight:700, color:'var(--mf-text)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>
-          {acc ? `@${acc.username}` : '—'}
-          {(post.accounts||[]).length > 1 && (
-            <span style={{ marginLeft:5, fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)' }}>+{post.accounts.length-1}</span>
           )}
         </div>
-        {caption && <div style={{ fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', marginTop:1 }}>{caption}</div>}
-        {post.error && <div style={{ fontSize: 'var(--mf-t-nano)', color:'var(--mf-danger-500)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', marginTop:1 }}>{post.error.slice(0,80)}</div>}
-      </div>
-      <div style={{ textAlign:'right', flexShrink:0, display:'flex', flexDirection:'column', alignItems:'flex-end', gap:3 }}>
-        <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', fontWeight:800, color:sc, background:`${sc}14`, border:`1px solid ${sc}30`, padding:'2px 4px', borderRadius: 'var(--mf-r-xs)', letterSpacing:'.05em' }}>{sl}</span>
-        <span style={{ fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)' }}>{fmtAgo(post.updatedAt)}</span>
-      </div>
-    </motion.div>
-  );
-}
-
-function LivePostsPanel() {
-  const [tab,  setTab]  = useState('processing');
-  const [data, setData] = useState({ processing:[], queue:[], errors:[], completed:[] });
-
-  const load = useCallback(async () => {
-    try { const r = await api.get('/dashboard/live-posts'); setData(r.data || {}); } catch { /* segue sem este dado */ }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-  useEffect(() => { const id = setInterval(load, 5_000); return () => clearInterval(id); }, [load]);
-  useServerEvents(['posts'], load);
-
-  const active   = LIVE_TABS.find(t => t.key === tab);
-  const rows     = data[tab] || [];
-  const counts   = { processing: data.processing?.length||0, queue: data.queue?.length||0, errors: data.errors?.length||0, completed: data.completed?.length||0 };
-
-  return (
-    <div style={{ ...card, display:'flex', flexDirection:'column', minHeight:340 }} className="lift">
-      <div style={{ position:'absolute', top:0, left:20, right:20, height:1, background:'linear-gradient(90deg,transparent,color-mix(in oklch, var(--mf-mod-contas) 32%, transparent),transparent)' }} />
-
-      {/* Header */}
-      <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'12px 16px', borderBottom:'1px solid var(--mf-border-subtle)', flexWrap:'wrap', gap:8, flexShrink:0 }}>
-        <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-          <div style={{ width:28, height:28, borderRadius: 'var(--mf-r-sm)', background:'color-mix(in oklch, var(--mf-mod-contas) 10%, transparent)', border:'1px solid color-mix(in oklch, var(--mf-mod-contas) 20%, transparent)', display:'flex', alignItems:'center', justifyContent:'center' }}>
-            <ListVideo size={13} style={{ color:'var(--mf-mod, var(--mf-accent-500))' }} />
-          </div>
-          <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', fontWeight:700, letterSpacing:'.12em', color:'var(--mf-text-2)', textTransform:'uppercase' }}>Postagens em tempo real</span>
+        <div className="flex items-center gap-1.5">
+          <select
+            aria-label="Período das métricas globais"
+            value={period}
+            onChange={e => setPeriod(e.target.value)}
+            className="h-8 rounded-lg border bg-background px-2 text-xs font-medium text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            {PERIODS.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            title="Atualizar métricas agora"
+            aria-label="Atualizar métricas agora"
+            className="grid size-8 place-items-center rounded-lg border bg-background text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <RefreshCw className={cn('size-3.5', isFetching && 'animate-spin')} />
+          </button>
         </div>
-        {/* Dot pulse when processing */}
-        {counts.processing > 0 && (
-          <span style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize: 'var(--mf-t-micro)', color:'var(--mf-mod, var(--mf-accent-500))', fontWeight:700 }}>
-            <span style={{ width:7, height:7, borderRadius: 'var(--mf-r-full)', background:'var(--mf-mod, var(--mf-accent-500))', boxShadow:'0 0 8px var(--mf-mod, var(--mf-accent-500))', animation:'blink 1.4s infinite', display:'inline-block' }} />
-            {counts.processing} publicando agora
-          </span>
-        )}
       </div>
 
-      {/* Tabs */}
-      <div style={{ display:'flex', gap:4, padding:'8px 12px 4px', flexShrink:0, overflowX:'auto' }}>
-        {LIVE_TABS.map(t => {
-          const isActive = tab === t.key;
-          const cnt = counts[t.key];
-          return (
-            <button key={t.key} onClick={() => setTab(t.key)} style={{
-              padding:'4px 12px', borderRadius: 'var(--mf-r-sm)', fontSize: 'var(--mf-t-nano)', fontWeight:700, cursor:'pointer', whiteSpace:'nowrap', flexShrink:0,
-              background: isActive ? `${t.color}18` : 'var(--mf-border-subtle)',
-              color:      isActive ? t.color : 'var(--mf-text-3)',
-              border:     `1px solid ${isActive ? `${t.color}35` : 'var(--mf-border)'}`,
-              transition:'all .15s',
-            }}>
-              {t.label}
-              {cnt > 0 && (
-                <span style={{ marginLeft:5, background:isActive?`${t.color}28`:'var(--mf-border)', color:isActive?t.color:'var(--mf-text-3)', borderRadius: 'var(--mf-r-md)', padding:'2px 4px', fontSize: 'var(--mf-t-nano)', fontWeight:800 }}>{cnt}</span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Rows */}
-      <div style={{ flex:1, overflowY:'auto' }}>
-        {rows.length === 0 ? (
-          <div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:120, color:'var(--mf-text-3)', fontSize: 'var(--mf-t-xs)', gap:8 }}>
-            <Eye size={18} opacity={.2} />{active?.emptyText}
-          </div>
-        ) : (
-          <AnimatePresence initial={false}>
-            {rows.map(p => <LivePostRow key={p.id} post={p} />)}
-          </AnimatePresence>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/* ══════════════════════════════════════════════════════
-   ── DASHBOARD
-   ══════════════════════════════════════════════════════ */
-export default function Dashboard() {
-  const navigate = useNavigate();
-  const [data,          setData]          = useState(null);
-  const [accountStats,  setAccountStats]  = useState([]);
-  const [topInsights,   setTopInsights]   = useState([]);
-  const [syncingIns,    setSyncingIns]    = useState(false);
-  const [refreshing,    setRefreshing]    = useState(false);
-  const [period,        setPeriod]        = useState(7);
-  const [accountsPeriod,setAccountsPeriod]= useState('hoje');
-  const [problemsPeriod,setProblemsPeriod]= useState('hoje');
-
-  const [primeiraCarga, setPrimeiraCarga] = useState(true);
-  const loadRef  = useRef(null);
-  // chartContainerRef removed — ResponsiveContainer handles sizing
-
-  const load        = useCallback(async () => { try { const r = await api.get('/dashboard');                                                setData(r.data); }       catch { setData(d => d ?? {}); }
-    /* Só a primeira carga mostra esqueleto: o painel recarrega sozinho, e
-       trocar as métricas por blocos cinzas a cada ciclo faria a tela
-       piscar sem ninguém ter pedido. */
-    finally { setPrimeiraCarga(false); } }, []);
-  const loadStats   = useCallback(async () => { try { const r = await api.get('/dashboard/account-stats');                                 setAccountStats(r.data||[]); } catch { /* segue sem este dado */ } }, []);
-  const loadInsights= useCallback(async () => { try { const r = await api.get('/insights', { params:{ period:'30d', limit:6 } });          setTopInsights(r.data?.insights||[]); } catch { /* segue sem este dado */ } }, []);
-
-  loadRef.current = load;
-
-  useEffect(() => { load(); loadStats(); loadInsights(); }, [load, loadStats, loadInsights]);
-  useEffect(() => {
-    const id = setInterval(() => { loadRef.current?.(); loadStats(); loadInsights(); }, 15_000);
-    return () => clearInterval(id);
-  }, [loadStats, loadInsights]);
-
-  useServerEvents(['posts','accounts','stories','insights'], () => {
-    loadRef.current?.(); loadStats(); loadInsights();
-  });
-
-  const handleRefresh = () => {
-    setRefreshing(true);
-    Promise.all([load(), loadStats(), loadInsights()]).finally(() => {
-      setTimeout(() => setRefreshing(false), 600);
-      avisar('success', 'Dados sincronizados');
-    });
-  };
-
-  const d = data || {};
-  /* A soma das três filas, nomeada: ela aparecia inteira dentro do JSX do
-     cartão, e o mesmo número era recalculado para decidir o rodapé. */
-  const filaTotal = (d.pendingPosts || 0) + (d.processingPosts || 0) + (d.scheduledPosts || 0);
-
-  const sparkDaily   = useMemo(() => (d.dailyPosts||[]).slice(-period).map(x => x.posts||0), [d.dailyPosts, period]);
-  const sparkErrors  = useMemo(() => (d.dailyErrors7d||[]).map(x => x.errors||0), [d.dailyErrors7d]);
-  const forecastData = useMemo(() => {
-    const past = (d.dailyPosts||[]).slice(-period).map(x => ({
-      // Formatado aqui (e não o rótulo pronto do servidor): sai no idioma do painel.
-      day:  x.date ? new Date(x.date + 'T12:00:00').toLocaleDateString('pt-BR', { day:'2-digit', month:'short' }) : (x.label || ''),
-      iso:  (x.date || '').slice(0, 10),
-      value: x.posts || 0,
-      forecast: false,
-    }));
-    // Dia LOCAL: toISOString é UTC, e depois das 21h o agendado de hoje caía em amanhã.
-    const diaLocal = dt => new Date(dt).toLocaleDateString('en-CA');
-    const todayISO = past.length > 0 ? past[past.length - 1].iso : diaLocal(new Date());
-    const futureMap = {};
-    (d.upcomingPosts||[]).forEach(post => {
-      let iso;
-      try { iso = post.scheduledAt ? diaLocal(post.scheduledAt) : todayISO; }
-      catch { iso = todayISO; }
-      const count = post.accounts?.length || 1;
-      futureMap[iso] = (futureMap[iso]||0) + count;
-    });
-    Object.entries(futureMap).forEach(([iso, value]) => {
-      const existing = past.find(p => p.iso === iso);
-      if (existing) { existing.value += value; existing.forecast = true; }
-      else {
-        const dt = new Date(iso + 'T12:00:00Z');
-        past.push({ day: dt.toLocaleDateString('pt-BR', { day:'2-digit', month:'short' }), iso, value, forecast: true });
-      }
-    });
-    // Separa em duas séries para colorir publicado (azul) e previsto (laranja)
-    return past.map((p, i, arr) => {
-      const isJunction = !p.forecast && (i === arr.length - 1 || arr[i + 1]?.forecast);
-      return {
-        ...p,
-        published:  !p.forecast ? p.value : null,
-        forecasted: p.forecast  ? p.value : (isJunction ? p.value : null),
-      };
-    });
-  }, [d.dailyPosts, d.upcomingPosts, period]);
-
-  const queueItems = [
-    { label:'Postados hoje',   value:d.postsToday     ||0, color:'var(--mf-mod, var(--mf-accent-500))'   },
-    { label:'Erros hoje',      value:d.errorsToday    ||0, color:'var(--mf-danger-500)'    },
-    { label:'Na fila',         value:d.pendingPosts   ||0, color:'var(--mf-warning-500)'  },
-    { label:'Processando',     value:d.processingPosts||0, color:'var(--mf-success-500)'  },
-    { label:'Agendados',       value:d.scheduledPosts ||0, color:'var(--mf-mod-publicar)'       },
-    { label:'Taxa de sucesso', value:`${d.successRate ||0}%`, color:'var(--mf-mod, var(--mf-accent-500))'},
-  ];
-
-  const sysLoaded    = data !== null;
-  const sysOk        = sysLoaded && d.system?.backend && d.system?.banco;
-  const sysDotColor  = !sysLoaded ? 'var(--mf-text-3)' : sysOk ? 'var(--mf-success-500)' : 'var(--mf-danger-500)';
-
-  const accountsAddedValue = accountsPeriod==='hoje'?(d.accountsAddedToday||0):accountsPeriod==='7d'?(d.accountsAdded7d||0):(d.accountsAdded30d||0);
-  const problemsValue      = problemsPeriod==='hoje'?(d.problemsToday||0):problemsPeriod==='7d'?(d.problems7d||0):(d.problems30d||0);
-
-  return (
-    <div style={{ display:'contents' }}>
-      <div className="ambient-glow glow-one" aria-hidden="true" />
-      <div className="ambient-glow glow-two" aria-hidden="true" />
-
-      {/* Era <main>, mas a casca já fornece o <main> da página. Dois deles
-          aninhados são HTML inválido e criam duas regiões de conteúdo
-          principal, o que faz o leitor de tela anunciar a mesma área duas
-          vezes. A classe fica: é dela que vem todo o layout desta tela. */}
-      <div className="dashboard">
-
-        {/* ── Header ── */}
-        <BlurFade delay={0}>
-          <header className="dash-header">
-            <div className="header-left">
-              <div>
-                <div className="eyebrow">DASHBOARD</div>
-                <div className="title-line">
-                  {/* O nome de quem está logado — estava escrito fixo, e todo usuário
-                      via o nome do dono da plataforma. */}
-                  <h1>Visão geral, <span className="text-gradient-brand" data-sem-traducao>{(getUsuario()?.nome || '').split(' ').slice(0, 2).join(' ') || 'bem-vindo'}</span></h1>
-                  <span className="live-status">
-                    <span style={{ background:sysDotColor, boxShadow:`0 0 10px ${sysDotColor}` }} />
-                    {!sysLoaded ? 'Carregando...' : sysOk ? 'Todos os sistemas operacionais' : 'Verificar sistemas'}
-                  </span>
-                </div>
-                <p>Contas, filas e atividade em tempo real.</p>
-              </div>
-            </div>
-            <div className="toolbar">
-              <button className="toolbar-button" onClick={() => setPeriod(p => p===7?14:p===14?30:7)}>
-                <span>{period}d</span><ChevronDown size={14} />
-              </button>
-              <motion.button whileHover={{ scale:1.02 }} whileTap={{ scale:.97 }}
-                className={`refresh-button ${refreshing?'is-refreshing':''}`} onClick={handleRefresh}>
-                <RefreshCw size={16} style={{ animation:refreshing?'dash-spin .7s linear infinite':'' }} />Atualizar
-              </motion.button>
-              {/* A acao primaria. A referencia diz "+ Novo projeto"; este
-                  produto nao tem projetos, e um botao que abre nada seria
-                  pior que nenhum botao. Leva ao que ele de fato faz. */}
-              <motion.button whileHover={{ scale:1.02 }} whileTap={{ scale:.97 }}
-                className="btn-novo" onClick={() => navigate('/posts')}>
-                <Plus size={16} />Nova publicação
-              </motion.button>
-            </div>
-          </header>
-        </BlurFade>
-
-        {/* ── KPI Cards ── */}
-        {primeiraCarga && !data ? (
-          <EsqueletoMetricas quantas={4} />
-        ) : (
-        <motion.section variants={stagger} initial="hidden" animate="show" className="metric-grid">
-          {/* O rodapé de cada cartão só existe se ACRESCENTA: ou dá o
-              denominador, ou diz o que o número significa. Repetir o valor em
-              miniatura logo abaixo dele — "9" e "9 total" — é ruído, e era o
-              que os quatro faziam. */}
-          <MetricCard title="CONTAS ATIVAS"  value={fmt(d.activeAccounts)}
-            meta={(d.totalAccounts || 0) > (d.activeAccounts || 0) ? `de ${fmt(d.totalAccounts)} conectadas` : 'todas conectadas'}
-            orbType="cyan" spark={[]} delay={0} Icone={Users2}
-            barra={<BarraDeContas ativas={d.activeAccounts || 0} total={d.totalAccounts || 0} />} />
-          <MetricCard title="POSTAGENS HOJE" value={fmt(d.postsToday)}
-            meta={d.dailyPostLimit > 0 ? `meta ${fmt(d.dailyPostLimit)}` : ''}
-            orbType="warm" spark={sparkDaily} delay={.06} Icone={Send} />
-          <MetricCard title="ERROS HOJE"     value={fmt(d.errorsToday)}
-            meta={d.errorsToday > 0 ? 'ver no histórico' : `sucesso ${d.successRate ?? 100}% (geral)`}
-            orbType="erro" spark={sparkErrors} delay={.12} Icone={AlertTriangle}
-            ring={<ProgressRing value={(d.successRate ?? 100) / 100} size={46} stroke={5} color="var(--mf-success-500)" label="Taxa de sucesso das publicações">
-              <span style={{ fontSize: '10px', fontWeight: 800, fontFamily: 'var(--mf-mono)', color: 'var(--mf-success-500)' }}>{d.successRate ?? 100}%</span>
-            </ProgressRing>} />
-          <MetricCard title="FILA"           value={fmt(filaTotal)}
-            meta={filaTotal === 0 ? 'nada esperando' : (d.processingPosts > 0 ? `${fmt(d.processingPosts)} saindo agora` : 'aguardando o intervalo')}
-            orbType="fila" spark={[]} delay={.18} Icone={Layers3} />
-            {/* As duas métricas de conta vinham numa fileira própria logo
-                abaixo. Medindo: 154px de altura e três textos cada, o mesmo
-                conteúdo de um cartão KPI — só que em 471px de largura contra
-                220px. Metade da largura da tela para um número.
-
-                Juntas aqui, os seis números ficam comparáveis lado a lado, que
-                é o ganho de verdade: antes, comparar "contas ativas" com
-                "contas com problema" exigia olhar duas seções separadas por
-                três painéis. A altura total é praticamente a mesma. */}
-          {/* Sem legenda de período: o seletor à direita já diz "Hoje".
-              Sem selo repetindo o valor — "+2" ao lado de um "2" em corpo
-              grande não é tendência, é eco. E "-0" é um número que não
-              existe: o selo agora só aparece quando há o que mostrar. */}
-          <WideMetric title="CONTAS ADICIONADAS" value={fmt(accountsAddedValue)}
-          subtitle={(d.totalAccounts || 0) > 0 ? `de ${fmt(d.totalAccounts)} no total` : ''}
-          activePeriod={accountsPeriod} onPeriodChange={setAccountsPeriod} spark={sparkDaily} />
-          <WideMetric title="CONTAS COM PROBLEMA" value={fmt(problemsValue)}
-          subtitle={problemsValue > 0 ? 'precisam de atenção' : 'nenhuma precisa de atenção'}
-          activePeriod={problemsPeriod} onPeriodChange={setProblemsPeriod} tone="muted" spark={sparkDaily} />
-        </motion.section>)}
-
-        {/* ── VENDAS DO BOT (webhook) — some sozinho sem eventos ── */}
-        <BlurFade delay={0.02} inView>
-          <ResumoDoWebhook />
-        </BlurFade>
-
-        {/* ── MÉTRICAS GLOBAIS · CONTAS CONECTADAS ── */}
-        <BlurFade delay={0.04} inView>
-          <ConnectedAccountsMetrics />
-        </BlurFade>
-
-        {/* ── AUDIÊNCIA POR ESTADO ── */}
-        <BlurFade delay={0.06} inView>
-          <MapaDeAudiencia />
-        </BlurFade>
-
-        {/* ── POSTAGENS EM TEMPO REAL ── */}
-        <BlurFade delay={0.08} inView>
-          <LivePostsPanel />
-        </BlurFade>
-
-        {/* ── FILA · TOP CONTAS ── */}
-        <BlurFade delay={0.1} inView>
-          <div className="dash-main-panels dash-main-panels--2">
-            <QueuePanel d={d} accountStats={accountStats} />
-            <TopViewsRanking d={d} />
-          </div>
-        </BlurFade>
-
-        {/* ── TOP USUÁRIOS · VISUALIZAÇÕES (só o administrador) ── */}
-        {getUsuario()?.papel === 'admin' && (
-          <BlurFade delay={0.11} inView>
-            <TopUsuariosPanel />
-          </BlurFade>
-        )}
-
-        {/* ── Quick actions ── */}
-        <section className="quick-grid">
-          {quickActions.map(({ title, subtitle, icon: Icon, to }, i) => (
-            <motion.div key={title} variants={fadeUp} initial="hidden" animate="show" transition={{ delay:.1+i*.05, duration:.35, ease }}
-              whileHover={{ y:-2, borderColor:'color-mix(in oklch, var(--mf-mod-contas) 22%, transparent)', boxShadow:'0 10px 32px rgba(0,0,0,.45)' }}
-            >
-              <Link to={to} style={{ textDecoration:'none', display:'flex', alignItems:'center', gap:12, padding:'12px 12px', borderRadius: 'var(--mf-r-lg)', background:'color-mix(in oklch, var(--mf-surface-1) 88%, transparent)', border:'1px solid var(--mf-border)', backdropFilter:'blur(14px)', cursor:'pointer', width:'100%', transition:'all .22s cubic-bezier(.4,0,.2,1)' }} className="sheen">
-                <span className="quick-icon"><Icon size={22} /></span>
-                <span className="quick-copy"><strong>{title}</strong><small>{subtitle}</small></span>
-                <ChevronRight className="quick-chevron" size={18} />
-              </Link>
-            </motion.div>
+      {error && !d ? (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-3 text-xs text-destructive">
+          <span>Não foi possível carregar as métricas das contas conectadas.</span>
+          <button type="button" className="font-semibold hover:underline" onClick={() => void refetch()}>
+            Tentar novamente
+          </button>
+        </div>
+      ) : isLoading || !d ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          {[0, 1, 2, 3, 4].map(i => (
+            <Skeleton key={i} className="h-[132px] rounded-2xl" />
           ))}
-        </section>
-
-        {/* ── Forecast + Queue summary ── */}
-        <BlurFade delay={0} inView>
-          <section className="operations-grid">
-            <div className="panel forecast-panel" style={{ ...card, borderRadius: 'var(--mf-r-xl)' }}>
-              <PanelHeader title="Previsão de postagens" icon={FolderOpen} right={
-                <div style={{ display:'flex', gap:4 }}>
-                  {[7,14,30].map(p => <SelectBtn key={p} active={period===p} onClick={() => setPeriod(p)}>{p}d</SelectBtn>)}
-                </div>
-              } />
-              <div style={{ minHeight:190 }}>
-                {forecastData.some(x => x.value>0) ? (
+        </div>
+      ) : d.connectedAccounts === 0 ? (
+        <div className="rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+          Nenhuma conta conectada no momento. Conecte uma conta para ver alcance, seguidores e o melhor post.
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+            <Tile label="Visualizações" icon={Eye} tone="var(--nx-primary)" foot={`Dos posts publicados ${inPeriod}, somando todas as contas`}>
+              <p className={cn(big, 'text-primary')}>{formatNumber(d.views)}</p>
+            </Tile>
+            <Tile
+              label="Alcance total"
+              icon={Globe}
+              tone="var(--nx-info)"
+              foot={`Contas alcançadas ${inPeriod} (soma dos posts) · ${d.connectedAccounts} ${d.connectedAccounts === 1 ? 'conta conectada' : 'contas conectadas'}`}
+            >
+              <p className={big}>{formatNumber(d.reach)}</p>
+            </Tile>
+            <Tile
+              label={growth != null ? 'Novos seguidores' : 'Seguidores'}
+              icon={Users}
+              tone="var(--nx-success)"
+              foot={
+                growth != null ? (
                   <>
-                    <div style={{ padding:'8px 4px 4px', minHeight:160 }}>
-                      <Suspense fallback={<div style={{ height: 160 }} />}>
-                        <GraficoDePrevisao dados={forecastData} tooltipStyle={tooltipStyle} />
-                      </Suspense>
-                    </div>
-                    {forecastData.some(x => x.forecast) && (
-                      <div style={{ display:'flex', gap:12, justifyContent:'flex-end', padding:'0 8px 8px', fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)' }}>
-                        <span style={{ display:'flex', alignItems:'center', gap:4 }}>
-                          <span style={{ width:8, height:8, borderRadius: 'var(--mf-r-xs)', background:'var(--mf-mod, var(--mf-accent-500))', display:'inline-block' }} />Publicado
-                        </span>
-                        <span style={{ display:'flex', alignItems:'center', gap:4 }}>
-                          <span style={{ width:8, height:8, borderRadius: 'var(--mf-r-xs)', background:'var(--mf-warning-500)', display:'inline-block' }} />Previsto
-                        </span>
-                      </div>
-                    )}
+                    {period === 'hoje' ? 'ganhos hoje' : inPeriod} · <strong className="font-semibold text-foreground">{formatNumber(d.followers)}</strong> no total
                   </>
                 ) : (
-                  <div style={{ display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', minHeight:190, gap:10, padding:'16px 16px', textAlign:'center' }}>
-                    <div style={{ color:'var(--mf-mod, var(--mf-accent-500))', opacity:.55 }}>
-                      <FolderOpen size={44} strokeWidth={1.2} />
-                    </div>
-                    <div style={{ fontSize: 'var(--mf-t-sm)', fontWeight:600, color:'var(--mf-text-2)' }}>Nenhuma postagem no período.</div>
-                    <div style={{ fontSize: 'var(--mf-t-micro)', color:'var(--mf-text-3)', lineHeight:1.5, maxWidth:240 }}>
-                      Ative um loop ou crie uma postagem para visualizar a previsão aqui.
-                    </div>
-                  </div>
+                  'no total · o ganho aparece a partir do 2º dia de registro'
+                )
+              }
+            >
+              <p className={cn(big, growth != null && growth < 0 ? 'text-destructive' : 'text-success')} data-followers-growth>
+                {growth != null ? `${sign}${formatNumber(Math.abs(growth))}` : formatNumber(d.followers)}
+              </p>
+            </Tile>
+            <Tile label="Melhor post" icon={Flame} tone="var(--nx-warning)">
+              <div className="flex h-full flex-col justify-between gap-2">
+                {d.bestPost ? (
+                  <a href={d.bestPost.permalink ?? undefined} target="_blank" rel="noopener noreferrer" className="group flex items-center gap-2.5" title="Abrir no Instagram">
+                    <PostThumb post={d.bestPost} className="h-12 w-[38px]" />
+                    <span className="min-w-0">
+                      <span className="block truncate text-xs font-semibold text-primary group-hover:underline">@{d.bestPost.username}</span>
+                      <span className="block font-mono text-lg leading-tight font-semibold tabular">
+                        {formatNumber(d.bestPost.views)} <span className="text-[11px] font-normal text-muted-foreground">views</span>
+                      </span>
+                      <span className="block text-[11px] text-muted-foreground tabular">publicado {inPeriod}</span>
+                    </span>
+                  </a>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Nenhum post publicado {inPeriod}</p>
                 )}
+                <button type="button" onClick={() => setDetail(v => !v)} aria-expanded={detail} className="inline-flex w-fit items-center gap-1 text-xs font-semibold text-primary hover:underline">
+                  {detail ? 'Ocultar detalhes' : 'Ver por conta'} {detail ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+                </button>
               </div>
-            </div>
+            </Tile>
+            <Tile
+              label="Stories"
+              icon={Eye}
+              tone="oklch(0.72 0.15 300)"
+              extra={
+                <button
+                  type="button"
+                  onClick={collectStories}
+                  disabled={coletando}
+                  title="Coletar as visualizações dos stories ativos agora"
+                  aria-label="Coletar as visualizações dos stories agora"
+                  className="text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+                >
+                  <RefreshCw className={cn('size-3.5', coletando && 'animate-spin')} />
+                </button>
+              }
+              foot={coletando ? 'Coletando…' : `Visualizações nos stories ${inPeriod}`}
+            >
+              <p className={big} style={{ color: 'oklch(0.72 0.15 300)' }}>
+                {formatNumber(d.storyViews)}
+              </p>
+            </Tile>
+          </div>
 
-            <div className="panel queue-panel" style={{ ...card, borderRadius: 'var(--mf-r-xl)' }}>
-              <PanelHeader title="Resumo da fila" icon={Layers3} right={<SelectBtn active={false} onClick={() => {}}>Todos<ChevronDown size={12} style={{ marginLeft:2 }}/></SelectBtn>} />
-              <div className="queue-body">
-                <ListaDeMetricas>
-                  {queueItems.map(item => (
-                    <MetricaLinha key={item.label} rotulo={item.label} valor={item.value} cor={item.color} />
-                  ))}
-                </ListaDeMetricas>
+          {detail && (
+            <Card className="nx-rise-in p-4">
+              <div className="mb-3 flex items-center justify-between text-xs">
+                <span className="font-semibold">Melhor post de cada conta conectada</span>
+                <span className="text-muted-foreground">{d.bestByAccount.length} contas</span>
               </div>
-            </div>
-          </section>
-        </BlurFade>
+              <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                {d.bestByAccount.map(a => (
+                  <li key={a.accountId} className="flex items-center gap-2.5 rounded-xl border bg-surface-2/40 px-2.5 py-2">
+                    {a.post ? <PostThumb post={a.post} className="h-10 w-8" /> : <AccountAvatar username={a.username} src={a.profilePictureUrl} className="size-8" />}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">@{a.username}</p>
+                      <p className={cn('font-mono text-xs tabular', a.post ? 'text-primary' : 'text-muted-foreground')}>
+                        {a.post ? `${formatNumber(a.post.views)} views · publicado ${inPeriod}` : `Nenhum post publicado ${inPeriod}`}
+                      </p>
+                    </div>
+                    {a.post?.permalink && (
+                      <a href={a.post.permalink} target="_blank" rel="noopener noreferrer" title="Abrir no Instagram" className="p-1 text-muted-foreground hover:text-foreground">
+                        <ExternalLink className="size-3.5" />
+                      </a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
 
-        {/* ── Top Posts widget ── */}
-        <BlurFade delay={0} inView>
-          <div style={{ ...card }} className="lift">
-            <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'12px 16px 12px', borderBottom:'1px solid var(--mf-border-subtle)', flexWrap:'wrap', gap:8 }}>
+/* ── Ranking das contas (30 dias) ──────────────────────────────────────── */
+
+const SORTS = {
+  views: { tab: 'Views', unit: 'views por post', short: 'views/post', value: r => r.avgViews, fmt: r => formatCompact(r.avgViews) },
+  likes: { tab: 'Curtidas', unit: 'curtidas por post', short: 'curtidas/post', value: r => r.avgLikes, fmt: r => formatCompact(r.avgLikes) },
+  engagement: { tab: 'Engajamento', unit: 'engajamento', short: 'engaj.', value: r => r.engagementRate, fmt: r => formatPercent(r.engagementRate) },
+  posts: { tab: 'Posts', unit: 'posts em 30 dias', short: 'posts', value: r => r.posts, fmt: r => formatNumber(r.posts) },
+};
+const SORT_OPTIONS = Object.keys(SORTS).map(k => [k, SORTS[k].tab]);
+
+/** O nome da conta no Instagram (sem nome, o @). */
+const accountName = r => r.name?.trim() || r.username;
+
+/** Os outros números da conta (o do critério escolhido já aparece em destaque). */
+function otherStats(r, sort) {
+  const parts = [];
+  if (sort !== 'views') parts.push(`${formatCompact(r.avgViews)} views`);
+  if (sort !== 'likes') parts.push(`${formatCompact(r.avgLikes)} curtidas`);
+  if (sort !== 'engagement' && r.engagementRate != null) parts.push(`${formatPercent(r.engagementRate)} eng.`);
+  if (sort !== 'posts') parts.push(`${r.posts} ${r.posts === 1 ? 'post' : 'posts'}`);
+  return parts.join(' · ');
+}
+
+const CONTA_HREF = '/metricas-perfis';
+
+/** Um lugar do pódio: o 1º no meio, maior, com coroa; o 2º e o 3º um degrau abaixo. */
+function PodiumSpot({ r, pos, sort }) {
+  const first = pos === 1;
+  return (
+    <Link
+      to={CONTA_HREF}
+      className={cn(
+        'group relative flex min-w-0 flex-col items-center rounded-2xl border px-2 pb-3 text-center transition-all hover:-translate-y-0.5 hover:border-primary/45',
+        first ? 'order-2 border-primary/50 bg-gradient-to-b from-primary/[0.2] via-primary/[0.07] to-transparent pt-5 shadow-[var(--nx-glow-primary)]' : 'mt-5 bg-surface-2/45 pt-4',
+        pos === 2 && 'order-1',
+        pos === 3 && 'order-3',
+      )}
+      data-testid="ranking-podio"
+    >
+      {first && <Crown className="absolute -top-3 size-6 fill-amber-400/30 text-amber-400 drop-shadow-[0_0_8px_rgb(251_191_36/0.6)]" aria-hidden />}
+      <span className="relative">
+        <AccountAvatar
+          username={r.username}
+          src={r.profilePictureUrl}
+          className={cn('ring-2 ring-offset-2 ring-offset-card', first ? 'size-14 text-sm ring-amber-400/80 sm:size-16' : 'size-11 text-xs ring-border sm:size-12')}
+        />
+        <Medal pos={pos} className="absolute -right-2 -bottom-1.5 size-6 text-[10px]" />
+      </span>
+      <span className="mt-3 w-full truncate px-1 text-[13px] leading-tight font-bold group-hover:text-primary" title={accountName(r)} data-sem-traducao>
+        {accountName(r)}
+      </span>
+      <span className="w-full truncate px-1 text-[11px] leading-tight text-muted-foreground" title={`@${r.username}`} data-sem-traducao>
+        @{r.username}
+      </span>
+      <span className={cn('mt-1.5 font-mono leading-none font-extrabold tracking-tight tabular', first ? 'text-xl text-primary sm:text-2xl' : 'text-lg')}>{SORTS[sort].fmt(r)}</span>
+      <span className="mt-1 text-[9.5px] font-bold tracking-[0.1em] whitespace-nowrap text-muted-foreground uppercase">
+        <span className="sm:hidden">{SORTS[sort].short}</span>
+        <span className="hidden sm:inline">{SORTS[sort].unit}</span>
+      </span>
+      <span className="mt-2.5 hidden w-full border-t pt-2 text-[10.5px] leading-snug text-muted-foreground tabular sm:block">{otherStats(r, sort)}</span>
+    </Link>
+  );
+}
+
+/** Do 4º em diante: posição, conta, os outros números e o valor com a barra comparada ao líder. */
+function ListRow({ r, pos, sort, best }) {
+  const v = SORTS[sort].value(r) ?? 0;
+  return (
+    <li>
+      <Link to={CONTA_HREF} className="group flex items-center gap-3 rounded-xl border bg-surface-2/30 px-3 py-2 transition-colors hover:border-primary/35 hover:bg-primary/[0.04]" data-testid="ranking-linha-conta">
+        <span className="w-5 shrink-0 text-center font-mono text-[12px] font-bold text-muted-foreground">{pos}</span>
+        <AccountAvatar username={r.username} src={r.profilePictureUrl} className="size-8 shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] leading-tight font-semibold group-hover:text-primary" title={accountName(r)} data-sem-traducao>
+            {accountName(r)}
+          </span>
+          <span className="mt-0.5 block truncate text-[11px] leading-tight text-muted-foreground tabular">
+            @{r.username}
+            <span className="text-muted-foreground/70"> · {otherStats(r, sort)}</span>
+          </span>
+        </span>
+        <span className="w-[5.5rem] shrink-0 text-right">
+          <span className="block font-mono text-[13.5px] font-bold tabular">{SORTS[sort].fmt(r)}</span>
+          <span className="mt-1 block h-1 overflow-hidden rounded-full bg-muted">
+            <span className="block h-full rounded-full bg-gradient-to-r from-primary to-brand-2" style={{ width: `${Math.max(3, best > 0 ? (v / best) * 100 : 0)}%` }} />
+          </span>
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+/** Quantas contas o quadro mostra (pódio + lista); o resto fica em Perfis. */
+const SHOWN = 8;
+
+function RankingPanel({ data }) {
+  const [sort, setSort] = useState('views');
+  const rows = data?.ranking ?? [];
+  const value = SORTS[sort].value;
+  // Sem o número (engajamento de conta sem seguidores lidos) vai para o fim; empate: mais views.
+  const sorted = [...rows].sort((a, b) => (value(b) ?? -1) - (value(a) ?? -1) || b.avgViews - a.avgViews);
+  const podium = sorted.slice(0, 3);
+  const rest = sorted.slice(3, SHOWN);
+  const lead = sorted[0];
+  const best = lead ? Math.max(1, value(lead) ?? 0) : 1;
+
+  return (
+    <Card className="relative flex flex-col gap-0 overflow-hidden p-0" data-testid="ranking">
+      <span className="pointer-events-none absolute -top-24 -left-16 size-64 rounded-full bg-primary/15 blur-3xl" aria-hidden />
+      <ShowcaseHeader icon={Trophy} title="Top contas" eyebrow="Ranking · 30 dias" to="/performance" cta="Analytics" />
+      {!rows.length ? (
+        <div className="relative grid min-h-48 place-items-center px-5 pb-5 text-sm text-muted-foreground">Sem métricas nos últimos 30 dias.</div>
+      ) : (
+        <div className="relative flex flex-1 flex-col gap-4 px-5 pt-4 pb-5">
+          <Segmented value={sort} onChange={setSort} options={SORT_OPTIONS} label="Ordenar o ranking por" size="sm" className="w-full [&>button]:flex-1" />
+          <div className={cn('grid gap-2 pt-2', podium.length === 1 ? 'grid-cols-1' : podium.length === 2 ? 'grid-cols-2' : 'grid-cols-3')}>
+            {podium.map((r, i) => (
+              <PodiumSpot key={r.accountId} r={r} pos={i + 1} sort={sort} />
+            ))}
+          </div>
+          {rest.length > 0 && (
+            <ol className="space-y-1.5" aria-label="Do 4º lugar em diante">
+              {rest.map((r, i) => (
+                <ListRow key={r.accountId} r={r} pos={i + 4} sort={sort} best={best} />
+              ))}
+            </ol>
+          )}
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-surface-2/40 px-3.5 py-2.5 text-[11.5px] text-muted-foreground">
+            <span>Média por post · Reels e feed · engajamento = interações ÷ seguidores</span>
+            {rows.length > SHOWN && (
+              <Link to={CONTA_HREF} className="inline-flex shrink-0 items-center gap-1 font-semibold text-primary hover:underline">
+                +{rows.length - SHOWN} contas <ArrowRight className="size-3.5" aria-hidden />
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/* ── Top posts (30 dias) ───────────────────────────────────────────────── */
+
+function TopPostThumb({ src }) {
+  const [falhou, setFalhou] = useState(false);
+  const url = imageUrl(src);
+  if (!url || falhou) return null;
+  return <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFalhou(true)} className="size-full object-cover transition group-hover:scale-105" />;
+}
+
+function TopPostsPanel({ data }) {
+  const posts = data?.topPosts ?? [];
+  return (
+    <Card className="relative flex flex-col gap-0 overflow-hidden p-0">
+      <span className="pointer-events-none absolute -right-20 -bottom-24 size-72 rounded-full bg-brand-2/15 blur-3xl" aria-hidden />
+      <ShowcaseHeader icon={Eye} title="Top posts" eyebrow="Mais vistos · 30 dias" to="/top-posts" cta="Top posts" />
+      {!posts.length ? (
+        <div className="relative grid min-h-48 flex-1 place-items-center px-5 pb-5 text-sm text-muted-foreground">As métricas dos posts aparecem aqui depois da sincronização.</div>
+      ) : (
+        <div className="relative grid flex-1 grid-cols-3 gap-2 px-5 pt-4 pb-5 sm:grid-cols-6 lg:auto-rows-fr lg:grid-cols-3">
+          {posts.map((p, i) => (
+            <a key={p.igMediaId} href={p.permalink ?? undefined} target="_blank" rel="noreferrer" className="group relative aspect-[4/5] overflow-hidden rounded-xl border bg-muted lg:aspect-auto lg:min-h-32">
+              <TopPostThumb src={p.thumbnailUrl} />
+              <span className={cn('absolute top-1.5 left-1.5 grid size-5 place-items-center rounded-full font-mono text-[10px] font-bold', i < 3 ? 'bg-primary text-primary-foreground' : 'bg-black/70 text-white')}>{i + 1}</span>
+              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-1.5 pt-5 text-[11px] text-white">
+                <span className="flex items-center gap-1 font-mono font-semibold">
+                  <Eye className="size-3" /> {formatCompact(p.views)}
+                </span>
+                <span className="block truncate opacity-80" data-sem-traducao>
+                  @{p.username}
+                </span>
+              </span>
+            </a>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/* ── Saúde das contas ──────────────────────────────────────────────────── */
+
+const HEALTH_GROUP = {
+  access: { title: 'Sem acesso', hint: 'Reconecte para voltar a publicar' },
+  error: { title: 'Conta com erro', hint: 'Veja o motivo na conta' },
+  token: { title: 'Acesso vencendo', hint: 'Reconecte antes de expirar' },
+  quota: { title: 'Cota do dia cheia', hint: 'O que vier espera a cota liberar' },
+  failures: { title: 'Falhas seguidas', hint: '3 ou mais falhas nas últimas 24 h' },
+  failRate: { title: 'Muitas falhas', hint: '20% ou mais das publicações em 7 dias' },
+  viewsDrop: { title: 'Queda de visualizações', hint: '40% ou mais contra a semana anterior' },
+  followersDown: { title: 'Perdendo seguidores', hint: 'Saldo negativo em 7 dias' },
+  paused: { title: 'Publicações pausadas', hint: 'Retome pela tela Contas' },
+  idle: { title: 'Sem publicações', hint: 'Nada publicado nem agendado em 7 dias' },
+  viewsUp: { title: 'Visualizações em alta', hint: 'Subiram na semana' },
+};
+
+const HEALTH_TONE = {
+  good: { text: 'text-success', bg: 'bg-success/10' },
+  info: { text: 'text-sky-400', bg: 'bg-sky-400/10' },
+  warning: { text: 'text-warning', bg: 'bg-warning/10' },
+  critical: { text: 'text-destructive', bg: 'bg-destructive/10' },
+};
+
+function AvatarStack({ items, max = 3 }) {
+  return (
+    <span className="flex shrink-0 items-center -space-x-1.5" aria-hidden>
+      {items.slice(0, max).map(a => (
+        <AccountAvatar key={a.accountId} username={a.username} src={a.profilePictureUrl} className="size-6 text-[9px] ring-2 ring-card" />
+      ))}
+      {items.length > max && <span className="grid size-6 place-items-center rounded-full bg-surface-3 font-mono text-[9.5px] font-bold text-muted-foreground ring-2 ring-card">+{items.length - max}</span>}
+    </span>
+  );
+}
+
+function AccountsHealth({ items, loading }) {
+  const list = items ?? [];
+  const total = list.length;
+  const count = levels => list.filter(h => levels.includes(h.level)).length;
+  const pct = n => (total ? Math.round((n / total) * 100) : 0);
+  const rows = [
+    { key: 'ok', label: 'Saudáveis', value: count(['good', 'info']), color: 'var(--nx-success)' },
+    { key: 'warning', label: 'Atenção', value: count(['warning']), color: 'var(--nx-warning)' },
+    { key: 'critical', label: 'Críticas', value: count(['critical']), color: 'var(--nx-destructive)' },
+  ];
+  const index = total ? Math.round(list.reduce((n, h) => n + h.score, 0) / total) : 0;
+
+  // Contas com atenção agrupadas pelo pior motivo: críticas primeiro, depois as maiores.
+  const groups = new Map();
+  for (const h of list) {
+    if (h.level !== 'warning' && h.level !== 'critical') continue;
+    const code = h.reasons[0]?.code ?? 'error';
+    const g = groups.get(code) ?? { code, level: h.level, items: [] };
+    if (h.level === 'critical') g.level = 'critical';
+    g.items.push(h);
+    groups.set(code, g);
+  }
+  const actions = [...groups.values()].sort((a, b) => Number(b.level === 'critical') - Number(a.level === 'critical') || b.items.length - a.items.length);
+  const needAction = actions.reduce((n, g) => n + g.items.length, 0);
+
+  return (
+    <Card className="relative flex flex-col gap-0 overflow-hidden p-0" data-testid="saude-card">
+      <span className="pointer-events-none absolute -right-20 -bottom-24 size-64 rounded-full bg-brand-2/12 blur-3xl" aria-hidden />
+      <ShowcaseHeader icon={HeartPulse} title="Saúde das contas" eyebrow={`${formatNumber(total)} ${total === 1 ? 'conta' : 'contas'}`} to="/accounts" cta="Contas" />
+      {loading ? (
+        <div className="px-5 pt-4 pb-5">
+          <Skeleton className="h-64 w-full rounded-2xl" />
+        </div>
+      ) : (
+        <div className="relative flex flex-1 flex-col gap-4 px-5 pt-4 pb-5">
+          <div className="flex items-center gap-4" data-testid="saude-contas">
+            <Donut size={132} stroke={12} segments={rows} label={rows.map(r => `${r.value} ${r.label.toLowerCase()}`).join(', ')}>
               <div>
-                <div style={{ fontFamily:'var(--mf-mono)', display:'flex', alignItems:'center', gap:7, fontSize: 'var(--mf-t-nano)', fontWeight:700, letterSpacing:'.12em', color:'var(--mf-mod, var(--mf-accent-500))', textTransform:'uppercase' }}>
-                  <Flame size={13} /> Posts com mais visualizações
-                </div>
-                <div style={{ fontSize: 'var(--mf-t-micro)', color:'var(--mf-text-3)', marginTop:3 }}>Top {topInsights.length||6} dos últimos 30 dias · dados da API do Instagram.</div>
+                <p className="font-mono text-[28px] leading-none font-extrabold tracking-tight tabular">
+                  {pct(rows[0].value)}
+                  <span className="text-base text-muted-foreground">%</span>
+                </p>
+                <p className="mt-1 text-[9.5px] font-bold tracking-[0.12em] text-muted-foreground uppercase">saudáveis</p>
               </div>
-              <div style={{ display:'flex', gap:8 }}>
-                <motion.button whileHover={{ scale:1.02 }} whileTap={{ scale:.97 }}
-                  disabled={syncingIns}
-                  onClick={async () => { setSyncingIns(true); try { await api.post('/insights/sync'); await new Promise(r => setTimeout(r,1200)); await loadInsights(); } catch { /* segue sem este dado */ } finally { setSyncingIns(false); } }}
-                  style={{ display:'flex', alignItems:'center', gap:6, padding:'4px 12px', borderRadius: 'var(--mf-r-sm)', border:'1px solid color-mix(in oklch, var(--mf-mod-contas) 25%, transparent)', background:'color-mix(in oklch, var(--mf-mod-contas) 8%, transparent)', color:'var(--mf-mod, var(--mf-accent-500))', fontSize: 'var(--mf-t-micro)', fontWeight:700, cursor:syncingIns?'not-allowed':'pointer', opacity:syncingIns?.6:1 }}>
-                  <RefreshCw size={12} style={{ animation:syncingIns?'dash-spin .8s linear infinite':'none' }} />SYNC
-                </motion.button>
-                <Link to="/top-posts" style={{ display:'flex', alignItems:'center', gap:5, padding:'4px 12px', borderRadius: 'var(--mf-r-sm)', border:'1px solid var(--mf-border)', background:'var(--mf-border-subtle)', color:'var(--mf-text-2)', fontSize: 'var(--mf-t-micro)', fontWeight:700, textDecoration:'none' }}>
-                  VER TUDO <ChevronRight size={12} />
-                </Link>
-              </div>
+            </Donut>
+            <ul className="min-w-0 flex-1 space-y-1.5">
+              {rows.map(r => (
+                <li key={r.key} className="rounded-lg border bg-surface-2/35 px-2.5 py-1.5">
+                  <div className="flex items-center gap-2 text-[12.5px]">
+                    <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: r.color }} aria-hidden />
+                    <span className="min-w-0 flex-1 truncate text-muted-foreground">{r.label}</span>
+                    <span className="font-mono font-bold tabular">{r.value}</span>
+                    <span className="w-8 text-right font-mono text-[10.5px] text-muted-foreground tabular">{pct(r.value)}%</span>
+                  </div>
+                  <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted">
+                    <span className="block h-full rounded-full" style={{ width: `${pct(r.value)}%`, background: r.color }} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="rounded-xl border bg-surface-2/35 px-3.5 py-2.5" data-testid="saude-indice">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-[10.5px] font-bold tracking-[0.1em] text-muted-foreground uppercase">Índice de saúde</span>
+              <span className="font-mono text-[15px] font-extrabold tabular">
+                {index}
+                <span className="text-[11px] font-medium text-muted-foreground">/100</span>
+              </span>
             </div>
-            <div style={{ padding:'12px 16px' }}>
-              {topInsights.length === 0 ? (
-                <div style={{ padding:'16px 0', textAlign:'center', fontSize: 'var(--mf-t-xs)', color:'var(--mf-text-3)' }}>Nenhum insight sincronizado. Clique em SYNC para importar.</div>
-              ) : (
-                <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(min(130px,100%),1fr))', gap:10 }}>
-                  {topInsights.slice(0,6).map((ins,i) => (
-                    <Link key={ins.id} to="/top-posts" style={{ textDecoration:'none' }}>
-                      <InsightThumb ins={ins} rank={i} />
-                    </Link>
-                  ))}
-                </div>
-              )}
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" role="img" aria-label={`Índice de saúde ${index} de 100`}>
+              <span className={cn('block h-full rounded-full', index >= 80 ? 'bg-success' : index >= 50 ? 'bg-warning' : 'bg-destructive')} style={{ width: `${Math.max(2, index)}%` }} />
             </div>
           </div>
-        </BlurFade>
 
-
-        {/* ── Footer ── */}
-        {/* ── A fila, por inteiro ─────────────────────────────────────────
-            O cartão de "Fila de postagens" mais acima é o resumo — quantas, o
-            progresso do dia, o próximo disparo. Isto é a fila em si: linha por
-            linha, com o motivo de cada falha, filtro por status/formato/envio e
-            paginação.
-
-            Depois do resumo e antes do rodapé de propósito: quem abre o painel
-            quer primeiro o número, e só desce à tabela quando o número
-            surpreende. */}
-        <div style={{ margin: '0 0 var(--mf-5)' }}>
-          <FilaDePostagens />
+          {actions.length ? (
+            <div>
+              <p className="mb-2 flex items-center justify-between text-[10.5px] font-bold tracking-[0.1em] text-muted-foreground uppercase">
+                Precisam de ação
+                <span className="rounded-full bg-destructive/12 px-2 py-0.5 font-mono text-[10.5px] text-destructive tabular">{needAction}</span>
+              </p>
+              <ul className="space-y-1.5" data-testid="saude-acoes">
+                {actions.slice(0, 3).map(g => {
+                  const { title, hint } = HEALTH_GROUP[g.code] ?? HEALTH_GROUP.error;
+                  const one = g.items.length === 1 ? g.items[0] : null;
+                  const Icon = g.level === 'critical' ? XCircle : AlertTriangle;
+                  return (
+                    <li key={g.code}>
+                      <Link to="/accounts" className="group flex items-center gap-3 rounded-xl border bg-surface-2/30 px-3 py-2.5 transition-colors hover:border-primary/40 hover:bg-primary/5">
+                        <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg', HEALTH_TONE[g.level].bg, HEALTH_TONE[g.level].text)}>
+                          <Icon className="size-4" aria-hidden />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13px] font-semibold">{title}</span>
+                          <span className="block text-[11px] leading-snug text-muted-foreground">{one ? `@${one.username} · ${hint}` : hint}</span>
+                        </span>
+                        <AvatarStack items={g.items} />
+                        <span className="w-5 text-right font-mono text-sm font-bold tabular">{g.items.length}</span>
+                        <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+              {actions.length > 3 && (
+                <Link to="/accounts" className="mt-2 block text-center text-[11px] font-semibold text-primary hover:underline">
+                  {actions.length - 3 === 1 ? 'Ver o outro motivo' : `Ver os outros ${actions.length - 3} motivos`}
+                </Link>
+              )}
+            </div>
+          ) : total ? (
+            <p className="flex items-center gap-2 rounded-xl border border-success/30 bg-success/8 px-3 py-2.5 text-[13px] text-success">
+              <CheckCircle2 className="size-4 shrink-0" aria-hidden /> Todas as contas estão saudáveis.
+            </p>
+          ) : null}
         </div>
+      )}
+    </Card>
+  );
+}
 
-        <footer className="system-footer">
-          <span><ShieldCheck size={13} />{!sysLoaded?'Carregando...':sysOk?'Sistema operacional':'Verificar sistemas'}</span>
-          <span><i style={{ background:sysDotColor, boxShadow:`0 0 8px ${sysDotColor}` }} />{!sysLoaded?'–':sysOk?'Online':'Offline'}</span>
-          <span>Banco <b style={{ color:d.system?.banco?'var(--mf-success-500)':'var(--mf-danger-500)' }}>{d.system?.banco?'OK':'Erro'}</b></span>
-          <span>Worker <b style={{ color:d.system?.worker?'var(--mf-success-500)':'var(--mf-danger-500)' }}>{d.system?.worker?'Ativo':'Parado'}</b></span>
-          <span>Contas <b>{fmt(d.totalAccounts)}</b></span>
-          <span>Posts <b>{fmt(d.totalPosts)}</b></span>
-        </footer>
+/* ── Desempenho de publicação (14 dias) ─────────────────────────────────── */
+
+function MiniStat({ icon: Icon, label, value, sub, tone, meter }) {
+  return (
+    <div className="min-w-0 rounded-xl border bg-surface-2/40 px-3 py-2.5">
+      <p className="flex items-center gap-1.5 text-[10px] font-bold tracking-[0.1em] text-muted-foreground uppercase">
+        <Icon className={cn('size-3.5 shrink-0', tone === 'success' ? 'text-success' : tone === 'warning' ? 'text-warning' : 'text-primary')} aria-hidden />
+        <span className="truncate">{label}</span>
+      </p>
+      <p className="mt-1.5 font-mono text-[20px] leading-none font-extrabold tracking-tight tabular">{value}</p>
+      {meter != null ? (
+        <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
+          <span className="block h-full rounded-full bg-success" style={{ width: `${Math.max(2, Math.min(100, meter))}%` }} />
+        </div>
+      ) : (
+        <p className="mt-1.5 truncate text-[11px] text-muted-foreground">{sub}</p>
+      )}
+    </div>
+  );
+}
+
+function PublishingPanel({ daily, loading }) {
+  const published = daily.reduce((s, d) => s + d.published, 0);
+  const failed = daily.reduce((s, d) => s + d.failed, 0);
+  const tries = published + failed;
+  const rate = tries ? (published / tries) * 100 : null;
+  const best = daily.reduce((b, d) => (d.published > (b?.published ?? 0) ? d : b), undefined);
+  const avg = daily.length ? published / daily.length : 0;
+  return (
+    <Card className="relative flex flex-col gap-0 overflow-hidden p-0 xl:col-span-2" data-testid="desempenho-publicacao">
+      <span className="pointer-events-none absolute -top-24 -left-16 size-64 rounded-full bg-primary/12 blur-3xl" aria-hidden />
+      <ShowcaseHeader icon={Activity} title="Desempenho de publicação" eyebrow="14 dias · todas as contas" to="/scheduler" cta="Agendamentos" />
+      <div className="relative grid grid-cols-2 gap-2 px-5 pt-4 lg:grid-cols-4">
+        <MiniStat icon={Send} label="Publicadas" value={formatNumber(published)} sub={`${formatNumber(Math.round(avg))} por dia em média`} />
+        <MiniStat icon={AlertTriangle} tone="warning" label="Falhas" value={formatNumber(failed)} sub={tries ? `${formatPercent(Math.round((failed / tries) * 1000) / 10)} das tentativas` : 'Nenhuma tentativa'} />
+        <MiniStat icon={CheckCircle2} tone="success" label="Taxa de sucesso" value={rate == null ? '—' : formatPercent(Math.round(rate * 10) / 10)} meter={rate} />
+        <MiniStat icon={Trophy} label="Melhor dia" value={best ? formatNumber(best.published) : '—'} sub={best ? `publicadas em ${formatShortDay(best.date)}` : 'Sem publicações ainda'} />
       </div>
+      <div className="relative flex flex-1 flex-col px-5 pt-4 pb-5">
+        {loading ? <Skeleton className="h-[260px] w-full rounded-2xl" /> : <PerformanceChart data={daily} height={260} />}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-[11.5px] text-muted-foreground">
+          <span className="flex items-center gap-4">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-[3px] bg-[var(--nx-chart-1)]" aria-hidden /> Publicadas
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-[3px] bg-[var(--nx-chart-critical)]" aria-hidden /> Falhas
+            </span>
+          </span>
+          <span>Passe o mouse num dia para ver os números</span>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/* ── Ranking de usuários (só o administrador) ──────────────────────────── */
+
+function TopUsersSection() {
+  const me = getUsuario();
+  const admin = me?.papel === 'admin';
+  const [period, setPeriod] = useState('month');
+  const { data, isLoading, error, refetch } = useApi('/dashboard/ranking-usuarios', { intervalo: 60_000, ativo: admin });
+  if (!admin) return null;
+
+  const rows = ranked(data, period);
+  const top = rows.slice(0, 5);
+  const leader = rows[0];
+  const systemTotal = data?.totals[period] ?? 0;
+  const share = leader && systemTotal > 0 ? Math.round((leader[period] / systemTotal) * 100) : 0;
+
+  return (
+    <Section id="dash-ranking-usuarios" title="Ranking de usuários" hint="Quem mais teve visualizações no sistema" icon={Trophy}>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+        {/* Top 5 */}
+        <Card className="relative gap-0 overflow-hidden p-0" data-testid="ranking-usuarios">
+          <span className="pointer-events-none absolute -top-24 -left-16 size-64 rounded-full bg-primary/15 blur-3xl" aria-hidden />
+          <div className="relative flex items-center gap-3 px-5 pt-5">
+            <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-primary to-brand-2 text-primary-foreground shadow-[var(--nx-glow-primary)]">
+              <Trophy className="size-5" aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-[17px] leading-tight font-extrabold tracking-tight uppercase">Top usuários</h3>
+              <Eyebrow icon={Crown} className="mt-0.5">
+                Ranking
+              </Eyebrow>
+            </div>
+            <Link
+              to="/admin/ranking"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-primary to-brand-2 px-3.5 py-2 text-[11.5px] font-bold tracking-wide text-primary-foreground uppercase shadow-[var(--nx-glow-primary)] transition-transform hover:-translate-y-px"
+              data-testid="ver-ranking"
+            >
+              Ver ranking <ArrowRight className="size-3.5" aria-hidden />
+            </Link>
+          </div>
+          <div className="relative px-5 pt-4">
+            <Segmented value={period} onChange={setPeriod} options={PERIOD_OPTIONS} label="Período do ranking" size="sm" className="w-full [&>button]:flex-1" />
+          </div>
+          <div className="relative px-5 pt-3 pb-5">
+            {error ? (
+              <ErrorState error={error} onRetry={() => void refetch()} />
+            ) : isLoading || !data ? (
+              <div className="space-y-2">
+                {[0, 1, 2, 3, 4].map(i => (
+                  <Skeleton key={i} className="h-[62px] rounded-2xl" />
+                ))}
+              </div>
+            ) : top.length ? (
+              <ol className="space-y-2">
+                {top.map((r, i) => (
+                  <RankRow key={r.id} r={r} pos={i + 1} period={period} meId={me?.id} />
+                ))}
+              </ol>
+            ) : (
+              <p className="grid min-h-40 place-items-center rounded-2xl border border-dashed text-center text-[13px] text-muted-foreground">Nenhum usuário com contas conectadas ainda.</p>
+            )}
+          </div>
+        </Card>
+
+        {/* Números do sistema */}
+        <Card className="relative gap-0 overflow-hidden p-0">
+          <span className="pointer-events-none absolute -right-20 -bottom-24 size-72 rounded-full bg-brand-2/15 blur-3xl" aria-hidden />
+          <div className="relative flex h-full flex-col gap-4 p-5">
+            <div>
+              <Eyebrow>Visualizações no sistema</Eyebrow>
+              <p className="mt-1 text-[13px] text-muted-foreground">Posts, Reels e Stories de todas as contas conectadas dos usuários.</p>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <StatBox icon={TrendingUp} label="Hoje" value={formatNumber(data?.totals.today ?? 0)} active={period === 'today'} onClick={() => setPeriod('today')} />
+              <StatBox icon={CalendarRange} label="Semana" value={formatNumber(data?.totals.week ?? 0)} active={period === 'week'} onClick={() => setPeriod('week')} />
+              <StatBox icon={CalendarDays} label="Mês" value={formatNumber(data?.totals.month ?? 0)} active={period === 'month'} onClick={() => setPeriod('month')} />
+              <StatBox icon={InfinityIcon} label="Total" value={formatNumber(data?.totals.total ?? 0)} active={period === 'total'} onClick={() => setPeriod('total')} />
+            </div>
+            {leader && leader[period] > 0 && (
+              <div className="rounded-2xl border border-primary/30 bg-gradient-to-r from-primary/[0.12] via-primary/[0.04] to-transparent p-4" data-testid="ranking-destaque">
+                <Eyebrow icon={Crown}>Líder · {PERIOD_LABEL[period].tab}</Eyebrow>
+                <div className="mt-2.5 flex items-center gap-3">
+                  <UserAvatar user={{ name: displayName(leader), avatarUrl: leader.avatarUrl }} className="size-11 text-xs ring-2 ring-amber-400/80 ring-offset-2 ring-offset-card" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[15px] font-bold" data-sem-traducao>
+                      {displayName(leader)}
+                    </p>
+                    <p className="text-[12px] text-muted-foreground">
+                      <strong className="text-foreground">{share}%</strong> das visualizações do sistema
+                    </p>
+                  </div>
+                  <p className="font-mono text-lg font-extrabold text-primary tabular">{formatNumber(leader[period])}</p>
+                </div>
+                <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${share}% das visualizações do sistema`}>
+                  <span className="block h-full rounded-full bg-gradient-to-r from-primary to-brand-2 transition-[width] duration-500" style={{ width: `${Math.max(2, share)}%` }} />
+                </div>
+              </div>
+            )}
+            <div className="mt-auto flex flex-wrap items-center justify-between gap-2 rounded-2xl border bg-surface-2/40 px-4 py-3">
+              <p className="text-[12.5px] text-muted-foreground">
+                <strong className="text-foreground">{data?.items.length ?? 0}</strong> usuários com contas conectadas · {PERIOD_LABEL[period].badge.toLowerCase()}
+              </p>
+              <Link to="/admin/ranking" className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-primary hover:underline">
+                Ranking completo <ArrowRight className="size-3.5" aria-hidden />
+              </Link>
+            </div>
+          </div>
+        </Card>
+      </div>
+    </Section>
+  );
+}
+
+/* ── Página ────────────────────────────────────────────────────────────── */
+
+export default function Dashboard() {
+  const { data, isLoading, error, refetch } = useApi('/dashboard/nexora', { intervalo: 15_000 });
+  useServerEvents(['posts', 'accounts', 'stories', 'insights'], refetch);
+  const daily = data?.daily ?? [];
+  const published = daily.map(d => d.published);
+  const yesterday = daily.at(-2)?.published ?? 0;
+  const todayCount = data?.jobs.publishedToday ?? 0;
+  const delta = todayCount - yesterday;
+  const noAccounts = !isLoading && data && data.accounts.total === 0;
+
+  return (
+    <div className="nx space-y-8 pb-10">
+      <div className="space-y-4">
+        <Hero data={data} loading={isLoading} />
+        {error && !data && <ErrorState error={error} onRetry={() => void refetch()} />}
+        {noAccounts && <Onboarding />}
+      </div>
+
+      <Section id="dash-geral" title="Visão geral" hint="Contas, publicações e fila de hoje" icon={LayoutDashboard}>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Kpi
+            label="Contas ativas"
+            icon={Instagram}
+            loading={isLoading}
+            value={
+              <>
+                {formatNumber(data?.accounts.active)}
+                <span className="text-lg text-muted-foreground">/{formatNumber(data?.accounts.total)}</span>
+              </>
+            }
+            visual={
+              data ? (
+                <div className="flex h-2 w-full gap-1" role="img" aria-label={`${data.accounts.active} ativas, ${data.accounts.problem} com problema`}>
+                  {data.accounts.active - data.accounts.problem > 0 && <span className="h-full rounded-full bg-[var(--nx-chart-1)]" style={{ flexGrow: data.accounts.active - data.accounts.problem }} />}
+                  {data.accounts.problem > 0 && <span className="h-full rounded-full bg-warning" style={{ flexGrow: data.accounts.problem }} />}
+                  {data.accounts.total - data.accounts.active > 0 && <span className="h-full rounded-full bg-muted" style={{ flexGrow: data.accounts.total - data.accounts.active }} />}
+                </div>
+              ) : undefined
+            }
+            foot={
+              data?.accounts.problem ? (
+                <Link to="/accounts" className="text-warning hover:underline">
+                  {data.accounts.problem} precisam de atenção
+                </Link>
+              ) : (
+                `${formatCompact(data?.accounts.followers)} seguidores somados`
+              )
+            }
+          />
+          <Kpi
+            label="Postagens hoje"
+            icon={Send}
+            loading={isLoading}
+            value={formatNumber(todayCount)}
+            trend={published}
+            foot={
+              <span className={cn('inline-flex items-center gap-1', delta > 0 ? 'text-success' : delta < 0 ? 'text-warning' : '')}>
+                {delta === 0 ? 'Igual a ontem' : `${delta > 0 ? '+' : ''}${delta} em relação a ontem`}
+              </span>
+            }
+          />
+          <Kpi
+            label="Erros hoje"
+            icon={XCircle}
+            loading={isLoading}
+            value={<span className={cn(data?.jobs.errorsToday ? 'text-warning' : '')}>{formatNumber(data?.jobs.errorsToday)}</span>}
+            trend={daily.map(d => d.failed)}
+            foot={`Sucesso em 7 dias: ${formatPercent(data?.jobs.successRate7d ?? null)}`}
+          >
+            <ProgressRing value={data?.jobs.successRate7d == null ? null : data.jobs.successRate7d / 100} size={52} stroke={6} label="Taxa de sucesso dos últimos 7 dias">
+              <CheckCircle2 className="size-4 text-primary" />
+            </ProgressRing>
+          </Kpi>
+          <Kpi
+            label="Fila"
+            icon={CalendarClock}
+            loading={isLoading}
+            value={formatNumber((data?.jobs.scheduled ?? 0) + (data?.jobs.active ?? 0))}
+            trend={data?.forecast.daily.map(d => d.count)}
+            foot={data?.jobs.processing ? <span className="text-primary">{data.jobs.processing} publicando agora</span> : `${formatNumber(data?.jobs.next24h)} nas próximas 24h`}
+          />
+        </div>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <WideMetric label="Contas adicionadas" icon={UserPlus} values={data?.accounts.added} loading={isLoading} to="/accounts" />
+          <WideMetric label="Contas com problema" icon={AlertTriangle} values={data?.accounts.problems} tone="warning" loading={isLoading} to="/accounts" />
+        </div>
+      </Section>
+
+      <Section id="dash-vendas" title="Vendas do bot" hint="Leads, cliques em comprar e vendas pelo Webhook" icon={Wallet} action={<PanelLink to="/webhook">Webhook</PanelLink>}>
+        <BotSalesCard />
+      </Section>
+
+      {!noAccounts && (
+        <Section id="dash-instagram" title="Instagram" hint="O que as contas conectadas ganharam, lido na Meta" icon={Instagram} action={<PanelLink to="/performance">Analytics</PanelLink>}>
+          <GlobalMetrics />
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <RankingPanel data={data} />
+            <TopPostsPanel data={data} />
+          </div>
+        </Section>
+      )}
+
+      <Section id="dash-publicacoes" title="Publicações" hint="Desempenho dos últimos 14 dias e saúde das contas" icon={Send} action={<PanelLink to="/scheduler">Em andamento</PanelLink>}>
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+          <PublishingPanel daily={daily} loading={isLoading || !data} />
+          <AccountsHealth items={data?.health} loading={isLoading || !data} />
+        </div>
+      </Section>
+
+      {/* Ranking de usuários (só o administrador vê). */}
+      <TopUsersSection />
+
+      {/* Do insta (não existia no antigo): de onde vem a audiência, pela demografia da Meta. */}
+      {!noAccounts && (
+        <Section id="dash-audiencia" title="Audiência" hint="De onde vem o público das contas" icon={MapIcon}>
+          <MapaDeAudiencia />
+        </Section>
+      )}
     </div>
   );
 }

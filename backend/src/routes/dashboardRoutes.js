@@ -1,11 +1,15 @@
 const router = require('express').Router();
 
-const { getDashboard, getAccountStats, getLivePosts, getTopUsuarios } = require('../controllers/dashboardController');
+const { getDashboard, getAccountStats, getLivePosts } = require('../controllers/dashboardController');
+const { getNexora, getVendas, getRankingUsuarios } = require('../controllers/nexoraController');
 
 router.get('/', getDashboard);
 router.get('/account-stats', getAccountStats);
 router.get('/live-posts', getLivePosts);
-router.get('/top-usuarios', getTopUsuarios);
+// Dashboard no formato do Nexora antigo (ver nexoraController).
+router.get('/nexora', getNexora);
+router.get('/vendas', getVendas);
+router.get('/ranking-usuarios', getRankingUsuarios);
 
 /* Mapa do Dashboard: audiência por estado (demografia oficial da Meta). */
 router.get('/audiencia-estados', async (req, res) => {
