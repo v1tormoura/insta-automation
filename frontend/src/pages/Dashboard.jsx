@@ -1150,15 +1150,14 @@ export default function Dashboard() {
         <BotSalesCard />
       </Section>
 
-      {!noAccounts && (
-        <Section id="dash-instagram" title="Instagram" hint="O que as contas conectadas ganharam, lido na Meta" icon={Instagram} action={<PanelLink to="/performance">Analytics</PanelLink>}>
-          <GlobalMetrics />
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <RankingPanel data={data} />
-            <TopPostsPanel data={data} />
-          </div>
-        </Section>
-      )}
+      {/* Sempre na tela (o antigo escondia sem contas): sem dados, cada quadro diz o que falta. */}
+      <Section id="dash-instagram" title="Instagram" hint="O que as contas conectadas ganharam, lido na Meta" icon={Instagram} action={<PanelLink to="/performance">Analytics</PanelLink>}>
+        <GlobalMetrics />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <RankingPanel data={data} />
+          <TopPostsPanel data={data} />
+        </div>
+      </Section>
 
       <Section id="dash-publicacoes" title="Publicações" hint="Desempenho dos últimos 14 dias e saúde das contas" icon={Send} action={<PanelLink to="/scheduler">Em andamento</PanelLink>}>
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
@@ -1171,11 +1170,9 @@ export default function Dashboard() {
       <TopUsersSection />
 
       {/* Do insta (não existia no antigo): de onde vem a audiência, pela demografia da Meta. */}
-      {!noAccounts && (
-        <Section id="dash-audiencia" title="Audiência" hint="De onde vem o público das contas" icon={MapIcon}>
-          <MapaDeAudiencia />
-        </Section>
-      )}
+      <Section id="dash-audiencia" title="Audiência" hint="De onde vem o público das contas" icon={MapIcon}>
+        <MapaDeAudiencia />
+      </Section>
     </div>
   );
 }
