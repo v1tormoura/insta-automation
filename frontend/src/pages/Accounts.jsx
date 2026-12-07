@@ -14,6 +14,7 @@ import ConfirmModal from '../components/ConfirmModal';
 import PortalModal from '../components/PortalModal';
 import PageShell from '../components/PageShell';
 import { EsqueletoLista } from '../components/Estados';
+import './Accounts.css';
 
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3000';
@@ -54,6 +55,9 @@ export default function Accounts() {
   const [accountToDelete,setAccountToDelete]= useState(null);
   const [search,         setSearch]         = useState('');
   const [filter,         setFilter]         = useState('all');
+  /* Cards ou Lista: a escolha fica guardada neste navegador. */
+  const [modoLista, setModoLista] = useState(() => { try { return localStorage.getItem('contas-visao') === 'lista'; } catch { return false; } });
+  const trocarVisao = lista => { setModoLista(lista); try { localStorage.setItem('contas-visao', lista ? 'lista' : 'cards'); } catch { /* sem armazenamento */ } };
   const [page,           setPage]           = useState(1);
   const [pagination,     setPagination]     = useState(null);
   const [oauthModal,     setOauthModal]     = useState(null);
@@ -750,6 +754,16 @@ export default function Accounts() {
             })}
           </div>
           <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+            <div className="contas-visao" role="radiogroup" aria-label="Como mostrar as contas">
+              <button type="button" role="radio" aria-checked={!modoLista} title="Cards" onClick={() => trocarVisao(false)}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                <span>Cards</span>
+              </button>
+              <button type="button" role="radio" aria-checked={modoLista} title="Lista" onClick={() => trocarVisao(true)}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>
+                <span>Lista</span>
+              </button>
+            </div>
             <button onClick={toggleSelectMode} style={{
               fontSize: 'var(--mf-t-micro)', fontWeight:700, padding:'4px 12px', borderRadius: 'var(--mf-r-sm)', cursor:'pointer', whiteSpace:'nowrap',
               background:   selectMode ? 'color-mix(in oklch, var(--mf-danger-500) 10%, transparent)'  : 'color-mix(in oklch, var(--mf-primary-500) 10%, transparent)',
@@ -776,7 +790,9 @@ export default function Accounts() {
         </div>
 
         {/* ── Account cards grid ── */}
-        <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(min(290px,100%),1fr))', gap:12 }}>
+        <div style={modoLista
+          ? { display:'flex', flexDirection:'column', gap:8 }
+          : { display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(min(290px,100%),1fr))', gap:12 }}>
           {primeiraCarga && !filteredAccounts.length && (
             <div style={{ gridColumn: '1 / -1' }}><EsqueletoLista itens={6} /></div>
           )}
@@ -791,6 +807,153 @@ export default function Accounts() {
             const accType     = account.accountType?.toUpperCase() || 'CREATOR';
             const isSel       = selectedIds.has(account.id);
             const linked      = isLinked(account);
+
+            /* As peças do cartão, usadas pelos dois modos de ver (Cards e
+               Lista): as mesmas informações e as mesmas ações nos dois. */
+            const avatar = (
+              <div style={{ flexShrink:0, position:'relative' }}>
+                {account.avatar
+                  ? <img src={avatarUrl(account.avatar)} alt="" onError={e => { e.target.style.display='none'; e.target.nextSibling.style.display='flex'; }}
+                      style={{ width:44, height:44, borderRadius: 'var(--mf-r-full)', objectFit:'cover', border:`2px solid ${hc}55`, display:'block' }} />
+                  : null}
+                <div style={{ width:44, height:44, borderRadius: 'var(--mf-r-full)', background:`linear-gradient(135deg,${hc}22,${hc}11)`, border:`2px solid ${hc}33`,
+                  display:account.avatar?'none':'flex', alignItems:'center', justifyContent:'center', fontSize: 'var(--mf-t-h2)', fontWeight:800, color:hc }}>
+                  {account.username?.charAt(0)?.toUpperCase() || 'I'}
+                </div>
+                {/* status dot */}
+                <span style={{ position:'absolute', bottom:1, right:1, width:9, height:9, borderRadius: 'var(--mf-r-full)', background:hc, border:'2px solid var(--mf-surface-1)', boxShadow:`0 0 6px ${hc}` }} />
+              </div>
+            );
+            const chips = (
+              <>
+              <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight:600, padding:'2px 8px 2px 4px', borderRadius: 'var(--mf-r-xl)',
+                background:`${hc}15`, color:hc, border:`1px solid ${hc}28`,
+                display:'inline-flex', alignItems:'center', gap:4 }}>
+                <span style={{ width:5, height:5, borderRadius: 'var(--mf-r-full)', background:hc, boxShadow:`0 0 5px ${hc}` }} />
+                {hl}
+              </span>
+              <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', fontWeight:700, padding:'2px 8px', borderRadius: 'var(--mf-r-xl)', background:'var(--mf-border-subtle)', color:'var(--mf-text-3)', letterSpacing:'.5px' }}>{accType}</span>
+              {cotas[String(account.id)] && <ChipDeCota cota={cotas[String(account.id)]} />}
+              <a href={`https://instagram.com/${account.username}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
+                style={{ fontSize: 'var(--mf-t-nano)', fontWeight:700, padding:'2px 8px', borderRadius: 'var(--mf-r-xl)', background:'color-mix(in oklch, var(--mf-mod-contas) 8%, transparent)', color:'var(--mf-mod, var(--mf-accent-500))', border:'1px solid color-mix(in oklch, var(--mf-mod-contas) 20%, transparent)', textDecoration:'none', whiteSpace:'nowrap', letterSpacing:'.3px' }}>
+                Ver Perfil ↗
+              </a>
+              </>
+            );
+            const estadoApi = (
+            !linked ? (
+              // Sem token: a conta existe no painel mas não está
+              // conectada a nada. Antes isso aparecia como "API conectada".
+              <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', display:'flex', alignItems:'center', gap:5, color:'var(--mf-danger-500)' }}>
+                <IcoWifi /> Não conectada
+              </span>
+            ) : (
+              <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', color:isHealthy?'var(--mf-success-500)':account.healthStatus==='restrita'?'var(--mf-warning-500)':'var(--mf-danger-500)', display:'flex', alignItems:'center', gap:5 }}>
+                <IcoWifi /> {isHealthy ? 'API conectada' : account.healthStatus === 'restrita' ? 'Em verificação no Instagram' : account.healthStatus === 'token_invalido' ? 'Token inválido' : account.healthStatus === 'banida' ? 'Conta banida' : account.healthStatus === 'conta_pessoal' ? 'Conta pessoal — mude para profissional' : 'API desconectada'}
+              </span>
+            )
+            );
+            const sincronia = (
+              <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)', display:'flex', alignItems:'center', gap:4, flexShrink:0 }}>
+                <IcoWave /> {compact}
+              </span>
+            );
+            const erro = !isHealthy && account.lastError ? (
+              <div style={{ padding:'6px 12px 7px', borderTop:'1px solid var(--mf-border)', fontSize:'var(--mf-t-nano)', lineHeight:1.55, color:'var(--mf-text-3)', display:'flex', gap:8, alignItems:'flex-start' }}>
+                  <span style={{ flex:1, minWidth:0 }}>{account.lastError}</span>
+                  {account.healthStatus === 'restrita' && (
+                    <a href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer"
+                      title="Abra o Instagram no navegador/perfil desta conta e conclua a verificação"
+                      style={{ flexShrink:0, fontFamily:'var(--mf-mono)', fontWeight:700, color:'var(--mf-warning-500)', textDecoration:'none', whiteSpace:'nowrap' }}>
+                      Verificar ↗
+                    </a>
+                  )}
+                </div>
+            ) : null;
+            const acoes = (
+              <>
+              <a href={`https://instagram.com/${account.username}`} target="_blank" rel="noreferrer"
+                style={{ display:'flex', alignItems:'center', gap:5, fontSize: 'var(--mf-t-xs)', fontWeight:600, padding:'4px 8px', borderRadius: 'var(--mf-r-sm)', border:'1px solid var(--mf-border)', color:'var(--mf-text-3)', background:'transparent', textDecoration:'none', whiteSpace:'nowrap', transition:'all .15s', flexShrink:0 }}
+                onMouseEnter={e => { e.currentTarget.style.color='var(--mf-text)'; e.currentTarget.style.borderColor='var(--mf-border-strong)'; }}
+                onMouseLeave={e => { e.currentTarget.style.color='var(--mf-text-3)'; e.currentTarget.style.borderColor='var(--mf-border)'; }}
+              ><IcoEye /> Ver</a>
+
+                <button onClick={() => openOAuthConnect(account)} disabled={isConnecting}
+                  style={{ flexGrow:1, minWidth:0, display:'flex', alignItems:'center', justifyContent:'center', gap:6, fontSize: 'var(--mf-t-xs)', fontWeight:700, padding:'4px 8px', borderRadius: 'var(--mf-r-sm)',
+                    background:'color-mix(in oklch, var(--mf-mod-contas) 10%, transparent)', color:'var(--mf-mod, var(--mf-accent-500))', border:'1px solid color-mix(in oklch, var(--mf-mod-contas) 25%, transparent)', cursor:'pointer', whiteSpace:'nowrap', overflow:'hidden', transition:'all .15s' }}
+                  onMouseEnter={e => e.currentTarget.style.background='color-mix(in oklch, var(--mf-mod-contas) 16%, transparent)'}
+                  onMouseLeave={e => e.currentTarget.style.background='color-mix(in oklch, var(--mf-mod-contas) 10%, transparent)'}
+                ><IcoPerson /> <span style={{ overflow:'hidden', textOverflow:'ellipsis' }}>{isConnecting ? '...' : 'Editar'}</span></button>
+
+
+              <button onClick={() => openOAuthConnect(account)} disabled={isConnecting}
+                title={needsRecon ? 'Reconectar' : 'API ok'}
+                style={{ display:'flex', alignItems:'center', gap:4, fontSize: 'var(--mf-t-xs)', fontWeight:700, padding:'4px 8px', borderRadius: 'var(--mf-r-sm)', cursor:'pointer', whiteSpace:'nowrap', flexShrink:0, transition:'all .15s',
+                  background: needsRecon ? 'color-mix(in oklch, var(--mf-danger-500) 12%, transparent)' : 'color-mix(in oklch, var(--mf-success-500) 10%, transparent)',
+                  color:      needsRecon ? 'var(--mf-danger-500)'           : 'var(--mf-success-500)',
+                  border:     needsRecon ? '1px solid color-mix(in oklch, var(--mf-danger-500) 28%, transparent)' : '1px solid color-mix(in oklch, var(--mf-success-500) 25%, transparent)',
+                }}
+              ><IcoCheck /> API</button>
+
+
+              {/* A única ação irreversível do cartão. Empurrada para a ponta
+                  direita e afastada das demais: encostada nelas, ela
+                  tinha a mesma presença de "Ver" — e é a distância que
+                  separa "abrir" de "apagar". */}
+              <button onClick={() => deleteAccount(account.id)} title="Excluir conta"
+                style={{ display:'flex', alignItems:'center', justifyContent:'center', padding:'4px 8px', borderRadius: 'var(--mf-r-sm)', flexShrink:0,
+                  marginLeft:'auto',
+                  background:'color-mix(in oklch, var(--mf-danger-500) 8%, transparent)', color:'var(--mf-danger-500)', border:'1px solid color-mix(in oklch, var(--mf-danger-500) 20%, transparent)', cursor:'pointer', transition:'all .15s' }}
+                onMouseEnter={e => e.currentTarget.style.background='color-mix(in oklch, var(--mf-danger-500) 16%, transparent)'}
+                onMouseLeave={e => e.currentTarget.style.background='color-mix(in oklch, var(--mf-danger-500) 8%, transparent)'}
+              ><IcoTrash /></button>
+              </>
+            );
+
+            if (modoLista) {
+              return (
+                <motion.div key={account.id} initial={{ opacity:0, y:6 }} animate={{ opacity:1, y:0 }} transition={{ delay:Math.min(idx, 20)*.02, duration:.2 }}
+                  onClick={() => selectMode && toggleSelect(account.id)}
+                  className={`conta-linha${isSel ? ' conta-linha--sel' : ''}${selectMode ? ' conta-linha--selecao' : ''}`}
+                  style={{ '--hc': hc }}
+                >
+                  {selectMode && (
+                    <span className="conta-linha__marca" aria-hidden>
+                      {isSel && <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--mf-text)" strokeWidth="3.5" strokeLinecap="round"><polyline points="20 6 9 17 4 12"/></svg>}
+                    </span>
+                  )}
+                  <div className="conta-linha__perfil">
+                    {avatar}
+                    <div style={{ minWidth:0 }}>
+                      <div style={{ display:'flex', alignItems:'center', gap:5 }}>
+                        <span className="mf-trunc" style={{ fontWeight:700, fontSize: 'var(--mf-t-sm)', color:'var(--mf-text)' }}>{account.name || account.username}</span>
+                        <a href={`https://instagram.com/${account.username}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} style={{ color:'var(--mf-text-3)', fontSize: 'var(--mf-t-nano)', textDecoration:'none', flexShrink:0, lineHeight:1 }}>↗</a>
+                      </div>
+                      <div className="mf-trunc" style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)', marginTop:1 }}>@{account.username}</div>
+                    </div>
+                  </div>
+                  <div className="conta-linha__chips">{chips}</div>
+                  <div className="conta-linha__stats">
+                    {[
+                      { label:'Seguidores', value:fmt(account.followers)  },
+                      { label:'Seguindo',   value:fmt(account.following)  },
+                      { label:'Posts',      value:fmt(account.postsCount) },
+                    ].map(st => (
+                      <div key={st.label} className="conta-linha__stat">
+                        <strong>{st.value}</strong>
+                        <span>{st.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="conta-linha__estado">
+                    {estadoApi}
+                    {sincronia}
+                  </div>
+                  <div className="conta-linha__acoes" onClick={e => e.stopPropagation()}>{acoes}</div>
+                  {erro && <div className="conta-linha__erro">{erro}</div>}
+                </motion.div>
+              );
+            }
 
             return (
               <motion.div key={account.id} initial={{ opacity:0, y:10 }} animate={{ opacity:1, y:0 }} transition={{ delay:idx*.03, duration:.25 }}
@@ -824,18 +987,7 @@ export default function Accounts() {
                 <div style={{ padding:'12px 12px 12px' }}>
                   {/* avatar + name */}
                   <div style={{ display:'flex', alignItems:'center', gap:11, marginBottom:11 }}>
-                    <div style={{ flexShrink:0, position:'relative' }}>
-                      {account.avatar
-                        ? <img src={avatarUrl(account.avatar)} alt="" onError={e => { e.target.style.display='none'; e.target.nextSibling.style.display='flex'; }}
-                            style={{ width:44, height:44, borderRadius: 'var(--mf-r-full)', objectFit:'cover', border:`2px solid ${hc}55`, display:'block' }} />
-                        : null}
-                      <div style={{ width:44, height:44, borderRadius: 'var(--mf-r-full)', background:`linear-gradient(135deg,${hc}22,${hc}11)`, border:`2px solid ${hc}33`,
-                        display:account.avatar?'none':'flex', alignItems:'center', justifyContent:'center', fontSize: 'var(--mf-t-h2)', fontWeight:800, color:hc }}>
-                        {account.username?.charAt(0)?.toUpperCase() || 'I'}
-                      </div>
-                      {/* status dot */}
-                      <span style={{ position:'absolute', bottom:1, right:1, width:9, height:9, borderRadius: 'var(--mf-r-full)', background:hc, border:'2px solid var(--mf-surface-1)', boxShadow:`0 0 6px ${hc}` }} />
-                    </div>
+                    {avatar}
 
                     <div style={{ flex:1, minWidth:0 }}>
                       <div style={{ display:'flex', alignItems:'center', gap:5 }}>
@@ -844,18 +996,7 @@ export default function Accounts() {
                       </div>
                       <div style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)', marginTop:1 }}>@{account.username}</div>
                       <div style={{ display:'flex', alignItems:'center', gap:5, marginTop:5, flexWrap:'wrap' }}>
-                        <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight:600, padding:'2px 8px 2px 4px', borderRadius: 'var(--mf-r-xl)',
-                          background:`${hc}15`, color:hc, border:`1px solid ${hc}28`,
-                          display:'inline-flex', alignItems:'center', gap:4 }}>
-                          <span style={{ width:5, height:5, borderRadius: 'var(--mf-r-full)', background:hc, boxShadow:`0 0 5px ${hc}` }} />
-                          {hl}
-                        </span>
-                        <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', fontWeight:700, padding:'2px 8px', borderRadius: 'var(--mf-r-xl)', background:'var(--mf-border-subtle)', color:'var(--mf-text-3)', letterSpacing:'.5px' }}>{accType}</span>
-                        {cotas[String(account.id)] && <ChipDeCota cota={cotas[String(account.id)]} />}
-                        <a href={`https://instagram.com/${account.username}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
-                          style={{ fontSize: 'var(--mf-t-nano)', fontWeight:700, padding:'2px 8px', borderRadius: 'var(--mf-r-xl)', background:'color-mix(in oklch, var(--mf-mod-contas) 8%, transparent)', color:'var(--mf-mod, var(--mf-accent-500))', border:'1px solid color-mix(in oklch, var(--mf-mod-contas) 20%, transparent)', textDecoration:'none', whiteSpace:'nowrap', letterSpacing:'.3px' }}>
-                          Ver Perfil ↗
-                        </a>
+                        {chips}
                       </div>
                     </div>
                   </div>
@@ -878,20 +1019,8 @@ export default function Accounts() {
                 {/* meta row */}
                 <div style={{ height:1, background:'var(--mf-border)' }} />
                 <div style={{ padding:'4px 12px', display:'flex', justifyContent:'space-between', alignItems:'center', gap:6 }}>
-                  {!linked ? (
-                    // Sem token: a conta existe no painel mas não está
-                    // conectada a nada. Antes isso aparecia como "API conectada".
-                    <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', display:'flex', alignItems:'center', gap:5, color:'var(--mf-danger-500)' }}>
-                      <IcoWifi /> Não conectada
-                    </span>
-                  ) : (
-                    <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', color:isHealthy?'var(--mf-success-500)':account.healthStatus==='restrita'?'var(--mf-warning-500)':'var(--mf-danger-500)', display:'flex', alignItems:'center', gap:5 }}>
-                      <IcoWifi /> {isHealthy ? 'API conectada' : account.healthStatus === 'restrita' ? 'Em verificação no Instagram' : account.healthStatus === 'token_invalido' ? 'Token inválido' : account.healthStatus === 'banida' ? 'Conta banida' : account.healthStatus === 'conta_pessoal' ? 'Conta pessoal — mude para profissional' : 'API desconectada'}
-                    </span>
-                  )}
-                  <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)', display:'flex', alignItems:'center', gap:4, flexShrink:0 }}>
-                    <IcoWave /> {compact}
-                  </span>
+                  {estadoApi}
+                  {sincronia}
                 </div>
 
                 {/* O QUE FAZER: o texto do erro que o sync gravou. Antes só o
@@ -899,18 +1028,7 @@ export default function Accounts() {
                     uma conta que só precisava de um clique no Instagram — a
                     verificação "confirme que você é humano". Com o texto e o
                     atalho, a instrução está onde o problema está. */}
-                {!isHealthy && account.lastError && (
-                  <div style={{ padding:'6px 12px 7px', borderTop:'1px solid var(--mf-border)', fontSize:'var(--mf-t-nano)', lineHeight:1.55, color:'var(--mf-text-3)', display:'flex', gap:8, alignItems:'flex-start' }}>
-                    <span style={{ flex:1, minWidth:0 }}>{account.lastError}</span>
-                    {account.healthStatus === 'restrita' && (
-                      <a href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer"
-                        title="Abra o Instagram no navegador/perfil desta conta e conclua a verificação"
-                        style={{ flexShrink:0, fontFamily:'var(--mf-mono)', fontWeight:700, color:'var(--mf-warning-500)', textDecoration:'none', whiteSpace:'nowrap' }}>
-                        Verificar ↗
-                      </a>
-                    )}
-                  </div>
-                )}
+                {erro}
 
                 {/* actions */}
                 <div style={{ height:1, background:'var(--mf-border)' }} />
@@ -919,41 +1037,7 @@ export default function Accounts() {
                     `center`, botões de uma linha e de duas ficavam desalinhados
                     entre si. O excluir vai para a ponta por `margin-left:auto`. */}
                 <div onClick={e => e.stopPropagation()} style={{ padding:'8px 8px', display:'flex', gap:5, alignItems:'stretch', flexWrap:'wrap' }}>
-                  <a href={`https://instagram.com/${account.username}`} target="_blank" rel="noreferrer"
-                    style={{ display:'flex', alignItems:'center', gap:5, fontSize: 'var(--mf-t-xs)', fontWeight:600, padding:'4px 8px', borderRadius: 'var(--mf-r-sm)', border:'1px solid var(--mf-border)', color:'var(--mf-text-3)', background:'transparent', textDecoration:'none', whiteSpace:'nowrap', transition:'all .15s', flexShrink:0 }}
-                    onMouseEnter={e => { e.currentTarget.style.color='var(--mf-text)'; e.currentTarget.style.borderColor='var(--mf-border-strong)'; }}
-                    onMouseLeave={e => { e.currentTarget.style.color='var(--mf-text-3)'; e.currentTarget.style.borderColor='var(--mf-border)'; }}
-                  ><IcoEye /> Ver</a>
-
-                    <button onClick={() => openOAuthConnect(account)} disabled={isConnecting}
-                      style={{ flexGrow:1, minWidth:0, display:'flex', alignItems:'center', justifyContent:'center', gap:6, fontSize: 'var(--mf-t-xs)', fontWeight:700, padding:'4px 8px', borderRadius: 'var(--mf-r-sm)',
-                        background:'color-mix(in oklch, var(--mf-mod-contas) 10%, transparent)', color:'var(--mf-mod, var(--mf-accent-500))', border:'1px solid color-mix(in oklch, var(--mf-mod-contas) 25%, transparent)', cursor:'pointer', whiteSpace:'nowrap', overflow:'hidden', transition:'all .15s' }}
-                      onMouseEnter={e => e.currentTarget.style.background='color-mix(in oklch, var(--mf-mod-contas) 16%, transparent)'}
-                      onMouseLeave={e => e.currentTarget.style.background='color-mix(in oklch, var(--mf-mod-contas) 10%, transparent)'}
-                    ><IcoPerson /> <span style={{ overflow:'hidden', textOverflow:'ellipsis' }}>{isConnecting ? '...' : 'Editar'}</span></button>
-
-
-                  <button onClick={() => openOAuthConnect(account)} disabled={isConnecting}
-                    title={needsRecon ? 'Reconectar' : 'API ok'}
-                    style={{ display:'flex', alignItems:'center', gap:4, fontSize: 'var(--mf-t-xs)', fontWeight:700, padding:'4px 8px', borderRadius: 'var(--mf-r-sm)', cursor:'pointer', whiteSpace:'nowrap', flexShrink:0, transition:'all .15s',
-                      background: needsRecon ? 'color-mix(in oklch, var(--mf-danger-500) 12%, transparent)' : 'color-mix(in oklch, var(--mf-success-500) 10%, transparent)',
-                      color:      needsRecon ? 'var(--mf-danger-500)'           : 'var(--mf-success-500)',
-                      border:     needsRecon ? '1px solid color-mix(in oklch, var(--mf-danger-500) 28%, transparent)' : '1px solid color-mix(in oklch, var(--mf-success-500) 25%, transparent)',
-                    }}
-                  ><IcoCheck /> API</button>
-
-
-                  {/* A única ação irreversível do cartão. Empurrada para a ponta
-                      direita e afastada das demais: encostada nelas, ela
-                      tinha a mesma presença de "Ver" — e é a distância que
-                      separa "abrir" de "apagar". */}
-                  <button onClick={() => deleteAccount(account.id)} title="Excluir conta"
-                    style={{ display:'flex', alignItems:'center', justifyContent:'center', padding:'4px 8px', borderRadius: 'var(--mf-r-sm)', flexShrink:0,
-                      marginLeft:'auto',
-                      background:'color-mix(in oklch, var(--mf-danger-500) 8%, transparent)', color:'var(--mf-danger-500)', border:'1px solid color-mix(in oklch, var(--mf-danger-500) 20%, transparent)', cursor:'pointer', transition:'all .15s' }}
-                    onMouseEnter={e => e.currentTarget.style.background='color-mix(in oklch, var(--mf-danger-500) 16%, transparent)'}
-                    onMouseLeave={e => e.currentTarget.style.background='color-mix(in oklch, var(--mf-danger-500) 8%, transparent)'}
-                  ><IcoTrash /></button>
+                  {acoes}
                 </div>
               </motion.div>
             );

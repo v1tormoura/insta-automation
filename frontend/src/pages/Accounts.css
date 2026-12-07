@@ -1,0 +1,130 @@
+/* ── Contas: alternar Cards / Lista ───────────────────────────────────────── */
+
+.contas-visao {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--mf-r-md);
+  border: 1px solid var(--mf-border);
+  background: var(--mf-border-subtle);
+}
+.contas-visao button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: var(--mf-r-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--mf-text-3);
+  font-size: var(--mf-t-micro);
+  font-weight: 700;
+  cursor: pointer;
+}
+.contas-visao button[aria-checked='true'] {
+  background: color-mix(in oklch, var(--mf-mod-contas) 14%, transparent);
+  border-color: color-mix(in oklch, var(--mf-mod-contas) 32%, transparent);
+  color: var(--mf-mod, var(--mf-accent-500));
+}
+@media (max-width: 480px) {
+  .contas-visao button span { display: none; }
+}
+
+/* ── Uma conta por linha ──────────────────────────────────────────────────
+   Desktop: perfil | selos | números | estado da API | ações, numa linha só.
+   Em telas menores as mesmas peças descem em faixas (perfil e ações em cima). */
+.conta-linha {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(200px, 1.25fr) minmax(0, 1.35fr) auto minmax(150px, auto) auto;
+  grid-template-areas: 'perfil chips stats estado acoes';
+  align-items: center;
+  gap: 10px 16px;
+  padding: 10px 12px;
+  border-radius: var(--mf-r-lg);
+  border: 1px solid var(--mf-border);
+  background: color-mix(in oklch, var(--mf-surface-1) 92%, transparent);
+  transition: border-color .15s, background .15s, box-shadow .15s;
+}
+.conta-linha::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--hc);
+  opacity: .7;
+}
+.conta-linha:hover {
+  border-color: var(--mf-border-strong);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .35);
+}
+.conta-linha--selecao { cursor: pointer; padding-left: 38px; }
+.conta-linha--sel {
+  background: color-mix(in oklch, var(--mf-mod-publicar) 12%, var(--mf-surface-1));
+  border-color: color-mix(in oklch, var(--mf-primary-500) 45%, transparent);
+}
+.conta-linha__marca {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--mf-r-xs);
+  border: 1.5px solid var(--mf-border-strong);
+  background: color-mix(in oklch, var(--mf-bg) 75%, transparent);
+}
+.conta-linha--sel .conta-linha__marca {
+  border-color: var(--mf-primary-300);
+  background: var(--mf-primary-300);
+}
+
+.conta-linha__perfil { grid-area: perfil; display: flex; align-items: center; gap: 11px; min-width: 0; }
+.conta-linha__chips  { grid-area: chips;  display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; }
+.conta-linha__stats  { grid-area: stats;  display: flex; gap: 16px; }
+.conta-linha__estado { grid-area: estado; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.conta-linha__acoes  { grid-area: acoes;  display: flex; gap: 5px; align-items: stretch; }
+
+.conta-linha__stat { display: flex; flex-direction: column; align-items: center; min-width: 52px; }
+.conta-linha__stat strong {
+  font-size: var(--mf-t-body);
+  font-weight: 800;
+  color: var(--mf-text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.3px;
+  line-height: 1.1;
+}
+.conta-linha__stat span {
+  font-family: var(--mf-mono);
+  font-size: var(--mf-t-nano);
+  font-weight: 700;
+  color: var(--mf-text-3);
+  letter-spacing: .6px;
+  text-transform: uppercase;
+}
+
+.conta-linha__erro { grid-column: 1 / -1; margin: 0 -12px -10px; }
+
+@media (max-width: 1180px) {
+  .conta-linha {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'perfil acoes'
+      'chips  chips'
+      'stats  estado';
+  }
+  .conta-linha__estado { align-items: flex-end; text-align: right; }
+}
+@media (max-width: 560px) {
+  .conta-linha {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'perfil' 'chips' 'stats' 'estado' 'acoes';
+  }
+  .conta-linha__estado { align-items: flex-start; text-align: left; }
+  .conta-linha__stats { justify-content: space-between; }
+}
