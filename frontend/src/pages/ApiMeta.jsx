@@ -44,13 +44,14 @@ function FormField({ label, value, onChange, placeholder, type = 'text', hint, r
 const cartao = { background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 'var(--mf-r-lg)', padding: '20px 24px', marginTop: 20 };
 const tituloCartao = { fontSize: 'var(--mf-t-body)', fontWeight: 750, color: 'var(--mf-text)', marginBottom: 4 };
 const textoCartao = { fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)', lineHeight: 1.7 };
-const forte = { color: 'var(--mf-text-2)', fontWeight: 650 };
+const forte = { color: 'var(--mf-text-2)', fontWeight: 650, overflowWrap: 'anywhere' };
 const codigo = { fontFamily: 'var(--mf-code)', color: 'var(--mf-text)', fontSize: 'var(--mf-t-micro)' };
 
 function LinhaCopiar({ rotulo, valor, copiar, copiado }) {
   const feito = copiado === rotulo;
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 'var(--mf-r-md)', padding: '8px 12px' }}>
+    // minWidth 0: dentro do grid do guia, sem isto a coluna esticava até caber a URL inteira e o "Copiar" saía da tela no celular.
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 'var(--mf-r-md)', padding: '8px 12px' }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 700, color: 'var(--mf-text-3)', letterSpacing: '.05em', textTransform: 'uppercase', marginBottom: 2 }}>{rotulo}</div>
         <div style={{ ...codigo, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{valor || '—'}</div>

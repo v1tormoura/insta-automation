@@ -1948,3 +1948,45 @@ span.mf-pilula:hover { border-color: var(--mf-border); color: var(--mf-text-3); 
 [data-mf] input.sem-setas::-webkit-outer-spin-button,
 [data-mf] input.sem-setas::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 [data-mf] input.sem-setas { -moz-appearance: textfield; appearance: textfield; }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   MARGENS DE SEGURANÇA E CELULAR DEITADO
+
+   O index.html usa `viewport-fit=cover`: a página ocupa a tela inteira,
+   inclusive atrás do notch, da barra de status e da barra de gestos. As
+   margens de segurança existiam só para uma classe antiga (`.topbar`), e a
+   barra atual e a gaveta ficavam por baixo do notch — com o iPhone deitado,
+   o notch caía exatamente em cima do ☰. `env()` vale 0 fora do celular, então
+   nada aqui muda o desktop.
+   ══════════════════════════════════════════════════════════════════════════ */
+.mf-top { padding-top: env(safe-area-inset-top, 0px); }
+.mf-side__brand { padding-top: calc(var(--mf-4) + env(safe-area-inset-top, 0px)); }
+.mf-side__foot {
+  padding: var(--mf-3);
+  padding-bottom: calc(var(--mf-3) + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--mf-border);
+  display: flex; flex-direction: column; gap: var(--mf-1);
+}
+
+@media (max-width: 1024px) {
+  /* Deitado, o notch fica numa das laterais: o conteúdo e a gaveta desviam dele. */
+  .mf-main {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+  .mf-side {
+    width: calc(var(--mf-sidebar) + env(safe-area-inset-left, 0px));
+    padding-left: env(safe-area-inset-left, 0px);
+  }
+  /* Fixar/recolher a barra só existe no desktop; na gaveta não fazia nada. */
+  .mf-side__fixar { display: none; }
+}
+
+/* Celular deitado (pouca altura): a lista do menu ficava espremida entre o
+   logo e o rodapé, mostrando 3 itens sem parecer que rolava. Aqui a gaveta
+   INTEIRA rola, como uma lista só. */
+@media (max-width: 1024px) and (max-height: 540px) {
+  .mf-side { overflow-y: auto; overscroll-behavior: contain; }
+  .mf-side__nav { flex: none; overflow: visible; }
+}
+

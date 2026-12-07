@@ -512,7 +512,7 @@ export default function MainLayout({ children }) {
             ))}
           </nav>
 
-          <div style={{ padding: 'var(--mf-3)', borderTop: '1px solid var(--mf-border)', display: 'flex', flexDirection: 'column', gap: 'var(--mf-1)' }}>
+          <div className="mf-side__foot">
             {/* O rótulo segue o ESTADO, não o botão.
 
                 Antes dizia "Recolher" sempre, e a armadilha era esta: no rail,
@@ -524,7 +524,7 @@ export default function MainLayout({ children }) {
 
                 Com o rótulo honesto, o mesmo clique continua fazendo o mesmo,
                 mas a pessoa lê antes o que vai acontecer. */}
-            <button className="mf-nav-item" onClick={alternarSidebar}
+            <button className="mf-nav-item mf-side__fixar" onClick={alternarSidebar}
               data-dica={recolhida ? 'Fixar aberta' : 'Recolher'}
               title={recolhida ? 'Fixar a barra aberta' : 'Recolher — depois basta passar o cursor para abrir'}
               aria-label={recolhida ? 'Fixar a barra aberta' : 'Recolher a barra'}>

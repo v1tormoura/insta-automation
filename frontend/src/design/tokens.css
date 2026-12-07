@@ -339,7 +339,10 @@
      mais sofria. */
   --mf-sidebar:   220px;   /* CIBER — a largura da referência */
   --mf-sidebar-c: 56px;
-  --mf-topbar:    58px;   /* pílulas de 34px precisam de mais folga que chips de 28 */
+  /* pílulas de 34px precisam de mais folga que chips de 28. Mais a barra de
+     status do celular quando o app ocupa a tela toda (`viewport-fit=cover`):
+     sem ela, o notch cobria o ☰. Fora do celular o `env()` vale 0. */
+  --mf-topbar:    calc(58px + env(safe-area-inset-top, 0px));
   --mf-container: 1560px;
 }
 
