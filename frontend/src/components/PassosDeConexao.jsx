@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../services/api';
-import { contaValida } from '../services/conexaoGuiada';
+import { contaValida, SEGUNDOS_ATE_CONECTAR } from '../services/conexaoGuiada';
 
 /**
  * Os dois passos para autorizar uma conta.
@@ -44,15 +44,28 @@ const APPS_E_SITES = 'https://www.instagram.com/accounts/manage_access/';
  *   para receber a próxima conta, então quem chama abre uma janela. Os TEXTOS
  *   dos passos continuam vindo daqui — que é o motivo de o componente existir.
  * @param {(msg: string) => void} [props.onErro]
+ * @param {boolean} [props.autoIniciar]
+ *   Começar o passo 2 sozinho, depois de uma contagem visível. É o que a página
+ *   guiada faz quando o link vem do painel: ali a aba foi aberta por uma
+ *   automação, e o clique que faltava não decidia nada — este botão e o atalho
+ *   "Conectar direto" sempre chamaram a mesma função.
+ * @param {() => void} [props.onCancelarAuto]
+ *   Avisa quem chama que a contagem foi cancelada, para que a URL registre isso
+ *   e recarregar não a recomece.
  */
 export default function PassosDeConexao({
   conta = 'new', metaAppId = '', dono = '', mod = 'contas', url = '', onAutorizar, onErro, usarSessao = false,
+  autoIniciar = false, onCancelarAuto,
 }) {
   /* Se o passo 1 já foi feito. Não dá para SABER — o Instagram não nos conta se
      o convite foi aceito, e não existe API para consultar isso. O que a tela
      sabe é se o botão foi clicado, e é só isso que ela afirma. */
   const [abriuInstagram, setAbriuInstagram] = useState(false);
   const [indo, setIndo] = useState(false);
+
+  /* A contagem até autorizar sozinho. `null` quer dizer que ninguém está
+     contando — é o estado do modal do painel e de quem cancelou. */
+  const [contagem, setContagem] = useState(autoIniciar ? SEGUNDOS_ATE_CONECTAR : null);
 
   /* `usarSessao` (página guiada): o navegador já está logado na conta, então a
      autorização vai direto para "Permitir", sem pedir login. `outraConta`
@@ -65,7 +78,7 @@ export default function PassosDeConexao({
   const celular = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
   const manterSessao = usarSessao;
 
-  async function autorizar({ outraConta = false } = {}) {
+  const autorizar = useCallback(async function autorizar({ outraConta = false } = {}) {
     setIndo(true);
     try {
       /* A URL vem de fora quando quem chama já a pediu — o modal do painel a
@@ -89,10 +102,54 @@ export default function PassosDeConexao({
       const msg = err.response?.data?.error || err.message || 'Não foi possível montar a autorização';
       if (onErro) onErro(msg); else alert(msg);
     }
-  }
+  }, [url, conta, metaAppId, dono, manterSessao, onAutorizar, onErro]);
+
+  /* A contagem, um segundo por vez. Separada de quem autoriza porque o que ela
+     precisa saber é só o próprio número. */
+  useEffect(() => {
+    if (contagem === null || contagem <= 0) return undefined;
+    const t = setTimeout(() => setContagem((n) => (n === null ? null : n - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [contagem]);
+
+  /* Chegou a zero: autoriza. O `ref` existe porque este efeito roda de novo se
+     `autorizar` mudar de identidade, e autorizar duas vezes gastaria um `state`
+     à toa — o segundo pedido invalidaria o primeiro. */
+  const jaAutorizou = useRef(false);
+  useEffect(() => {
+    if (contagem !== 0 || jaAutorizou.current) return;
+    jaAutorizou.current = true;
+    autorizar();
+  }, [contagem, autorizar]);
+
+  /* Cancelar é dizer "preciso do passo 1". Quem chama grava isso na URL. */
+  const cancelarAuto = useCallback(() => {
+    setContagem(null);
+    if (onCancelarAuto) onCancelarAuto();
+  }, [onCancelarAuto]);
 
   return (
     <div style={{ '--mf-mod': `var(--mf-mod-${mod})`, display: 'grid', gap: 12 }}>
+
+      {/* A contagem aparece porque um redirecionamento silencioso, numa tela
+          que fala de dois passos, pareceria a tela se perdendo sozinha. */}
+      {contagem !== null && (
+        <div style={{ padding: '10px 12px', borderRadius: 'var(--mf-r-md)',
+          background: 'color-mix(in oklch, var(--mf-mod) 10%, transparent)',
+          border: '1px solid color-mix(in oklch, var(--mf-mod) 28%, transparent)',
+          fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-2)', lineHeight: 1.7 }}>
+          {indo ? (
+            <><span className="mf-spin" /> Abrindo a autorização…</>
+          ) : (<>
+            Conectando esta conta em <strong style={{ color: 'var(--mf-mod)' }}>{contagem}s</strong>.{' '}
+            <button type="button" onClick={cancelarAuto}
+              style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer',
+                color: 'var(--mf-mod)', fontWeight: 700, fontSize: 'inherit', textDecoration: 'underline' }}>
+              Preciso aceitar o convite primeiro
+            </button>
+          </>)}
+        </div>
+      )}
 
       <Passo
         numero={1}
@@ -110,6 +167,9 @@ export default function PassosDeConexao({
                callback, e nada precisa voltar por essa referência. */
             window.open(APPS_E_SITES, '_blank', 'noopener,noreferrer');
             setAbriuInstagram(true);
+            /* Quem abre o passo 1 está dizendo que precisa dele: a contagem
+               não pode levar a aba embora no meio disso. */
+            cancelarAuto();
           }}>
           {abriuInstagram
             ? '✓ Instagram aberto — aceite o convite lá'
