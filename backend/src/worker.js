@@ -38,6 +38,25 @@ const ESTADOS_ATIVOS = ['queued', 'running', 'waiting_interval'];
 const PUBLICACOES_SIMULTANEAS = Math.max(1, Number(process.env.PUBLICACOES_SIMULTANEAS) || 5);
 const INTERVALO_MINIMO_DA_CONTA_MS = 60_000;
 
+/* O relógio do envio, trocável nos testes (que não esperam minutos de verdade). */
+const relogio = { agora: () => Date.now(), esperar: ms => delay(ms) };
+const PULSO_MS = 30_000;
+
+/**
+ * Espera `ms` no meio de uma rodada sem parecer travada: a cada 30 s dá sinal
+ * de vida no envio e confere se ele foi pausado ou cancelado. Devolve false
+ * quando o envio parou (quem chamou não publica mais nada).
+ */
+async function esperarNoEnvio(jobId, ms) {
+  const fim = relogio.agora() + ms;
+  while (relogio.agora() < fim) {
+    await relogio.esperar(Math.min(PULSO_MS, fim - relogio.agora()));
+    const [{ status } = {}] = await sql`update jobs set updated_at = now() where id = ${jobId} returning status`;
+    if (['paused', 'cancelled'].includes(status)) return false;
+  }
+  return true;
+}
+
 
 function mesmoDia(data) {
   if (!data) return false;
@@ -298,7 +317,7 @@ async function processarRodada({ jobId }) {
   }
 
   let sucessos = 0, erros = 0, parado = false;
-  await emParalelo([...porContaNaRodada.values()], PUBLICACOES_SIMULTANEAS, async lista => {
+  const publicarLista = async lista => {
     for (const [i, { conta, preparada }] of lista.entries()) {
       if (i > 0) await delay(INTERVALO_MINIMO_DA_CONTA_MS);
       // Sinal de vida + leitura do status: pausar/cancelar vale no meio da rodada.
@@ -311,7 +330,28 @@ async function processarRodada({ jobId }) {
         preparada.erros.push(`@${conta.username}: ${traduzirErro(err.message)}`); erros++;
       }
     }
-  });
+  };
+
+  /* Intervalo entre contas (como no Nexora antigo): uma conta de cada vez, na
+     ordem escolhida, a k-ésima começando k × intervalo depois da primeira.
+     Sem ele, as contas publicam juntas (até PUBLICACOES_SIMULTANEAS). Numa
+     rodada retomada depois de reiniciar, quem já publicou não está em
+     `porContaNaRodada` — o espaçamento recomeça pelas que faltam. */
+  const listas = [...porContaNaRodada.values()];
+  const passoEntreContas = Math.max(0, Number(job.intervaloEntreContas) || 0) * 60_000;
+  if (passoEntreContas > 0 && listas.length > 1) {
+    const ordem = new Map((job.accountIds || []).map((id, i) => [String(id), i]));
+    listas.sort((a, b) => (ordem.get(String(a[0].accountId)) ?? 0) - (ordem.get(String(b[0].accountId)) ?? 0));
+    const inicio = relogio.agora();
+    for (const [k, lista] of listas.entries()) {
+      const falta = inicio + k * passoEntreContas - relogio.agora();
+      if (falta > 0 && !(await esperarNoEnvio(job.id, falta))) parado = true;
+      if (parado) break;
+      await publicarLista(lista);
+    }
+  } else {
+    await emParalelo(listas, PUBLICACOES_SIMULTANEAS, publicarLista);
+  }
 
   for (const p of preparadas) {
     const feitas = p.sucessos + p.erros.length;
@@ -416,4 +456,4 @@ async function iniciarWorker() {
   await fila.iniciar(handlers(), { concorrencia: Number(process.env.WORKER_CONCURRENCY) || 5 });
 }
 
-module.exports = { iniciarWorker, publicarNaConta, podePublicarAgora, agendarRodada, processarRodada, recuperar };
+module.exports = { iniciarWorker, publicarNaConta, podePublicarAgora, agendarRodada, processarRodada, recuperar, _relogio: relogio };

@@ -348,6 +348,8 @@ export default function Posts() {
   const [scheduledAt, setScheduledAt] = useState('');
   const [intervalMins, setIntervalMins] = useState(3);   // backend exige >= 1
   const [simultaneousLimit, setSimultaneousLimit] = useState(1);
+  /* Minutos entre uma conta e a próxima na mesma rodada (0 = todas juntas), como no Nexora antigo. */
+  const [intervaloEntreContas, setIntervaloEntreContas] = useState(0);
   const [toast, setToast] = useState(null);
   const [legends, setLegends] = useState([]);
   const [selectedLegend, setSelectedLegend] = useState('');
@@ -400,12 +402,10 @@ export default function Posts() {
   const [nomeDoEnvio,     setNomeDoEnvio]     = useState('');
   /* Etiqueta do comparativo de conteúdo (Performance): "Original", "Repost"… */
   const [rotuloDoEnvio,   setRotuloDoEnvio]   = useState('');
-  const [aquecimento,     setAquecimento]     = useState(false);
   const [postsPor24h,     setPostsPor24h]     = useState(10);
   const [inicioEscolhido, setInicioEscolhido] = useState('agora');
   const [horasDepois,     setHorasDepois]     = useState(3);
   const inicio = inicioDoEnvio(inicioEscolhido, horasDepois, scheduledAt);
-  const [intervaloProprio, setIntervaloProprio] = useState(false);
 
   const DRAFT_POSTS_KEY = 'posts_form_draft_v1';
 
@@ -447,7 +447,7 @@ export default function Posts() {
         if (d.marcaDagua) setMarcaDagua({ ...MARCA_PADRAO, ...d.marcaDagua });
         if (d.nomeDoEnvio !== undefined) setNomeDoEnvio(d.nomeDoEnvio);
         if (d.postsPor24h !== undefined) setPostsPor24h(d.postsPor24h);
-        if (d.aquecimento !== undefined) setAquecimento(!!d.aquecimento);
+        if (d.intervaloEntreContas !== undefined) setIntervaloEntreContas(Math.min(1440, Math.max(0, Number(d.intervaloEntreContas) || 0)));
         if (d.legendaAleatoria && typeof d.legendaAleatoria === 'object') setLegendaAleatoria({ ativa: !!d.legendaAleatoria.ativa, categoria: String(d.legendaAleatoria.categoria || '') });
         if (d.capaPorPerfil !== undefined) setCapaPorPerfil(!!d.capaPorPerfil);
         if (d.capasPorConta && typeof d.capasPorConta === 'object') {
@@ -466,13 +466,13 @@ export default function Posts() {
         caption, postType, intervalMins, simultaneousLimit,
         ctaComment, selectedAccounts, mediaSource,
         ordemDasMidias, midiasAleatorias, rodizioDeMidias, loopInfinito, marcaDagua,
-        nomeDoEnvio, postsPor24h, aquecimento, legendaAleatoria, capaPorPerfil,
+        nomeDoEnvio, postsPor24h, intervaloEntreContas, legendaAleatoria, capaPorPerfil,
         /* Só o que veio da biblioteca: um File escolhido do computador não
            sobrevive ao refresh, e guardar só o nome enganaria. */
         capasPorConta: Object.fromEntries(Object.entries(capasPorConta).filter(([, c]) => c?.arquivo).map(([id, c]) => [id, { arquivo: c.arquivo, url: c.url, rotulo: c.rotulo }])),
       }));
     } catch { /* segue sem este dado */ }
-  }, [caption, postType, intervalMins, simultaneousLimit, ctaComment, selectedAccounts, mediaSource, ordemDasMidias, midiasAleatorias, rodizioDeMidias, loopInfinito, marcaDagua, nomeDoEnvio, postsPor24h, aquecimento, legendaAleatoria, capaPorPerfil, capasPorConta]);
+  }, [caption, postType, intervalMins, simultaneousLimit, ctaComment, selectedAccounts, mediaSource, ordemDasMidias, midiasAleatorias, rodizioDeMidias, loopInfinito, marcaDagua, nomeDoEnvio, postsPor24h, intervaloEntreContas, legendaAleatoria, capaPorPerfil, capasPorConta]);
 
   /* A biblioteca, do jeito que o sorteio a vê: só ativas, agrupadas por
      categoria. É o que o bloco "sortear a cada post" mostra — o mesmo filtro
@@ -498,8 +498,9 @@ export default function Posts() {
   const restantes = selectedAccounts.map(id => cotas[String(id)]?.restante).filter(v => v != null);
   const restanteMinimo = restantes.length ? Math.min(...restantes) : null;
   const diasCota = diasPelaCota({ midias: activeMediaCount, restanteMinimo, limite: limiteDaCota });
+  const espacoDaRodada = selectedCount > 1 ? (selectedCount - 1) * intervaloEntreContas : 0;
   const horasIntervalo = activeMediaCount > 0
-    ? (Math.ceil(activeMediaCount / Math.max(1, simultaneousLimit)) * Math.max(1, intervalMins || 1)) / 60
+    ? (Math.ceil(activeMediaCount / Math.max(1, simultaneousLimit)) * (Math.max(1, intervalMins || 1) + espacoDaRodada)) / 60
     : 0;
 
   function showToast(type, title, message) {
@@ -614,6 +615,7 @@ export default function Posts() {
     form.append('postType', postType);
     form.append('accounts', JSON.stringify(selectedAccounts));
     form.append('intervalMinutes', intervalMins);
+    form.append('intervaloEntreContas', selectedCount > 1 ? intervaloEntreContas : 0);
     form.append('simultaneousLimit', simultaneousLimit);
     /* Ordem, loop e marca. `multipart/form-data` só carrega texto — por isso a
        marca vai como JSON e os booleanos como 'true'/'false'. O backend aceita
@@ -1290,33 +1292,37 @@ export default function Posts() {
                   </div>
                 </Campo>
 
+                {/* Um campo só (antes eram 6 botões de atalho): o número que a pessoa quer. */}
                 <Campo rotulo="Intervalo entre rodadas" icone={Clock}
                   ajuda={`Uma rodada a cada ${rotuloDeIntervalo(intervalMins)}.`}>
-                  <Opcoes
-                    opcoes={[
-                      [10, '10 min', 'Rápido'], [30, '30 min', 'Frequente'], [60, '1 h', 'A cada hora'],
-                      [180, '3 h', 'Recomendado'], [240, '4 h', 'Espaçado'],
-                      ['outro', [10, 30, 60, 180, 240].includes(intervalMins) ? 'Outro' : rotuloDeIntervalo(intervalMins), 'Personalizado'],
-                    ]}
-                    atual={intervaloProprio || ![10, 30, 60, 180, 240].includes(intervalMins) ? 'outro' : intervalMins}
-                    onEscolher={v => {
-                      if (v === 'outro') { setIntervaloProprio(true); return; }
-                      setIntervaloProprio(false); setIntervalMins(v); setAquecimento(v === 180);
-                    }}
-                  />
-                  {(intervaloProprio || ![10, 30, 60, 180, 240].includes(intervalMins)) && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
-                      <input className="inp sem-setas" type="number" min="1" max="1440" value={intervalMins} inputMode="numeric"
-                        aria-label="Intervalo em minutos"
-                        onChange={e => { setIntervalMins(Math.min(1440, Math.max(1, Number(e.target.value) || 1))); setAquecimento(false); }}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input className="inp sem-setas" type="number" min="1" max="1440" value={intervalMins} inputMode="numeric"
+                      aria-label="Intervalo entre rodadas, em minutos"
+                      onChange={e => setIntervalMins(Math.min(1440, Math.max(1, Number(e.target.value) || 1)))}
+                      style={{ flex: 1, height: 40, textAlign: 'center', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }} />
+                    <span style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)' }}>minutos</span>
+                  </div>
+                </Campo>
+
+                {/* Do Nexora antigo: o mesmo post sai numa conta e, depois deste tempo,
+                    na próxima — na ordem em que as contas foram escolhidas. */}
+                {selectedCount > 1 && (
+                  <Campo rotulo="Intervalo entre contas" icone={Users}
+                    ajuda={intervaloEntreContas > 0
+                      ? `Uma conta a cada ${rotuloDeIntervalo(intervaloEntreContas)}, na ordem escolhida — a rodada leva ${rotuloDeIntervalo(espacoDaRodada)} para passar pelas ${selectedCount} contas.`
+                      : `0 = as ${selectedCount} contas publicam ao mesmo tempo.`}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <input className="inp sem-setas" type="number" min="0" max="1440" value={intervaloEntreContas} inputMode="numeric"
+                        aria-label="Intervalo entre contas, em minutos"
+                        onChange={e => setIntervaloEntreContas(Math.min(1440, Math.max(0, Math.round(Number(e.target.value) || 0))))}
                         style={{ flex: 1, height: 40, textAlign: 'center', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }} />
                       <span style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)' }}>minutos</span>
                     </div>
-                  )}
-                </Campo>
+                  </Campo>
+                )}
 
                 <Campo rotulo="Mídias por rodada" icone={Layers}
-                  ajuda={`Cada rodada publica ${simultaneousLimit} mídia${simultaneousLimit === 1 ? '' : 's'} em todas as contas escolhidas, ao mesmo tempo.`}>
+                  ajuda={`Cada rodada publica ${simultaneousLimit} mídia${simultaneousLimit === 1 ? '' : 's'} em todas as contas escolhidas${selectedCount > 1 && intervaloEntreContas > 0 ? `, uma conta a cada ${rotuloDeIntervalo(intervaloEntreContas)}` : ', ao mesmo tempo'}.`}>
                   <Contador
                     valor={Math.min(simultaneousLimit, Math.max(activeMediaCount, 1))}
                     min={1} max={Math.max(activeMediaCount, 1)}

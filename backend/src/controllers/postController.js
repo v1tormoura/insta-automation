@@ -56,6 +56,8 @@ exports.createPost = async (req, res) => {
     return res.status(400).json({ error: 'Intervalo mínimo entre rodadas: 1 minuto' });
   }
   const simultaneousLimit = Math.max(1, Number(req.body.simultaneousLimit) || 1);
+  // Minutos entre uma conta e a próxima na rodada (0 = todas juntas). Com uma conta só, não se aplica.
+  const intervaloEntreContas = accountIds.length > 1 ? Math.min(1440, Math.max(0, Math.round(Number(req.body.intervaloEntreContas) || 0))) : 0;
 
   let postType = req.body.postType || 'reel';
   if (postType === 'auto') postType = ehVideo(midias[0].filename) ? 'reel' : 'post';
@@ -94,6 +96,7 @@ exports.createPost = async (req, res) => {
     ctaComment: req.body.ctaComment || '',
     intervalMinutes,
     simultaneousLimit,
+    intervaloEntreContas,
     totalRounds,
     // Loop infinito não tem total: qualquer número seria uma meta falsa na barra.
     postsTotal: loopInfinito ? 0 : totalRounds * accountIds.length,
