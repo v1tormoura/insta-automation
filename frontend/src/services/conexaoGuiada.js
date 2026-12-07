@@ -61,3 +61,35 @@ export function montarLinkGuiado(origem, conta = 'new', metaAppId = '', dono = '
   if (app) p.set('app', app);
   return `${String(origem ?? '').replace(/\/$/, '')}/conectar?${p.toString()}`;
 }
+
+/**
+ * Quantos segundos a página guiada espera antes de autorizar sozinha.
+ *
+ * Não é zero por um motivo: quem abre o link SEM ter aceitado o convite
+ * precisa de uma janela para dizer isso e voltar para os dois passos. Quatro
+ * segundos dá para ler a frase e clicar; e para a automação, que é quem abre
+ * este link em série, são quatro segundos sem ninguém na frente da tela.
+ */
+export const SEGUNDOS_ATE_CONECTAR = 4;
+
+/**
+ * Se a página guiada deve começar a autorização sozinha.
+ *
+ * O link guiado é colado por uma automação no navegador do perfil, uma conta
+ * por vez. Pedir um clique ali é pedir uma pessoa no fim de um fluxo que existe
+ * para não ter nenhuma — e o clique não decide nada: o botão do passo 2 e o
+ * atalho "Conectar direto" chamam a MESMA função, com os mesmos argumentos.
+ *
+ * Começa sozinha só quando o link veio do painel, isto é quando traz o dono
+ * assinado (`d`). Sem dono não há painel para onde mandar a conta, e o modal
+ * do painel não passa por esta página.
+ *
+ * Não começa quando a conta já conectou (`ok`), nem quando a própria tela pediu
+ * os passos de volta (`passos=1`) — é o que o botão de cancelar grava na URL,
+ * para que recarregar a página não recomece a contagem.
+ */
+export function comecaSozinho({ dono = '', ok = '', passos = '' } = {}) {
+  if (String(ok ?? '').trim()) return false;
+  if (String(passos ?? '').trim() === '1') return false;
+  return Boolean(String(dono ?? '').trim());
+}
