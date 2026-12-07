@@ -81,10 +81,12 @@ async function sincronizar(conta) {
   if (!conta?.accessToken || !conta?.igUserId) return conta;
   const agora = new Date();
   const update = { lastSync: agora, lastHealthCheck: agora };
+  let seguidoresLidos = false;
   const venceEm = conta.tokenExpiresAt ? new Date(conta.tokenExpiresAt) : null;
 
   try {
     const p = await graph.perfil(conta.accessToken);
+    seguidoresLidos = p.followers !== null && p.followers !== undefined;
     // Conta gravada com o id do app (antes da correção em conexao.gravar):
     // passa para o id da conta profissional, sem precisar reconectar.
     if (p.igUserId && p.igUserId !== conta.igUserId) {
@@ -140,7 +142,10 @@ async function sincronizar(conta) {
 
   const salva = await accounts.update(conta.id, update);
   if (salva) {
-    await require('./serieDeSeguidores').registrar(salva);
+    /* Só com o número lido AGORA da Meta: com a leitura falhando (ou a conta
+       recém-conectada, ainda sem perfil), `followers` é o 0 padrão — e essa
+       foto falsa virava, no dia seguinte, um "ganho" do tamanho da conta. */
+    if (seguidoresLidos) await require('./serieDeSeguidores').registrar(salva);
     broadcast('accounts', { action: 'health_update', accountId: salva.id, username: salva.username, healthStatus: salva.healthStatus }, salva.usuarioId);
   }
   return salva;

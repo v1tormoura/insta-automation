@@ -104,13 +104,20 @@ describe('GET /dashboard/ranking-usuarios', () => {
     expect(res.code).toBe(403);
   });
 
-  test('soma as views das contas de cada usuário, por período; sem conta não entra', async () => {
+  test('hoje/semana/mês = views GANHAS (como no Nexora antigo); total = número de agora; sem conta não entra', async () => {
     const fulano = await banco.criarUsuario({ nome: 'Fulano' });
     await banco.criarUsuario({ nome: 'Sem conta' });
     const c = await banco.criarConta({ usuarioId: fulano.id, username: 'f1' });
-    await banco.sql`insert into insights ${banco.sql({ accountId: c.id, igMediaId: 'hoje', mediaType: 'VIDEO', postedAt: new Date(), videoViews: 100 })}`;
-    await banco.sql`insert into insights ${banco.sql({ accountId: c.id, igMediaId: 'velho', mediaType: 'VIDEO', postedAt: new Date(Date.now() - 60 * DIA), videoViews: 1000 })}`;
+    const { etiqueta } = require('../src/services/periodoDeMetricas');
+    // Post antigo: ontem 1000, hoje 1100 → ganhou 100 hoje. Story publicado hoje: conta inteiro (50).
+    await banco.sql`insert into insights ${banco.sql({ accountId: c.id, igMediaId: 'velho', mediaType: 'VIDEO', postedAt: new Date(Date.now() - 60 * DIA), videoViews: 1100 })}`;
     await banco.sql`insert into insights ${banco.sql({ accountId: c.id, igMediaId: 'story', mediaType: 'STORY', postedAt: new Date(), impressions: 50 })}`;
+    const dia = d => ({ accountId: c.id, usuarioId: fulano.id, dia: etiqueta(d) });
+    await banco.sql`insert into insights_do_dia ${banco.sql([
+      { ...dia(new Date(Date.now() - DIA)), igMediaId: 'velho', views: 1000, primeirasViews: 1000 },
+      { ...dia(new Date()), igMediaId: 'velho', views: 1100, primeirasViews: 1050 },
+      { ...dia(new Date()), igMediaId: 'story', views: 50, primeirasViews: 50 },
+    ])}`;
 
     const { body: r } = await chamar(getRankingUsuarios);
     expect(r.items.map(i => i.name)).toEqual(['Fulano']);

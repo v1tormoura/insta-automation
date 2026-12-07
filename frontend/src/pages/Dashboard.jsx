@@ -8,7 +8,7 @@
  *   e saúde das contas) · Ranking de usuários (só o administrador).
  *
  * Dados: /dashboard/nexora, /dashboard/vendas, /dashboard/ranking-usuarios
- * (backend/src/controllers/nexoraController.js) e /analytics/global-metrics.
+ * e /dashboard/metricas-globais (backend/src/controllers/nexoraController.js).
  */
 
 import { useState } from 'react';
@@ -293,32 +293,6 @@ const PERIODS = [
   ['90d', '90 dias'],
 ];
 
-/** /analytics/global-metrics do insta no formato do GlobalMetricsDTO do Nexora. */
-function paraGlobal(r) {
-  if (!r) return undefined;
-  const post = p =>
-    p && p.igMediaId
-      ? { username: p.username, thumbnailUrl: p.thumbnailUrl || null, permalink: p.permalink || null, views: p.videoViews || 0 }
-      : null;
-  return {
-    label: r.periodLabel,
-    views: r.totalViews || 0,
-    reach: r.totalReach || 0,
-    followers: r.totalFollowers || 0,
-    followersGrowth: r.novosSeguidoresMedido ? r.novosSeguidores : null,
-    storyViews: r.totalStoryViews || 0,
-    connectedAccounts: r.connectedAccountsCount || 0,
-    bestPost: post(r.bestPost),
-    bestByAccount: (r.bestPostByAccount || []).map(a => ({
-      accountId: a.accountId,
-      username: a.username,
-      profilePictureUrl: a.avatar || null,
-      post: a.hasPost ? post(a) : null,
-    })),
-    syncedAt: r.updatedAt || null,
-  };
-}
-
 function Disc({ icon: Icon, tone }) {
   return (
     <span
@@ -362,13 +336,14 @@ function GlobalMetrics() {
   const [period, setPeriod] = useState('hoje');
   const [detail, setDetail] = useState(false);
   const [coletando, setColetando] = useState(false);
-  const { data: raw, isLoading, isFetching, error, refetch, updatedAt } = useApi('/analytics/global-metrics', { params: { period }, intervalo: 30_000 });
+  // O que as contas GANHARAM no período, como no Nexora antigo (ver ganhosDiarios no backend).
+  const { data: d, isLoading, isFetching, error, refetch, updatedAt } = useApi('/dashboard/metricas-globais', { params: { period }, intervalo: 30_000 });
   useServerEvents(['insights', 'accounts'], refetch);
   useNow(30_000);
-  const d = paraGlobal(raw);
   const growth = d?.followersGrowth;
   const sign = growth == null ? '' : growth > 0 ? '+' : growth < 0 ? '−' : '';
   const inPeriod = period === 'hoje' ? 'hoje' : `nos últimos ${period.replace('d', '')} dias`;
+  const since = d?.measuredSince ? d.measuredSince.split('-').reverse().slice(0, 2).join('/') : null;
 
   const collectStories = async () => {
     setColetando(true);
@@ -447,7 +422,7 @@ function GlobalMetrics() {
       ) : (
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-            <Tile label="Visualizações" icon={Eye} tone="var(--nx-primary)" foot={`Dos posts publicados ${inPeriod}, somando todas as contas`}>
+            <Tile label="Visualizações" icon={Eye} tone="var(--nx-primary)" foot={`Ganhas ${inPeriod}, somando todos os posts de todas as contas`}>
               <p className={cn(big, 'text-primary')}>{formatNumber(d.views)}</p>
             </Tile>
             <Tile
@@ -484,13 +459,13 @@ function GlobalMetrics() {
                     <span className="min-w-0">
                       <span className="block truncate text-xs font-semibold text-primary group-hover:underline">@{d.bestPost.username}</span>
                       <span className="block font-mono text-lg leading-tight font-semibold tabular">
-                        {formatNumber(d.bestPost.views)} <span className="text-[11px] font-normal text-muted-foreground">views</span>
+                        +{formatNumber(d.bestPost.gained ?? d.bestPost.views)} <span className="text-[11px] font-normal text-muted-foreground">views {inPeriod}</span>
                       </span>
-                      <span className="block text-[11px] text-muted-foreground tabular">publicado {inPeriod}</span>
+                      <span className="block text-[11px] text-muted-foreground tabular">{formatNumber(d.bestPost.views)} no total</span>
                     </span>
                   </a>
                 ) : (
-                  <p className="text-sm text-muted-foreground">Nenhum post publicado {inPeriod}</p>
+                  <p className="text-sm text-muted-foreground">Nenhum post ganhou visualizações {inPeriod}</p>
                 )}
                 <button type="button" onClick={() => setDetail(v => !v)} aria-expanded={detail} className="inline-flex w-fit items-center gap-1 text-xs font-semibold text-primary hover:underline">
                   {detail ? 'Ocultar detalhes' : 'Ver por conta'} {detail ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
@@ -521,6 +496,10 @@ function GlobalMetrics() {
             </Tile>
           </div>
 
+          {since && (
+            <p className="text-[11px] text-muted-foreground">O Nexora mede o ganho de cada post dia a dia desde {since}: antes disso, o período conta a partir dessa data.</p>
+          )}
+
           {detail && (
             <Card className="nx-rise-in p-4">
               <div className="mb-3 flex items-center justify-between text-xs">
@@ -534,7 +513,7 @@ function GlobalMetrics() {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">@{a.username}</p>
                       <p className={cn('font-mono text-xs tabular', a.post ? 'text-primary' : 'text-muted-foreground')}>
-                        {a.post ? `${formatNumber(a.post.views)} views · publicado ${inPeriod}` : `Nenhum post publicado ${inPeriod}`}
+                        {a.post ? `+${formatNumber(a.post.gained ?? a.post.views)} views ${inPeriod} · ${formatNumber(a.post.views)} no total` : `Nenhum post ganhou views ${inPeriod}`}
                       </p>
                     </div>
                     {a.post?.permalink && (

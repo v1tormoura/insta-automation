@@ -19,7 +19,7 @@ const JANELA = {
   today: 'hoje',
   week: 'nos últimos 7 dias',
   month: 'nos últimos 30 dias',
-  total: 'desde que cada conta foi conectada',
+  total: 'desde que cada post começou a ser lido',
 };
 
 export default function Ranking() {
@@ -133,7 +133,7 @@ export default function Ranking() {
             </div>
             {data && (
               <p className="mt-4 border-t pt-3 text-[11px] text-muted-foreground">
-                Visualizações de posts, Reels e Stories publicados {JANELA[period]}, lidas na Meta e somadas por usuário. Só o administrador vê este ranking.
+                Visualizações de posts, Reels e Stories ganhas {JANELA[period]}, lidas na Meta e somadas por usuário. Só o administrador vê este ranking.
               </p>
             )}
           </div>

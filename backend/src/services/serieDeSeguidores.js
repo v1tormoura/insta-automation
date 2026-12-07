@@ -46,6 +46,9 @@ async function registrar(conta, quando = new Date()) {
 
   const dia = diaDe(quando);
   const seguidores = Number(conta.followers) || 0;
+  /* Perfil todo zerado = perfil nunca lido (conta recém-conectada). Gravado,
+     virava a base do "ganho" do dia seguinte — o tamanho inteiro da conta. */
+  if (!seguidores && !Number(conta.following) && !Number(conta.postsCount)) return null;
 
   try {
     /* O último ponto ANTES de hoje — não "ontem" exato, para o caso de dias

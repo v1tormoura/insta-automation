@@ -14,6 +14,7 @@ const { accounts } = require('../repos');
 const graph = require('./instagramAPI');
 const { broadcast } = require('../events/broadcaster');
 const { emParalelo } = require('../utils/emParalelo');
+const ganhos = require('./ganhosDiarios');
 
 const INSIGHTS_DIR = path.resolve(__dirname, '../../uploads/insights');
 const LOTE_DE_MINIATURAS = 8;
@@ -49,25 +50,26 @@ function lerMetricas(resposta) {
 }
 
 /**
- * Métricas de uma mídia. `impressions` não existe para vídeo e derruba a
- * chamada inteira; por isso a lista muda com o tipo, e há um conjunto mínimo
- * de reserva.
+ * Métricas de uma mídia. `views` vale para Reels, fotos e carrosséis (é a
+ * métrica do Nexora antigo e a que a Meta mantém); `impressions` foi
+ * descontinuada e, pedida, derruba a chamada inteira. Antes, foto e carrossel
+ * pediam só `impressions` — e ficavam sem views nenhuma. As listas seguintes
+ * são reserva para post antigo que recuse alguma métrica.
  */
+const LISTAS_DE_METRICAS = [
+  'reach,saved,shares,views,total_interactions,likes,comments',
+  'impressions,reach,saved,shares,total_interactions,likes,comments',
+  'reach,saved,shares,total_interactions',
+];
 async function metricasDaMidia(mediaId, mediaType, token) {
-  const video = mediaType === 'VIDEO' || mediaType === 'REEL' || mediaType === 'REELS';
-  const lista = video
-    ? 'reach,saved,shares,views,total_interactions,likes,comments'
-    : 'impressions,reach,saved,shares,total_interactions,likes,comments';
-  try {
-    return lerMetricas(await graph.get(`/${mediaId}/insights`, { metric: lista }, token));
-  } catch {
+  let ultimoErro = null;
+  for (const metric of LISTAS_DE_METRICAS) {
     try {
-      return lerMetricas(await graph.get(`/${mediaId}/insights`, { metric: 'reach,saved,shares,total_interactions' }, token));
-    } catch (err) {
-      console.warn(`[InsightSync] métricas ${mediaId}: ${err.message}`);
-      return {};
-    }
+      return lerMetricas(await graph.get(`/${mediaId}/insights`, { metric }, token));
+    } catch (err) { ultimoErro = err; }
   }
+  console.warn(`[InsightSync] métricas ${mediaId}: ${ultimoErro?.message}`);
+  return {};
 }
 
 /** Tempo assistido do reel, em chamada separada: métrica inválida derrubaria as outras. */
@@ -127,6 +129,7 @@ async function syncAccountInsights(conta) {
     const agora = new Date();
     const miniaturas = [];
     const linhas = [];
+    const doDia = [];   // o número de hoje de cada post (ver ganhosDiarios)
 
     await emParalelo(midias, MIDIAS_SIMULTANEAS, async media => {
       try {
@@ -161,6 +164,11 @@ async function syncAccountInsights(conta) {
           avgWatchTimeMs: tempo.media, totalWatchTimeMs: tempo.total, syncedAt: agora,
         });
         if (!temLocal && cdnThumb) miniaturas.push({ cdnThumb, id: media.id });
+        // Só com métricas lidas: leitura que falhou não pode virar "0 views hoje".
+        if (Object.keys(m).length) {
+          doDia.push({ accountId: conta.id, igMediaId: media.id, usuarioId: conta.usuarioId,
+            views: ganhos.viewsDaLinha({ mediaType: tipo, videoViews, impressions, reach }), reach });
+        }
       } catch (err) {
         console.warn(`[InsightSync] ${media.id}: ${err.message}`);
       }
@@ -182,6 +190,8 @@ async function syncAccountInsights(conta) {
         }
       }
     }
+
+    await ganhos.registrar(doDia).catch(err => console.warn(`[InsightSync] @${conta.username} ganhos do dia: ${err.message}`));
 
     const baixadas = [];
     await emParalelo(miniaturas, LOTE_DE_MINIATURAS, async ({ cdnThumb, id }) => {
@@ -212,6 +222,7 @@ async function syncAllInsights(usuarioId = null) {
     await emParalelo(contas, CONTAS_SIMULTANEAS, async conta => {
       results.push({ username: conta.username, ...(await syncAccountInsights(conta)) });
     });
+    if (!usuarioId) await ganhos.limparAntigos().catch(() => {});
     for (const dono of new Set(contas.map(c => c.usuarioId))) {
       broadcast('insights', { action: 'synced', count: contas.filter(c => c.usuarioId === dono).length }, dono);
     }

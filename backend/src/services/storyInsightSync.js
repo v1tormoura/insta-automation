@@ -70,6 +70,9 @@ async function _gravar(conta, story) {
       impressions = greatest(insights.impressions, excluded.impressions),
       reach = greatest(insights.reach, excluded.reach),
       synced_at = excluded.synced_at`;
+  // O número de hoje do story, para "visualizações nos stories hoje" (ver ganhosDiarios).
+  await require('./ganhosDiarios').registrar([{ accountId: conta.id, igMediaId: String(story.story_id), usuarioId: conta.usuarioId, views: vistos, reach: vistos }])
+    .catch(err => console.warn(`[StorySync] ganhos do dia: ${err.message}`));
   return true;
 }
 

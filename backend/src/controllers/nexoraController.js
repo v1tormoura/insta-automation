@@ -24,9 +24,10 @@ const PROBLEMAS = ['banida', 'restrita', 'token_invalido'];
 const SEM_ACESSO = ['banida', 'token_invalido', 'conta_pessoal'];
 const DIA = 86_400_000;
 
-/* Visualizações de um post: views do Reels/vídeo; sem elas, impressões ou alcance. Story conta impressões. */
-const VIEWS = sql`case when i.media_type = 'STORY' then i.impressions
-  else coalesce(nullif(i.video_views, 0), nullif(i.impressions, 0), i.reach) end`;
+/* O que é "visualização" de um post: a mesma regra em todo o painel (ver ganhosDiarios). */
+const ganhos = require('../services/ganhosDiarios');
+const { VIEWS } = ganhos;
+const RUINS = ['banida', 'token_invalido'];
 
 /** Início do dia `n` dias atrás (0 = hoje), no fuso do processo. */
 function inicioHa(n) {
@@ -300,39 +301,122 @@ exports.getVendas = async (req, res) => {
 
 exports.getRankingUsuarios = async (req, res) => {
   if (req.user?.papel !== 'admin') return res.status(403).json({ error: 'Só o administrador vê o ranking.' });
-  const hoje = inicioDoDia();
-  const semana = inicioHa(6);
-  const mes = inicioHa(29);
-  const linhas = await sql`
-    with v as (
-      select i.usuario_id,
-        coalesce(sum(${VIEWS}) filter (where i.posted_at >= ${hoje}), 0)::float8 as today,
-        coalesce(sum(${VIEWS}) filter (where i.posted_at >= ${semana}), 0)::float8 as week,
-        coalesce(sum(${VIEWS}) filter (where i.posted_at >= ${mes}), 0)::float8 as month,
-        coalesce(sum(${VIEWS}), 0)::float8 as total
-      from insights i
-      group by i.usuario_id
-    ), c as (
-      select usuario_id, count(*)::int as contas from accounts group by usuario_id
-    )
-    select u.id, u.nome, u.email, u.avatar, c.contas,
-      coalesce(v.today, 0) as today, coalesce(v.week, 0) as week,
-      coalesce(v.month, 0) as month, coalesce(v.total, 0) as total
-    from usuarios u
-    join c on c.usuario_id = u.id
-    left join v on v.usuario_id = u.id
-    where u.status = 'ativo'`;
+  /* Hoje, 7 e 30 dias = o que as contas de cada usuário GANHARAM (como no
+     Nexora antigo, via insights_do_dia); total = a soma do número de agora de
+     cada post e story lido. */
+  const [linhas, porGanho] = await Promise.all([
+    sql`
+      with v as (
+        select i.usuario_id, coalesce(sum(${VIEWS}), 0)::float8 as total
+        from insights i group by i.usuario_id
+      ), c as (
+        select usuario_id, count(*)::int as contas from accounts group by usuario_id
+      )
+      select u.id, u.nome, u.avatar, c.contas, coalesce(v.total, 0) as total
+      from usuarios u
+      join c on c.usuario_id = u.id
+      left join v on v.usuario_id = u.id
+      where u.status = 'ativo'`,
+    ganhos.ganhoPorUsuario({ hoje: etiqueta(new Date()), semana: etiqueta(inicioHa(6)), mes: etiqueta(inicioHa(29)) }),
+  ]);
+  const ganho = new Map(porGanho.map(g => [g.usuarioId, g]));
 
   const items = linhas.map(u => ({
     id: u.id,
     name: u.nome || '',
     avatarUrl: u.avatar || null,
     accounts: u.contas,
-    today: Math.round(u.today),
-    week: Math.round(u.week),
-    month: Math.round(u.month),
+    today: Math.round(ganho.get(u.id)?.today || 0),
+    week: Math.round(ganho.get(u.id)?.week || 0),
+    month: Math.round(ganho.get(u.id)?.month || 0),
     total: Math.round(u.total),
   }));
   const soma = k => items.reduce((t, r) => t + r[k], 0);
   res.json({ items, totals: { today: soma('today'), week: soma('week'), month: soma('month'), total: soma('total') } });
+};
+
+/* ── GET /dashboard/metricas-globais?period=hoje|7d|30d|90d ─────────────────
+   O "Contas conectadas" do Nexora antigo (insights/analytics.service.ts,
+   getGlobalMetrics): o que as contas GANHARAM no período — views e alcance
+   dos posts, views dos stories, o melhor post (o que mais ganhou) e os
+   seguidores que entraram (agora − a última foto antes do período). */
+
+const PERIODOS = {
+  hoje: { dias: 1, rotulo: 'Hoje' },
+  '7d': { dias: 7, rotulo: 'Últimos 7 dias' },
+  '30d': { dias: 30, rotulo: 'Últimos 30 dias' },
+  '90d': { dias: 90, rotulo: 'Últimos 90 dias' },
+};
+
+exports.getMetricasGlobais = async (req, res) => {
+  const uid = req.user.id;
+  const period = PERIODOS[req.query.period] ? req.query.period : 'hoje';
+  const { dias, rotulo } = PERIODOS[period];
+  const inicio = inicioHa(dias - 1);
+  const diaInicio = etiqueta(inicio);
+
+  // Conectadas: com token e não banidas/sem acesso.
+  const contas = await sql`
+    select id, username, avatar, followers from accounts
+    where usuario_id = ${uid} and health_status <> all(${RUINS}) and access_token <> '' and ig_user_id <> ''
+    order by followers desc, username`;
+  const ids = contas.map(c => c.id);
+  const [lista, antes, [meta]] = await Promise.all([
+    ganhos.ganhosDesde({ usuarioId: uid, inicio, contaIds: ids }),
+    ids.length ? sql`
+      select distinct on (account_id) account_id, seguidores from seguidores_do_dia
+      where account_id = any(${ids}::uuid[]) and dia < ${diaInicio}
+      order by account_id, dia desc` : [],
+    sql`
+      select (select max(synced_at) from insights where account_id = any(${ids}::uuid[])) as synced_at,
+             (select min(dia) from insights_do_dia where usuario_id = ${uid}) as medido_desde`,
+  ]);
+
+  const porId = new Map(contas.map(c => [c.id, c]));
+  const post = g => ({
+    accountId: g.accountId,
+    username: porId.get(g.accountId)?.username || g.username || '',
+    igMediaId: g.igMediaId,
+    thumbnailUrl: g.thumbnailUrl || null,
+    permalink: g.permalink || null,
+    mediaType: g.mediaType,
+    views: Math.round(g.views),
+    reach: Math.round(g.reach),
+    gained: Math.round(g.ganhoViews),
+  });
+
+  let views = 0, reach = 0, storyViews = 0;
+  const melhor = new Map();
+  for (const g of lista) {
+    if (g.mediaType === 'STORY') { storyViews += g.ganhoViews; continue; }
+    views += g.ganhoViews;
+    reach += g.ganhoAlcance;
+    const atual = melhor.get(g.accountId);
+    if (g.ganhoViews > 0 && (!atual || g.ganhoViews > atual.ganhoViews || (g.ganhoViews === atual.ganhoViews && g.views > atual.views))) melhor.set(g.accountId, g);
+  }
+  const posts = new Map([...melhor].map(([id, g]) => [id, post(g)]));
+  const topo = [...posts.values()].sort((a, b) => b.gained - a.gained || b.views - a.views)[0] || null;
+
+  // Seguidores: só as contas com uma foto ANTES do período entram no ganho.
+  const base = new Map(antes.map(a => [a.accountId, Number(a.seguidores)]));
+  const medidas = contas.filter(c => base.has(c.id));
+  const medidoDesde = meta?.medidoDesde || null;
+
+  res.json({
+    period,
+    label: rotulo,
+    connectedAccounts: contas.length,
+    followers: contas.reduce((t, c) => t + (Number(c.followers) || 0), 0),
+    followersGrowth: medidas.length ? medidas.reduce((t, c) => t + (Number(c.followers) || 0) - base.get(c.id), 0) : null,
+    views: Math.round(views),
+    reach: Math.round(reach),
+    storyViews: Math.round(storyViews),
+    bestPost: topo,
+    bestByAccount: contas
+      .map(c => ({ accountId: c.id, username: c.username, profilePictureUrl: c.avatar || null, post: posts.get(c.id) || null }))
+      .sort((a, b) => (b.post?.gained ?? -1) - (a.post?.gained ?? -1)),
+    syncedAt: meta?.syncedAt || null,
+    // Medição começou depois do início do período: a tela avisa que o período conta a partir dela.
+    measuredSince: medidoDesde && medidoDesde > diaInicio ? medidoDesde : null,
+  });
 };
