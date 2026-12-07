@@ -21,10 +21,14 @@ const { normalizarArroba } = require('../services/arrobaDoInstagram');
 /** O app que recebe o testador e a página de papéis do painel da Meta. */
 async function painelDaMeta(metaAppId) {
   const [app] = metaAppId
-    ? await sql`select app_id from meta_apps where id::text = ${String(metaAppId)}`
-    : await sql`select app_id from meta_apps where is_default`;
-  const appId = app?.appId || '';
-  return { appId, url: appId ? `https://developers.facebook.com/apps/${appId}/roles/roles/` : null };
+    ? await sql`select app_id, instagram_app_id from meta_apps where id::text = ${String(metaAppId)}`
+    : await sql`select app_id, instagram_app_id from meta_apps where is_default`;
+  if (!app) return { appId: '', url: null };
+  /* A página de papéis usa o id do app da META. Cadastrado só com o do
+     Instagram (os dois iguais), esse id não abre nada: vai para a lista de
+     apps, onde a pessoa escolhe o dela. */
+  const appId = app.appId && app.appId !== app.instagramAppId ? app.appId : '';
+  return { appId, url: appId ? `https://developers.facebook.com/apps/${appId}/roles/roles/` : 'https://developers.facebook.com/apps/' };
 }
 
 /** Os @ que já têm conta conectada (o @ do Instagram não diferencia maiúscula). */

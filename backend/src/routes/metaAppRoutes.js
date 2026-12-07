@@ -15,7 +15,8 @@ const aparado = v => String(v ?? '').trim();
 router.get('/', async (req, res) => {
   const lista = await metaApps.listar();
   if (req.user.papel === 'admin') return res.json(lista);
-  res.json(lista.map(a => ({ id: a.id, name: a.name, appId: a.appId, isDefault: a.isDefault })));
+  // O id que aparece é o que o login usa (o do app do Instagram).
+  res.json(lista.map(a => ({ id: a.id, name: a.name, appId: a.clientIdDoLogin, clientIdDoLogin: a.clientIdDoLogin, isDefault: a.isDefault })));
 });
 
 /* O endereço de retorno que o servidor MANDA para a Meta. A tela mostrava um
@@ -36,15 +37,23 @@ router.get('/config', (req, res) => {
 
 router.use(soAdmin);
 
+/* O cadastro é o do app do Instagram (Meta Developers → Instagram →
+   "Configuração da API com login do Instagram"): o ID e a chave secreta de
+   lá são os que o login e a troca de token usam. As colunas antigas da Meta
+   (`app_id`/`app_secret`, obrigatórias no banco) recebem os mesmos valores
+   quando não vierem — quem cadastrava só elas continua funcionando. */
 router.post('/', async (req, res) => {
   const { name, appId, appSecret, loginConfigId, instagramAppId, instagramAppSecret } = req.body || {};
+  const igId = aparado(instagramAppId) || aparado(appId);
+  const igSegredo = aparado(instagramAppSecret) || aparado(appSecret);
   if (!aparado(name)) return res.status(400).json({ error: 'Nome obrigatório' });
-  if (!aparado(appId)) return res.status(400).json({ error: 'App ID obrigatório' });
-  if (!aparado(appSecret)) return res.status(400).json({ error: 'App Secret obrigatório' });
+  if (!igId) return res.status(400).json({ error: 'ID do app do Instagram obrigatório' });
+  if (!igSegredo) return res.status(400).json({ error: 'Chave secreta do app do Instagram obrigatória' });
   const app = await metaApps.criar({
-    name: aparado(name), appId: aparado(appId), appSecret: aparado(appSecret),
-    loginConfigId: aparado(loginConfigId), instagramAppId: aparado(instagramAppId),
-    instagramAppSecret: aparado(instagramAppSecret),
+    name: aparado(name),
+    instagramAppId: igId, instagramAppSecret: igSegredo,
+    appId: aparado(appId) || igId, appSecret: aparado(appSecret) || igSegredo,
+    loginConfigId: aparado(loginConfigId),
   });
   res.status(201).json(app);
 });
@@ -54,6 +63,9 @@ router.patch('/:id', async (req, res) => {
   for (const k of ['name', 'appId', 'appSecret', 'loginConfigId', 'instagramAppId', 'instagramAppSecret']) {
     if (req.body?.[k] !== undefined) campos[k] = aparado(req.body[k]);
   }
+  // Trocar o app do Instagram sem mandar os da Meta: as colunas antigas acompanham.
+  if (campos.instagramAppId && campos.appId === undefined) campos.appId = campos.instagramAppId;
+  if (campos.instagramAppSecret && campos.appSecret === undefined) campos.appSecret = campos.instagramAppSecret;
   const app = await metaApps.atualizar(req.params.id, campos);
   if (!app) return res.status(404).json({ error: 'App não encontrado' });
   res.json(app);

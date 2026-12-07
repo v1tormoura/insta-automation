@@ -107,6 +107,12 @@ describe('o link do painel da Meta', () => {
     expect(await painelDaMeta(null)).toEqual({ appId: '', url: null });
   });
 
+  test('cadastrado só com o app do Instagram, o link vai para a lista de apps', async () => {
+    /* O id do Instagram não abre a página de papéis — ela é do app da Meta. */
+    await metaApps.criar({ name: 'IG', appId: '1359535689293103', appSecret: 's', instagramAppId: '1359535689293103', instagramAppSecret: 's' });
+    expect(await painelDaMeta(null)).toEqual({ appId: '', url: 'https://developers.facebook.com/apps/' });
+  });
+
   test('id que não existe não derruba a rota', async () => {
     expect((await painelDaMeta('id-que-nao-existe')).url).toBeNull();
   });

@@ -1107,7 +1107,7 @@ export default function Accounts() {
                 >
                   <option value="">— Padrão do servidor (env vars) —</option>
                   {metaApps.map(a => (
-                    <option key={a.id} value={a.id}>{a.name}{a.isDefault ? ' ★' : ''} — {a.appId}</option>
+                    <option key={a.id} value={a.id}>{a.name}{a.isDefault ? ' ★' : ''} — {a.clientIdDoLogin || a.appId}</option>
                   ))}
                 </select>
               </div>

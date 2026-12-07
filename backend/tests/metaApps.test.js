@@ -62,3 +62,38 @@ test('a lista diz quantas contas cada app carrega e quantas estão com problema'
   const [listado] = await metaApps.listar();
   expect(listado).toMatchObject({ contas: 2, comProblema: 1 });
 });
+
+/* ── O cadastro pela tela: só o app do Instagram ─────────────────────────────
+   A tela pede o ID e a chave secreta do app do Instagram (Meta Developers →
+   Instagram → "Configuração da API com login do Instagram"), nada da Meta. */
+describe('a rota de cadastro', () => {
+  const { chamarRota } = require('./helpers/rota');
+  const rotas = require('../src/routes/metaAppRoutes');
+  const chamar = (metodo, caminho, req = {}) => chamarRota(rotas, metodo, caminho, { user: { id: banco.DONO_ID, papel: 'admin' }, ...req });
+
+  test('só com ID e chave do Instagram: o login usa os dois', async () => {
+    const r = await chamar('post', '/', { body: { name: 'Nexora', instagramAppId: '1359535689293103', instagramAppSecret: 'chave-ig' } });
+    expect(r.code).toBe(201);
+    expect(r.corpo).toMatchObject({ instagramAppId: '1359535689293103', clientIdDoLogin: '1359535689293103', igSemSegredo: false });
+    expect(await metaApps.credenciais(r.corpo.id)).toMatchObject({ appId: '1359535689293103', appSecret: 'chave-ig' });
+  });
+
+  test('sem ID ou sem chave do Instagram, recusa dizendo qual falta', async () => {
+    expect((await chamar('post', '/', { body: { name: 'X', instagramAppSecret: 's' } })).corpo.error).toMatch(/ID do app do Instagram/);
+    expect((await chamar('post', '/', { body: { name: 'X', instagramAppId: '1' } })).corpo.error).toMatch(/Chave secreta do app do Instagram/);
+  });
+
+  test('editar o ID do Instagram leva junto a coluna antiga', async () => {
+    const { corpo: app } = await chamar('post', '/', { body: { name: 'A', instagramAppId: '1', instagramAppSecret: 's1' } });
+    await chamar('patch', '/:id', { params: { id: app.id }, body: { instagramAppId: '2', instagramAppSecret: 's2' } });
+    const [linha] = await banco.sql`select app_id, instagram_app_id from meta_apps where id = ${app.id}`;
+    expect(linha).toEqual({ appId: '2', instagramAppId: '2' });
+    expect(await metaApps.credenciais(app.id)).toMatchObject({ appId: '2', appSecret: 's2' });
+  });
+
+  test('quem não é admin vê o ID do Instagram, que é o que o login usa', async () => {
+    await metaApps.criar({ name: 'Antigo', appId: '111', appSecret: 's', instagramAppId: '222', instagramAppSecret: 'si' });
+    const r = await chamarRota(rotas, 'get', '/', { user: { id: banco.DONO_ID, papel: 'usuario' } });
+    expect(r.corpo[0]).toEqual({ id: expect.any(String), name: 'Antigo', appId: '222', clientIdDoLogin: '222', isDefault: true });
+  });
+});
