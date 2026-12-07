@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { contaValida, montarLinkGuiado } from './conexaoGuiada.js';
+import { comecaSozinho, contaValida, montarLinkGuiado, SEGUNDOS_ATE_CONECTAR } from './conexaoGuiada.js';
 
 /**
  * O link guiado.
@@ -101,5 +101,48 @@ describe('montarLinkGuiado — o dono', () => {
   test('o dono assinado vai no link, e sem ele o link sai como antes', () => {
     expect(montarLinkGuiado('https://instaflow.pro', 'new', '', 'abc~123~ff')).toContain('d=abc%7E123%7Eff');
     expect(montarLinkGuiado('https://instaflow.pro', 'new')).not.toContain('d=');
+  });
+});
+
+describe('quando a página guiada conecta sozinha', () => {
+  /* O link é colado por uma automação, uma conta por vez. O passo 2 da tela e o
+     atalho "Conectar direto" sempre chamaram a mesma função com os mesmos
+     argumentos: o clique entre eles não escolhia nada, só exigia alguém ali.
+
+     ── O que quebra calado aqui
+
+       começar sem dono          → não há painel para onde mandar a conta, e a
+                                   autorização gastaria um `state` à toa
+       começar depois do `ok`    → a tela de "conta conectada" viraria um
+                                   redirecionamento, conectando de novo
+       ignorar `passos=1`        → recarregar recomeçaria a contagem por cima
+                                   de quem acabou de pedir para parar */
+
+  test('link do painel: começa sozinho', () => {
+    expect(comecaSozinho({ dono: 'dono:abc.sig' })).toBe(true);
+  });
+
+  test('sem dono não começa — não há para onde conectar', () => {
+    expect(comecaSozinho({})).toBe(false);
+    expect(comecaSozinho({ dono: '' })).toBe(false);
+    expect(comecaSozinho({ dono: '   ' })).toBe(false);
+    expect(comecaSozinho()).toBe(false);
+  });
+
+  test('conta já conectada não reconecta', () => {
+    expect(comecaSozinho({ dono: 'dono:abc.sig', ok: 'perfil_teste' })).toBe(false);
+  });
+
+  test('quem cancelou fica nos passos, inclusive ao recarregar', () => {
+    expect(comecaSozinho({ dono: 'dono:abc.sig', passos: '1' })).toBe(false);
+    /* Qualquer outro valor não é o cancelamento que a tela grava. */
+    expect(comecaSozinho({ dono: 'dono:abc.sig', passos: '2' })).toBe(true);
+    expect(comecaSozinho({ dono: 'dono:abc.sig', passos: '' })).toBe(true);
+  });
+
+  test('a contagem é visível, não instantânea', () => {
+    /* Zero não deixaria ninguém dizer "preciso aceitar o convite primeiro". */
+    expect(SEGUNDOS_ATE_CONECTAR).toBeGreaterThan(0);
+    expect(SEGUNDOS_ATE_CONECTAR).toBeLessThanOrEqual(10);
   });
 });

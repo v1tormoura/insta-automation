@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import PassosDeConexao from '../components/PassosDeConexao';
-import { contaValida } from '../services/conexaoGuiada';
+import { comecaSozinho, contaValida } from '../services/conexaoGuiada';
 
 /**
  * A página guiada — o destino do "Copiar link guiado".
@@ -26,7 +26,7 @@ import { contaValida } from '../services/conexaoGuiada';
  * callback, de um jeito que ninguém ligaria ao endereço colado.
  */
 export default function ConectarGuiado() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [erro, setErro] = useState('');
 
   const conta = contaValida(params.get('conta'));
@@ -44,6 +44,25 @@ export default function ConectarGuiado() {
      ali mesmo. Recortado em 30: é o teto do @ no Instagram, e este valor vem
      da URL. */
   const conectou = String(params.get('ok') || '').trim().slice(0, 30);
+
+  /* ── Por que esta página conecta sozinha ─────────────────────────────────
+
+     Este link é colado por uma automação, no navegador do perfil, uma conta por
+     vez. O passo 2 e o atalho "Conectar direto" sempre chamaram a mesma função
+     com os mesmos argumentos — o clique entre eles não escolhia nada, só exigia
+     alguém ali. Agora a contagem roda sozinha e o clique vira o contrário: quem
+     AINDA não aceitou o convite cancela e fica nos dois passos.
+
+     `passos=1` é esse cancelamento gravado na URL, para que recarregar não
+     recomece a contagem por cima de quem acabou de pedir para parar. */
+  const passos = String(params.get('passos') || '').trim();
+  const autoIniciar = comecaSozinho({ dono, ok: conectou, passos });
+
+  function manterNosPassos() {
+    const p = new URLSearchParams(params);
+    p.set('passos', '1');
+    setParams(p, { replace: true });
+  }
 
   return (
     /* `data-mf` porque os tokens do tema moram nele — sem o atributo, todas as
@@ -117,7 +136,8 @@ export default function ConectarGuiado() {
             </div>
           )}
 
-          <PassosDeConexao conta={conta} metaAppId={metaAppId} dono={dono} mod="contas" onErro={setErro} usarSessao />
+          <PassosDeConexao conta={conta} metaAppId={metaAppId} dono={dono} mod="contas" onErro={setErro} usarSessao
+            autoIniciar={autoIniciar} onCancelarAuto={manterNosPassos} />
         </div>
         )}
       </div>
