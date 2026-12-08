@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, BellOff, X, TrendingUp, Flame, Eye, Award, Info, AlertTriangle, CheckCheck, Check, Trash2, Settings } from 'lucide-react';
+import { Bell, BellOff, X, TrendingUp, Flame, Eye, Award, Info, AlertTriangle, CheckCheck, Check, Trash2, Settings, ChevronDown } from 'lucide-react';
 import api from '../services/api';
 import { useServerEvents } from '../services/useServerEvents';
 import { ContextoSmartActivity, useSmartActivity, EVENTO_CONFIG } from '../services/smartActivityContexto';
 import { notificacaoDoNavegador } from '../services/notificacaoNavegador';
 import { urlDoAvatar } from '../utils/avatar';
 import { useNotifications, markRead as marcarEfemerasLidas } from '../services/useNotifications';
+import { FILTROS, agruparLinhas, filtrar, proximoAviso, resumoDeContas } from '../services/notificacoesAgrupadas';
 
 /**
  * Smart Activity — avisos de marco e a Central de Notificações.
@@ -125,7 +126,7 @@ function Monograma() {
     style={{ width: '100%', height: '100%', objectFit: 'cover' }} />;
 }
 
-function Avatar({ notificacao, tamanho = 38, redondo = false }) {
+function Avatar({ notificacao, tamanho = 38, redondo = false, semSelo = false }) {
   const [falhou, setFalhou] = useState(false);
   const src = urlDoAvatar(notificacao.avatar);
   const { icone: Ico, cor } = temaDe(notificacao.tema);
@@ -154,7 +155,7 @@ function Avatar({ notificacao, tamanho = 38, redondo = false }) {
 
       {/* O selo do tema fica FORA do recorte do avatar: dentro, ele seria
           cortado pelo canto arredondado e viraria uma meia-lua. */}
-      <span style={{
+      {!semSelo && <span style={{
         position: 'absolute', right: redondo ? -3 : -5, bottom: redondo ? -3 : -5,
         width: redondo ? 16 : 18, height: redondo ? 16 : 18, borderRadius: 'var(--mf-r-full)',
         display: 'grid', placeItems: 'center',
@@ -162,7 +163,7 @@ function Avatar({ notificacao, tamanho = 38, redondo = false }) {
         border: '2px solid var(--mf-surface-1)',
       }}>
         <Ico size={9} strokeWidth={2.8} />
-      </span>
+      </span>}
     </span>
   );
 }
@@ -211,7 +212,9 @@ export function Cartao({ notificacao, onFechar, onAbrir, compacto = false }) {
         minWidth: 0,
       }}>
 
-      <Avatar notificacao={notificacao} tamanho={compacto ? 32 : 38} />
+      {notificacao.contas?.length > 1
+        ? <PilhaDeAvatares contas={notificacao.contas} tema={notificacao.tema} tamanho={compacto ? 32 : 38} />
+        : <Avatar notificacao={notificacao} tamanho={compacto ? 32 : 38} />}
 
       <div style={{ minWidth: 0, flex: 1 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--mf-2)' }}>
@@ -264,6 +267,30 @@ export function Cartao({ notificacao, onFechar, onAbrir, compacto = false }) {
   );
 }
 
+/** Até três fotos sobrepostas (aviso de várias contas) e o selo do tema. */
+function PilhaDeAvatares({ contas, tema, tamanho = 38 }) {
+  const tres = contas.slice(0, 3);
+  const passo = Math.round(tamanho * 0.42);
+  const largura = tamanho + passo * (tres.length - 1);
+  return (
+    <span style={{ position: 'relative', width: largura, height: tamanho, flexShrink: 0 }} aria-hidden>
+      {tres.map((c, i) => (
+        <span key={c.username || i} style={{ position: 'absolute', left: i * passo, top: 0, zIndex: 3 - i,
+          borderRadius: '50%', boxShadow: '0 0 0 2px var(--mf-surface-1)' }}>
+          <Avatar notificacao={{ avatar: c.avatar, tema }} tamanho={tamanho} redondo semSelo={i !== tres.length - 1} />
+        </span>
+      ))}
+      {contas.length > 3 && (
+        <span style={{ position: 'absolute', right: -6, top: -6, minWidth: 18, height: 18, padding: '0 4px', borderRadius: 9,
+          display: 'grid', placeItems: 'center', fontSize: 10, fontWeight: 800, zIndex: 5,
+          background: 'var(--mf-surface-3)', color: 'var(--mf-text)', border: '2px solid var(--mf-surface-1)' }}>
+          +{contas.length - 3}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /**
  * Uma linha da Central: lista corrida com divisória, ponto nas não lidas,
  * título, texto em até duas linhas e o @ só quando o texto não o traz.
@@ -288,7 +315,7 @@ function Linha({ notificacao: n, onMarcarLida }) {
       role={naoLida && onMarcarLida ? 'button' : undefined} tabIndex={naoLida && onMarcarLida ? 0 : undefined}
       onKeyDown={e => { if (naoLida && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onMarcarLida?.(); } }}>
       <span className="sa-ponto" aria-hidden />
-      <Avatar notificacao={n} tamanho={36} redondo />
+      <span className="sa-avatar" style={{ display: 'contents' }}><Avatar notificacao={n} tamanho={36} redondo /></span>
       <div style={{ minWidth: 0, flex: 1 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
           <span className="sa-titulo">{n.titulo}</span>
@@ -313,6 +340,54 @@ function Linha({ notificacao: n, onMarcarLida }) {
           onClick={e => { e.stopPropagation(); onMarcarLida(); }}>
           <Check size={14} />
         </button>
+      )}
+    </div>
+  );
+}
+
+/** Publicações seguidas numa linha só; abre para mostrar cada conta. */
+function LinhaDeGrupo({ grupo, onMarcarLidas }) {
+  const [aberto, setAberto] = useState(false);
+  const { texto, total, contas } = resumoDeContas(grupo.itens);
+  const tipos = [...new Set(grupo.itens.map(i => i.metadados?.contentType).filter(Boolean))];
+  const naoLida = grupo.naoLidas > 0;
+  const ids = grupo.itens.filter(i => !i.lidaEm && !i.efemera).map(i => i.id);
+  return (
+    <div>
+      <div className="sa-linha" data-nao-lida={naoLida || undefined} style={{ cursor: 'pointer' }}
+        role="button" tabIndex={0} aria-expanded={aberto}
+        onClick={() => setAberto(a => !a)}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setAberto(a => !a); } }}>
+        <span className="sa-ponto" aria-hidden />
+        <span className="sa-avatar" style={{ display: 'contents' }}>
+          <PilhaDeAvatares contas={contas.length ? contas : grupo.itens} tema="success" tamanho={32} />
+        </span>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+            <span className="sa-titulo">Publicado em {total} {total === 1 ? 'conta' : 'contas'} ✅</span>
+            <span style={{ flex: 1 }} />
+            <span className="sa-quando">{quandoFoi(grupo.criadaEm)}</span>
+          </div>
+          <div className="sa-texto">{texto}{tipos.length === 1 ? ` · ${tipos[0]}` : ''}</div>
+          <div className="sa-meta" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {naoLida && <span className="sa-badge">{grupo.naoLidas} nova{grupo.naoLidas === 1 ? '' : 's'}</span>}
+            <span>{aberto ? 'Esconder contas' : `Ver as ${grupo.itens.length}`}</span>
+          </div>
+        </div>
+        <ChevronDown size={15} className="sa-seta" data-aberto={aberto || undefined} />
+        {naoLida && ids.length > 0 && (
+          <button type="button" className="sa-acao-linha" style={{ right: 34 }} title="Marcar o grupo como lido" aria-label="Marcar o grupo como lido"
+            onClick={e => { e.stopPropagation(); onMarcarLidas(ids); }}>
+            <CheckCheck size={14} />
+          </button>
+        )}
+      </div>
+      {aberto && (
+        <div className="sa-grupo-filhos">
+          {grupo.itens.map(n => (
+            <Linha key={n.id} notificacao={n} onMarcarLida={n.efemera ? undefined : () => onMarcarLidas([n.id])} />
+          ))}
+        </div>
       )}
     </div>
   );
@@ -363,16 +438,35 @@ const CSS_CENTRAL = `
   border-top: 1px solid var(--mf-border); font-size: var(--mf-t-xs); font-weight: 650; color: var(--mf-text-3);
   transition: color var(--mf-fast) var(--mf-ease-out), background var(--mf-fast) var(--mf-ease-out); }
 .sa-rodape:hover { color: var(--mf-text); background: var(--mf-surface-2); }
+.sa-linha[data-nao-lida]::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px;
+  border-radius: 0 3px 3px 0; background: var(--mf-primary-500); }
+.sa-linha:not([data-nao-lida]) .sa-avatar { opacity: .72; }
+.sa-filtros { display: flex; gap: 6px; padding: 10px 16px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--mf-border); }
+.sa-filtros::-webkit-scrollbar { display: none; }
+.sa-chip { flex-shrink: 0; height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--mf-border);
+  background: transparent; color: var(--mf-text-3); font-size: 12px; font-weight: 650; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; transition: all var(--mf-fast) var(--mf-ease-out); }
+.sa-chip:hover { color: var(--mf-text); border-color: var(--mf-border-strong); }
+.sa-chip[aria-pressed="true"] { color: var(--mf-text); background: color-mix(in oklch, var(--mf-primary-500) 14%, transparent);
+  border-color: color-mix(in oklch, var(--mf-primary-500) 50%, transparent); }
+.sa-chip .sa-contagem { height: 16px; min-width: 16px; font-size: 9.5px; }
+.sa-chip[aria-pressed="true"] .sa-contagem { background: var(--mf-primary-500); color: var(--mf-bg); }
+.sa-grupo-cab { width: 100%; text-align: left; background: none; border: none; font: inherit; color: inherit; }
+.sa-grupo-filhos { background: color-mix(in oklch, var(--mf-surface-2) 40%, transparent); }
+.sa-grupo-filhos .sa-linha { padding-left: 34px; }
+.sa-seta { transition: transform var(--mf-fast) var(--mf-ease-out); color: var(--mf-text-3); flex-shrink: 0; margin-top: 2px; }
+.sa-seta[data-aberto] { transform: rotate(180deg); }
+.sa-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 10px; font-weight: 800;
+  background: color-mix(in oklch, var(--mf-primary-500) 18%, transparent); color: var(--mf-primary-500); }
 `;
 
 /* ── Estado compartilhado ───────────────────────────────────────────────── */
 
-/* Um aviso na tela por vez (vários empilhados poluíam a tela) e só o que
-   acabou de acontecer: com muitos não lidos, avisos antigos voltavam a entrar
-   na lista e reapareciam como pop-up ("há 20 h"). O resto fica na Central. */
-const MAX_VISIVEIS = 1;
-const MAX_NA_FILA = 3;
-const RECENTE_MS = 10 * 60 * 1000;
+/* Um aviso na tela, e é sempre o MAIS NOVO (ver notificacoesAgrupadas):
+   antes uma fila mostrava um por vez, 6 s cada, e com muitas contas
+   publicando o aviso na tela já era de minutos atrás. Só o que acabou de
+   acontecer vira aviso; o resto fica na Central. */
+const RECENTE_MS = 3 * 60 * 1000;
 const recente = n => Date.now() - new Date(n.criadaEm || n.criada_em || 0).getTime() < RECENTE_MS;
 /* Avisos do sistema operacional (push local) por carga. */
 const MAX_AVISOS_DO_SISTEMA = 1;
@@ -392,8 +486,9 @@ export function SmartActivityProvider({ children }) {
      as duas em ordem de tempo. O que é efêmero continua efêmero; o que é
      marco continua gravado. */
   const { notifs: efemeras, unread: naoLidasEfemeras } = useNotifications();
-  const [fila, setFila] = useState([]);        // aguardando vaga
-  const [visiveis, setVisiveis] = useState([]); // na tela
+  const [visiveis, setVisiveis] = useState([]); // na tela (no máximo um)
+  const persistidasRef = useRef([]);
+  useEffect(() => { persistidasRef.current = persistidas; }, [persistidas]);
   const vistasRef = useRef(new Set());
 
   const carregar = useCallback(async ({ avisar = false } = {}) => {
@@ -413,14 +508,8 @@ export function SmartActivityProvider({ children }) {
       const novas = lista.filter(n => !vistasRef.current.has(n.id) && !n.lidaEm && recente(n));
       lista.forEach(n => vistasRef.current.add(n.id));
       if (novas.length) {
-        /* Cartões internos: todos, na fila (a fila já limita quantos ficam na
-           tela ao mesmo tempo). Aviso do sistema: no máximo 3 — os mais
-           recentes — e um resumo para o resto. Agora que o worker avisa em
-           tempo real, "novas" costuma ser uma; um lote grande só aparece
-           depois de o app ficar fechado, e aí vinte pop-ups seguidos são a
-           pior forma de contar. */
-        setFila(f => [...f, ...[...novas].reverse()].slice(-MAX_NA_FILA));
-        // No máximo 3, cada um com o próprio texto; sem aviso de resumo — o resto fica na Central.
+        // Na hora: o mais novo substitui o que está na tela; publicações seguidas somam num aviso só.
+        setVisiveis(v => [proximoAviso(v[0] || null, novas)]);
         novas.slice(0, MAX_AVISOS_DO_SISTEMA).forEach(n => notificacaoDoNavegador.mostrar(n));
       }
     } catch { /* a Central some, o app segue */ }
@@ -431,30 +520,23 @@ export function SmartActivityProvider({ children }) {
   /* Reutiliza o SSE que já existe. Nenhuma conexão nova, nenhum polling. */
   useServerEvents(['notificacoes'], () => carregar({ avisar: true }));
 
-  /* Promove da fila para a tela enquanto houver vaga. */
-  useEffect(() => {
-    if (!fila.length || visiveis.length >= MAX_VISIVEIS) return;
-    const vagas = MAX_VISIVEIS - visiveis.length;
-    // O que esperou demais na fila já não é novidade: fica só na Central.
-    const aindaNovas = fila.filter(recente);
-    setVisiveis(v => [...v, ...aindaNovas.slice(0, vagas)]);
-    setFila(aindaNovas.slice(vagas));
-  }, [fila, visiveis.length]);
-
   const dispensar = useCallback(id => {
     setVisiveis(v => v.filter(n => n.id !== id));
   }, []);
 
   /* Abrir a Central recolhe a pilha: os mesmos avisos estão na lista, e os
      cartões por cima dela cobriam justamente o que se abriu para ler. */
-  const recolherPilha = useCallback(() => { setVisiveis([]); setFila([]); }, []);
+  const recolherPilha = useCallback(() => { setVisiveis([]); }, []);
   // Com a Central aberta, aviso novo não aparece por cima dela (entra na lista).
   const [centralAberta, setCentralAberta] = useState(false);
 
   const marcarLida = useCallback(async id => {
-    setPersistidas(l => l.map(n => n.id === id ? { ...n, lidaEm: new Date().toISOString() } : n));
-    setNaoLidasPersistidas(n => Math.max(0, n - 1));
-    try { await api.patch(`/notificacoes/${id}/lida`); } catch { /* volta no próximo carregar */ }
+    const ids = (Array.isArray(id) ? id : [id]).filter(Boolean);
+    const agora = new Date().toISOString();
+    const antes = persistidasRef.current.filter(n => ids.includes(n.id) && !n.lidaEm).length;
+    setPersistidas(l => l.map(n => ids.includes(n.id) && !n.lidaEm ? { ...n, lidaEm: agora } : n));
+    setNaoLidasPersistidas(n => Math.max(0, n - antes));
+    await Promise.all(ids.map(i => api.patch(`/notificacoes/${i}/lida`).catch(() => { /* volta no próximo carregar */ })));
   }, []);
 
   const marcarTodas = useCallback(async () => {
@@ -503,7 +585,7 @@ export function SmartActivityProvider({ children }) {
   /* "Some depois de" (Configurações de notificação). 0 = só ao fechar. Relido
      quando a tela de configuração salva — sem isto a escolha era gravada e
      a pilha seguia com 6s fixos. */
-  const [duracaoMs, setDuracaoMs] = useState(6000);
+  const [duracaoMs, setDuracaoMs] = useState(5000);
   useEffect(() => {
     const ler = () => api.get('/notificacoes/config')
       .then(({ data }) => {
@@ -517,19 +599,21 @@ export function SmartActivityProvider({ children }) {
   }, []);
 
   const valor = useMemo(() => ({
-    itens, naoLidas, visiveis, aguardando: fila.length, duracaoMs,
+    itens, naoLidas, visiveis, aguardando: 0, duracaoMs,
     centralAberta, setCentralAberta, dispensar, recolherPilha, marcarLida, marcarTodas, apagarLidas, recarregar: carregar,
-  }), [itens, naoLidas, visiveis, fila.length, duracaoMs, centralAberta, dispensar, recolherPilha, marcarLida, marcarTodas, apagarLidas, carregar]);
+  }), [itens, naoLidas, visiveis, duracaoMs, centralAberta, dispensar, recolherPilha, marcarLida, marcarTodas, apagarLidas, carregar]);
 
   return <ContextoSmartActivity.Provider value={valor}>{children}</ContextoSmartActivity.Provider>;
 }
 
 /* ── Pilha de avisos ────────────────────────────────────────────────────── */
 
-/** Some sozinho depois da duração (0 = só ao fechar); o relógio pausa sob o cursor. */
-function Aviso({ notificacao, onFechar, duracao = 6000 }) {
+/** Some sozinho depois da duração (0 = só ao fechar); o relógio pausa sob o cursor
+    e recomeça quando o aviso agrupado ganha mais uma conta (`versao`). */
+function Aviso({ notificacao, onFechar, duracao = 5000 }) {
   const [entrando, setEntrando] = useState(true);
   const [pausado, setPausado] = useState(false);
+  const { cor } = temaDe(notificacao.tema);
 
   useEffect(() => {
     const t = setTimeout(() => setEntrando(false), 20);
@@ -540,25 +624,36 @@ function Aviso({ notificacao, onFechar, duracao = 6000 }) {
     if (pausado || !duracao) return;
     const t = setTimeout(onFechar, duracao);
     return () => clearTimeout(t);
-  }, [pausado, duracao, onFechar]);
+  }, [pausado, duracao, onFechar, notificacao.versao]);
 
   return (
     <div
       onMouseEnter={() => setPausado(true)}
       onMouseLeave={() => setPausado(false)}
+      data-testid="aviso-na-tela"
       style={{
-        transform: entrando ? 'translateY(-14px)' : 'translateY(0)',
+        position: 'relative',
+        transform: entrando ? 'translateY(-14px) scale(.98)' : 'translateY(0) scale(1)',
         opacity: entrando ? 0 : 1,
         transition: 'transform var(--mf-slow) var(--mf-ease-out), opacity var(--mf-normal) var(--mf-ease-out)',
-        pointerEvents: 'auto',
+        pointerEvents: 'auto', borderRadius: 'var(--mf-r-lg)', overflow: 'hidden',
       }}>
+      <style>{`@keyframes sa-tempo { from { transform: scaleX(1); } to { transform: scaleX(0); } }`}</style>
+      <span aria-hidden style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, background: cor, zIndex: 1 }} />
       <Cartao notificacao={notificacao} onFechar={onFechar} />
+      {duracao > 0 && (
+        <span key={notificacao.versao || notificacao.id} aria-hidden style={{
+          position: 'absolute', left: 0, right: 0, bottom: 0, height: 2, transformOrigin: 'left',
+          background: `color-mix(in oklch, ${cor} 80%, transparent)`,
+          animation: `sa-tempo ${duracao}ms linear forwards`, animationPlayState: pausado ? 'paused' : 'running',
+        }} />
+      )}
     </div>
   );
 }
 
 export function PilhaDeAvisos() {
-  const { visiveis, aguardando, dispensar, duracaoMs, centralAberta } = useSmartActivity();
+  const { visiveis, dispensar, duracaoMs, centralAberta } = useSmartActivity();
   if (!visiveis?.length || centralAberta) return null;
 
   return (
@@ -568,22 +663,12 @@ export function PilhaDeAvisos() {
         position: 'fixed', top: 'calc(var(--mf-topbar) + var(--mf-3))',
         right: 'var(--mf-4)', zIndex: 'var(--mf-z-toast)',
         display: 'flex', flexDirection: 'column', gap: 'var(--mf-2)',
-        width: 'min(370px, calc(100vw - var(--mf-8)))',
+        width: 'min(380px, calc(100vw - var(--mf-8)))',
         pointerEvents: 'none',
       }}>
       {visiveis.map(n => (
         <Aviso key={n.id} notificacao={n} duracao={duracaoMs} onFechar={() => dispensar(n.id)} />
       ))}
-
-      {aguardando > 0 && (
-        <div style={{
-          alignSelf: 'flex-end', fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)',
-          background: 'var(--mf-surface-2)', border: '1px solid var(--mf-border)',
-          borderRadius: 'var(--mf-r-full)', padding: '2px 8px', pointerEvents: 'auto',
-        }}>
-          +{aguardando} na fila
-        </div>
-      )}
     </div>
   );
 }
@@ -644,8 +729,10 @@ export function SinoDeNotificacoes() {
 
   const [filtro, setFiltro] = useState('todas');
   const grupos = useMemo(
-    () => agrupar((itens || []).filter(n => filtro === 'todas' || !n.lidaEm)),
+    () => agrupar(filtrar(itens || [], filtro)).map(([rotulo, lista]) => [rotulo, agruparLinhas(lista)]),
     [itens, filtro]);
+  const contagens = useMemo(() => Object.fromEntries(FILTROS.map(f => [f.id,
+    f.id === 'todas' ? 0 : filtrar(itens || [], f.id).filter(n => !n.lidaEm).length])), [itens]);
 
   useEffect(() => { setCentralAberta?.(aberta); }, [aberta, setCentralAberta]);
 
@@ -681,8 +768,8 @@ export function SinoDeNotificacoes() {
             ? { position: 'fixed', top: 'calc(var(--mf-topbar) + 8px)',
                 left: 'var(--mf-3)', right: 'var(--mf-3)', width: 'auto' }
             : { position: 'absolute', top: 'calc(100% + 8px)', right: 0,
-                width: 'min(400px, calc(100vw - var(--mf-6)))' }),
-          maxHeight: 'min(560px, calc(100vh - var(--mf-topbar) - var(--mf-8)))',
+                width: 'min(430px, calc(100vw - var(--mf-6)))' }),
+          maxHeight: 'min(620px, calc(100vh - var(--mf-topbar) - var(--mf-8)))',
           display: 'flex', flexDirection: 'column',
           background: 'var(--mf-surface-1)', border: '1px solid var(--mf-border-strong)',
           borderRadius: 'var(--mf-r-lg)', boxShadow: 'var(--mf-shadow-3)',
@@ -690,9 +777,14 @@ export function SinoDeNotificacoes() {
         }}>
           <style>{CSS_CENTRAL}</style>
 
-          {/* Cabeçalho: título e ações em ícone (com dica) */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '12px 12px 0 16px' }}>
-            <span style={{ fontSize: 'var(--mf-t-body)', fontWeight: 700, color: 'var(--mf-text)' }}>Notificações</span>
+          {/* Cabeçalho: título, resumo e ações em ícone (com dica) */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '14px 12px 10px 16px', borderBottom: '1px solid var(--mf-border)' }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 'var(--mf-t-body)', fontWeight: 800, color: 'var(--mf-text)', lineHeight: 1.2 }}>Notificações</div>
+              <div style={{ fontSize: 11.5, color: naoLidas ? 'var(--mf-primary-500)' : 'var(--mf-text-3)', marginTop: 2, fontWeight: 600 }}>
+                {naoLidas ? `${naoLidas} não lida${naoLidas === 1 ? '' : 's'}` : 'Tudo lido'}
+              </div>
+            </div>
             <span style={{ flex: 1 }} />
             <button type="button" className="sa-icone-btn" onClick={marcarTodas} disabled={!naoLidas}
               title="Marcar todas como lidas" aria-label="Marcar todas como lidas" style={{ opacity: naoLidas ? 1 : .35 }}>
@@ -709,13 +801,16 @@ export function SinoDeNotificacoes() {
             </a>
           </div>
 
-          {/* Abas */}
-          <div role="tablist" style={{ display: 'flex', padding: '4px 16px 0', borderBottom: '1px solid var(--mf-border)' }}>
-            {[['todas', 'Todas', null], ['naoLidas', 'Não lidas', naoLidas]].map(([id, rot, n]) => (
-              <button key={id} type="button" role="tab" className="sa-aba" aria-selected={filtro === id} onClick={() => setFiltro(id)}>
-                {rot}{n > 0 && <span className="sa-contagem">{n > 99 ? '99+' : n}</span>}
-              </button>
-            ))}
+          {/* Filtros por tipo (o número é o que ainda não foi lido) */}
+          <div className="sa-filtros" role="group" aria-label="Filtrar notificações">
+            {FILTROS.map(f => {
+              const n = f.id === 'naoLidas' ? naoLidas : contagens[f.id];
+              return (
+                <button key={f.id} type="button" className="sa-chip" aria-pressed={filtro === f.id} onClick={() => setFiltro(f.id)}>
+                  {f.rotulo}{n > 0 && <span className="sa-contagem">{n > 99 ? '99+' : n}</span>}
+                </button>
+              );
+            })}
           </div>
 
           <div style={{ overflowY: 'auto', flex: 1 }}>
@@ -726,10 +821,10 @@ export function SinoDeNotificacoes() {
                   {filtro === 'naoLidas' ? <CheckCheck size={18} /> : <BellOff size={18} />}
                 </span>
                 <div style={{ fontSize: 'var(--mf-t-sm)', fontWeight: 700, color: 'var(--mf-text)' }}>
-                  {filtro === 'naoLidas' ? 'Tudo em dia' : 'Nenhuma notificação'}
+                  {filtro === 'naoLidas' ? 'Tudo em dia' : filtro === 'todas' ? 'Nenhuma notificação' : 'Nada aqui por enquanto'}
                 </div>
                 <div style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)', marginTop: 4, lineHeight: 1.6 }}>
-                  {filtro === 'naoLidas' ? 'Você já leu todas as notificações.' : 'Os avisos de publicações, envios e marcos aparecem aqui.'}
+                  {filtro === 'naoLidas' ? 'Você já leu todas as notificações.' : 'Os avisos de publicações, views e alertas aparecem aqui.'}
                 </div>
               </div>
             )}
@@ -737,10 +832,10 @@ export function SinoDeNotificacoes() {
             {grupos.map(([rotulo, lista]) => (
               <section key={rotulo} aria-label={rotulo}>
                 <div className="sa-grupo">{rotulo}</div>
-                {lista.map(n => (
-                  <Linha key={n.id} notificacao={n}
-                    onMarcarLida={n.efemera ? undefined : () => marcarLida(n.id)} />
-                ))}
+                {lista.map(l => (l.grupo
+                  ? <LinhaDeGrupo key={l.id} grupo={l} onMarcarLidas={marcarLida} />
+                  : <Linha key={l.item.id} notificacao={l.item}
+                      onMarcarLida={l.item.efemera ? undefined : () => marcarLida(l.item.id)} />))}
               </section>
             ))}
           </div>

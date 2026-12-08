@@ -110,7 +110,7 @@ async function agendarComentarioFixado(conta, post, mediaId) {
       if (decisao.motivo !== 'sem_texto') console.log(`[Comentário] @${conta.username}: não enviado (${decisao.motivo})`);
       return;
     }
-    await fila.enfileirar('comentario_fixado', { accountId: conta.id, mediaId, texto: decisao.texto }, { atrasoMs: ATRASO_MS });
+    await fila.enfileirar('comentario_fixado', { accountId: conta.id, mediaId, texto: decisao.texto, postId: post.id || null, tentativa: 1 }, { atrasoMs: ATRASO_MS });
   } catch (err) {
     console.log(`⚠️ [Comentário] não deu para agendar: ${err.message}`);
   }
@@ -426,15 +426,38 @@ async function processarPost({ postId }) {
   broadcast('posts', { action: 'created' }, post.usuarioId);
 }
 
-async function processarComentarioFixado({ accountId, mediaId, texto }) {
+/* Tentativas do comentário: a mídia às vezes ainda não aceita comentário
+   logo depois de publicar, e a Meta oscila. Só o que a Meta RESPONDEU com
+   erro é tentado de novo (sem resposta, o comentário pode ter saído). */
+const TENTATIVAS_DO_COMENTARIO = 3;
+
+/** Anota no post o que aconteceu com o comentário (só quando não saiu). */
+async function anotarNoPost(postId, texto) {
+  if (!postId) return;
+  await sql`
+    update posts set error = case when coalesce(error, '') = '' then ${texto} else error || ' | ' || ${texto} end
+    where id = ${postId}`.catch(() => {});
+  const [p] = await sql`select usuario_id from posts where id = ${postId}`.catch(() => []);
+  if (p) broadcast('posts', { action: 'updated', postId }, p.usuarioId);
+}
+
+async function processarComentarioFixado({ accountId, mediaId, texto, postId = null, tentativa = 1 }) {
   const conta = await accounts.findById(accountId);
   if (!conta) return;
   try {
     await graph.comentar(conta, mediaId, texto);
-    console.log(`💬 [Comentário] @${conta.username}: publicado`);
+    console.log(`💬 [Comentário] @${conta.username}: publicado${tentativa > 1 ? ` (tentativa ${tentativa})` : ''}`);
   } catch (err) {
-    // Não relança: o post já está no ar, e repetir comentaria duas vezes.
+    const respondeu = err instanceof graph.GraphError;
+    const daConta = !!contas.classificarErro(err);
+    if (respondeu && !daConta && tentativa < TENTATIVAS_DO_COMENTARIO) {
+      console.log(`↻ [Comentário] @${conta.username}: ${err.message} — nova tentativa em ${2 * tentativa} min`);
+      await fila.enfileirar('comentario_fixado', { accountId, mediaId, texto, postId, tentativa: tentativa + 1 }, { atrasoMs: 2 * tentativa * 60_000 });
+      return;
+    }
+    // Não relança: o post já está no ar, e repetir às cegas comentaria duas vezes.
     console.log(`⚠️ [Comentário] @${conta.username}: ${err.message}`);
+    await anotarNoPost(postId, `@${conta.username}: comentário não saiu — ${traduzirErro(err)}`);
   }
 }
 

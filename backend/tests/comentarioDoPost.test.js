@@ -195,7 +195,14 @@ describe('a ligação com o worker', () => {
   test('o comentário que falha não é tentado de novo', () => {
     /* Relançar faria a fila repetir e comentar duas vezes no mesmo post. */
     const trecho = worker.slice(worker.indexOf('async function processarComentarioFixado'));
-    expect(trecho.slice(0, 900)).toContain('Não relança');
+    expect(trecho.slice(0, 1600)).toContain('Não relança');
+  });
+
+  test('nova tentativa só quando a Meta respondeu com erro, no máximo 3, e o motivo vai para o post', () => {
+    expect(worker).toContain('const TENTATIVAS_DO_COMENTARIO = 3;');
+    const trecho = worker.slice(worker.indexOf('async function processarComentarioFixado'));
+    expect(trecho).toMatch(/respondeu && !daConta && tentativa < TENTATIVAS_DO_COMENTARIO/);
+    expect(trecho).toContain('comentário não saiu');
   });
 
   test('a pergunta de engajamento saiu das telas', () => {
