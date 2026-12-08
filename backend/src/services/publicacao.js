@@ -19,15 +19,24 @@
  *                             tentar de novo: publicar duas vezes é o pior erro
  *   4. GET  /{media-id}?fields=permalink
  *
- * A Meta BAIXA a mídia da URL pública do arquivo — o arquivo vai como foi
- * enviado. Nada de upload direto, nada de conversão aqui.
+ * Vídeo (Reel e story em vídeo): o arquivo vai DIRETO para a Meta (upload
+ * "resumable": container com upload_type=resumable + POST do arquivo em
+ * rupload.facebook.com). Antes a Meta baixava pela URL deste servidor — e
+ * quando ela não alcança o domínio, todo Reel voltava ERROR sem motivo. Se o
+ * envio direto falhar, a mesma tentativa cai para a URL. Foto: sempre pela URL
+ * (a API não aceita upload direto de imagem).
  *
  * Erros: tentativas até 5, com espera dobrando a partir de 1 min (teto de
  * 30 min) — só para o que é passageiro (rede, 5xx, limite de chamadas,
  * container expirado ou lento). Erro da conta ou da mídia falha na hora.
  */
 
-const { get, post, GraphError } = require('./instagramAPI');
+const api = require('./instagramAPI');
+const { get, post, GraphError } = api;
+
+/* Vídeo enviado direto à Meta (upload resumable) em vez de ela baixar daqui.
+   PUBLICAR_POR_URL=1 volta ao jeito antigo (a Meta baixa pela URL). */
+const UPLOAD_DIRETO = process.env.PUBLICAR_POR_URL !== '1';
 
 const SEGUNDO = 1000;
 const MINUTO = 60 * SEGUNDO;
@@ -60,7 +69,38 @@ function exigirConexao(conta) {
 
 /* ── Chamadas da Content Publishing API (publishing.ts) ─────────────────── */
 
-async function criarContainer(conta, entrada) {
+/** Envio direto vale para vídeo com o arquivo local em mãos (Reel e story em vídeo). */
+const podeEnviarDireto = (entrada, estado) => UPLOAD_DIRETO && !estado?.porUrl
+  && entrada.midia.kind === 'video' && !!entrada.midia.arquivo && (entrada.tipo === 'REEL' || entrada.tipo === 'STORY');
+
+async function criarContainer(conta, entrada, estado = {}) {
+  if (podeEnviarDireto(entrada, estado)) {
+    let etapa = 'container';
+    try {
+      const campos = entrada.tipo === 'REEL'
+        ? {
+          media_type: 'REELS', upload_type: 'resumable',
+          caption: entrada.legenda || undefined,
+          cover_url: entrada.capaUrl || undefined,
+          thumb_offset: entrada.capaUrl ? undefined : entrada.thumbOffsetMs ?? undefined,
+          share_to_feed: entrada.noFeed === false ? 'false' : 'true',
+        }
+        : { media_type: 'STORIES', upload_type: 'resumable' };
+      const d = await post(`/${conta.igUserId}/media`, campos, conta.accessToken);
+      if (!d?.id) throw new ErroPassageiro('SEM_CONTAINER', 'A Meta não devolveu o id do container');
+      etapa = 'upload';
+      await api.enviarVideo(String(d.id), entrada.midia.arquivo, conta.accessToken);
+      estado.direto = true;
+      return String(d.id);
+    } catch (err) {
+      // Conta com problema, ou instabilidade/limite ao criar o container: a próxima tentativa tenta direto de novo.
+      if (ehErroDaConta(err) || (etapa === 'container' && passageiro(err))) throw err;
+      // Envio direto recusado: esta publicação segue pelo jeito antigo (a Meta baixa pela URL).
+      console.log(`↪️ [Publicação] @${conta.username} — envio direto do vídeo falhou (${err.message}); indo pela URL`);
+      estado.porUrl = true;
+    }
+  }
+  estado.direto = false;
   let campos;
   if (entrada.tipo === 'IMAGE') {
     campos = { image_url: entrada.midia.url, caption: entrada.legenda || undefined };
@@ -163,7 +203,7 @@ function intervaloDeConsulta(entrada, idadeMs) {
 
 async function uma(conta, entrada, estado) {
   if (!estado.containerId) {
-    estado.containerId = await criarContainer(conta, entrada);
+    estado.containerId = await criarContainer(conta, entrada, estado);
     estado.criadoEm = tempo.agora();
   }
 
@@ -180,9 +220,14 @@ async function uma(conta, entrada, estado) {
       throw new ErroPassageiro('CONTAINER_EXPIRADO', 'O container de mídia expirou; um novo será criado.');
     }
     if (st.statusCode === 'ERROR') {
-      estado.containerId = null;
       const sub = Number(String(st.status || '').match(/(2207\d{3})/)?.[1]);
-      console.log(`⚠️ [Publicação] @${conta.username} container ${estado.containerId} ERROR: ${st.status || '(sem detalhe)'}`);
+      console.log(`⚠️ [Publicação] @${conta.username} container ${estado.containerId} (${estado.direto ? 'envio direto' : 'pela URL'}) ERROR: ${st.status || '(sem detalhe)'}`);
+      estado.containerId = null;
+      if (estado.direto) {
+        // Recusado pelo envio direto: tenta na hora o jeito antigo (a Meta baixa pela URL).
+        estado.porUrl = true;
+        return uma(conta, entrada, estado);
+      }
       throw new GraphError({ message: `A Meta não conseguiu processar a mídia: ${motivoDoErro(sub, st.status)}`, code: 9, error_subcode: Number.isFinite(sub) ? sub : undefined }, 400);
     }
     if (idade > LIMITE_DO_CONTAINER) {
@@ -248,4 +293,4 @@ async function publicarNoInstagram(conta, entrada) {
   }
 }
 
-module.exports = { publicarNoInstagram, ErroPassageiro, MAX_TENTATIVAS, _tempo: tempo };
+module.exports = { publicarNoInstagram, ErroPassageiro, MAX_TENTATIVAS, _tempo: tempo, _podeEnviarDireto: podeEnviarDireto };

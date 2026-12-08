@@ -7,7 +7,8 @@
  *   2. a mídia vai como foi enviada: vídeo original (convertido só se o
  *      formato não for aceito pela API), foto em JPEG, story com o texto
  *      livre queimado quando houver
- *   3. a Meta baixa pela URL pública, processa e publica (publicacao.js)
+ *   3. vídeo enviado direto à Meta (foto: ela baixa pela URL pública),
+ *      processado e publicado (publicacao.js)
  *   4. apaga o que foi gerado para a publicação (nunca o original)
  *
  * A legenda vai como foi escrita; só a sintaxe `{a|b}`, quando usada, é
@@ -94,30 +95,40 @@ async function videoParaAConta(post, conta, gerados) {
   return midia.caminho;
 }
 
+const recusada = err => /não conseguiu processar a mídia/i.test(String(err?.message || ''));
+
 /** Reel: o vídeo, com capa (imagem própria ou quadro) e legenda. */
 async function reel(conta, post, legenda, gerados) {
   const video = await videoParaAConta(post, conta, gerados);
-  const enviar = arquivo => publicacao.publicarNoInstagram(conta, {
+  const enviar = (arquivo, { semCapa = false } = {}) => publicacao.publicarNoInstagram(conta, {
     tipo: 'REEL',
-    midia: { kind: 'video', url: urlPublica(arquivo) },
+    midia: { kind: 'video', url: urlPublica(arquivo), arquivo: absoluto(arquivo) },
     legenda,
-    capaUrl: post.cover ? urlPublica(post.cover) : null,
+    capaUrl: post.cover && !semCapa ? urlPublica(post.cover) : null,
     thumbOffsetMs: Number.isFinite(post.thumbOffsetMs) ? post.thumbOffsetMs : undefined,
     noFeed: post.shareToFeed !== false,
   });
   try {
     return await enviar(video);
-  } catch (err) {
+  } catch (primeiro) {
+    let err = primeiro;
+    if (!recusada(err)) throw err;
+    /* Com capa própria, a Meta também baixa a imagem da capa daqui: sem
+       alcançá-la, o Reel inteiro volta ERROR. Tenta uma vez sem a capa. */
+    if (post.cover) {
+      console.log(`🔁 [Publicar] @${conta.username} — Meta recusou com a capa (${err.message}); tentando sem a capa`);
+      try { return await enviar(video, { semCapa: true }); } catch (semCapa) { err = semCapa; if (!recusada(err)) throw err; }
+    }
     /* A Meta recusou o arquivo (status ERROR do container) e o que foi era o
        original: tenta uma vez com ele refeito no padrão exato do Reels
        (1080×1920, H.264, AAC, faststart) — o que o celular faria. */
-    if (!/não conseguiu processar a mídia/i.test(err.message) || video !== post.media) throw err;
+    if (video !== post.media) throw err;
     console.log(`🔁 [Publicar] @${conta.username} — Meta recusou o original (${err.message}); refazendo no padrão do Reels`);
     const refeito = relativoDeUploads(await convertToReelFormat(absoluto(post.media), {
       quality: 'high', sufixo: `r${midiaPorConta.marcaDe(String(post.id), String(conta.id))}`,
     }));
     gerados.push(refeito);
-    return enviar(refeito);
+    return enviar(refeito, { semCapa: !!post.cover });
   }
 }
 
@@ -142,7 +153,7 @@ async function story(conta, s, gerados) {
 
   if (isVideo(arquivo)) {
     const video = await videoParaAConta({ id: s.id || arquivo, media: arquivo }, conta, gerados);
-    return publicacao.publicarNoInstagram(conta, { tipo: 'STORY', midia: { kind: 'video', url: urlPublica(video) } });
+    return publicacao.publicarNoInstagram(conta, { tipo: 'STORY', midia: { kind: 'video', url: urlPublica(video), arquivo: absoluto(video) } });
   }
   const jpeg = await jpegParaInstagram(absoluto(arquivo), 'story');
   gerados.push(jpeg);

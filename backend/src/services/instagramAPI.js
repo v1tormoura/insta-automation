@@ -8,7 +8,7 @@
  *   Token longo .... graph.instagram.com/access_token      (ig_exchange_token, 60 dias)
  *   Renovação ...... graph.instagram.com/refresh_access_token (ig_refresh_token)
  *   Perfil ......... GET  /me
- *   Publicação ..... em publicacao.js (fluxo do Publicador: a Meta baixa a mídia pela URL)
+ *   Publicação ..... em publicacao.js (vídeo enviado direto à Meta; foto pela URL)
  *   Comentário ..... POST /{media-id}/comments
  *   Cota ........... GET  /{ig-user-id}/content_publishing_limit
  *
@@ -56,6 +56,32 @@ async function post(caminho, params, token) {
   if (token) corpo.set('access_token', token);
   const url = caminho.startsWith('http') ? caminho : GRAPH + caminho;
   return lerResposta(await fetch(url, { method: 'POST', body: corpo, signal: AbortSignal.timeout(TIMEOUT_MS) }));
+}
+
+/**
+ * Envia o arquivo de vídeo DIRETO para a Meta (upload "resumable" da API
+ * oficial), no container criado com `upload_type=resumable`. Assim a Meta não
+ * precisa baixar o vídeo deste servidor — o que falha quando o domínio não é
+ * alcançável por ela (IPv6 quebrado, firewall, servidor lento).
+ */
+async function enviarVideo(containerId, arquivo, token) {
+  const fs = require('fs');
+  const tamanho = fs.statSync(arquivo).size;
+  const res = await fetch(`https://rupload.facebook.com/ig-api-upload/${VERSAO}/${containerId}`, {
+    method: 'POST',
+    headers: { Authorization: `OAuth ${token}`, offset: '0', file_size: String(tamanho) },
+    body: fs.createReadStream(arquivo),
+    duplex: 'half',
+    signal: AbortSignal.timeout(15 * 60_000),
+  });
+  const texto = await res.text();
+  let dados;
+  try { dados = JSON.parse(texto); } catch { dados = {}; }
+  if (!res.ok || dados?.error || dados?.debug_info || dados?.success === false) {
+    const msg = dados?.debug_info?.message || dados?.error?.message || texto.slice(0, 200) || `HTTP ${res.status}`;
+    throw new GraphError({ message: `Upload do vídeo para a Meta falhou: ${msg}`, code: dados?.error?.code }, res.status);
+  }
+  return dados;
 }
 
 // ── Tokens ───────────────────────────────────────────────────────────────────
@@ -137,7 +163,7 @@ async function limiteDePublicacao(conta) {
 }
 
 module.exports = {
-  GRAPH, VERSAO, GraphError, get, post,
+  GRAPH, VERSAO, GraphError, get, post, enviarVideo,
   trocarCodigo, tokenDeLongaDuracao, renovarToken, perfil,
   comentar, limiteDePublicacao,
 };

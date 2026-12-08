@@ -48,6 +48,8 @@ function relatorio(d) {
   L.push('');
   L.push('ENVIOS');
   if (e.erro) L.push(`  erro: ${e.erro}`);
+  const dm = e.dominio;
+  if (dm) L.push(`  domínio ${dm.publicUrl || '—'} · IPv4 ${(dm.ipv4 || []).join(', ') || 'nenhum'} · IPv6 ${(dm.ipv6 || []).join(', ') || 'nenhum'} · responde pelo endereço público: ${dm.respondePeloEnderecoPublico?.ok ? 'sim' : `NÃO (${dm.respondePeloEnderecoPublico?.erro || dm.respondePeloEnderecoPublico?.status || dm.erro || '?'})`} · vídeo enviado direto à Meta: ${e.envioDiretoDeVideo ? 'sim' : 'não'}`);
   L.push(`  fila: ${(e.fila || []).map(f => `${f.name}/${f.status}=${f.n} (desde ${hora(f.maisAntigo)}${f.rodandoDesde ? `, rodando desde ${hora(f.rodandoDesde)}` : ''})`).join(' · ') || 'vazia'}`);
   for (const j of e.ativos || []) {
     L.push(`  envio "${j.name}" ${j.type}/${j.status} · rodada ${j.currentRound}/${j.totalRounds} · ✓${j.postsPublished} ✗${j.postsErrors} · ${j.contas} contas, ${j.midias} mídias · intervalo ${j.intervalMinutes} min, entre contas ${j.intervaloEntreContas} min · próxima ${hora(j.nextRoundAt)} · atualizado ${hora(j.updatedAt)}${j.lastError ? ` · erro: ${j.lastError}` : ''}`);

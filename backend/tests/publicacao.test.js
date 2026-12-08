@@ -118,3 +118,76 @@ test('sem token: recusa antes de chamar a Meta', async () => {
   await expect(publicacao.publicarNoInstagram({ username: 'x' }, reel)).rejects.toMatchObject({ code: 'SEM_TOKEN' });
   expect(chamadas).toHaveLength(0);
 });
+
+/* ── Envio direto do vídeo (upload resumable) ───────────────────────────────
+   Todo Reel voltava ERROR quando a Meta não alcançava o domínio para baixar o
+   vídeo. Agora o arquivo vai direto para ela; a URL fica de reserva. */
+describe('envio direto do vídeo', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  let arquivo;
+  beforeAll(() => {
+    arquivo = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pub-')), 'v.mp4');
+    fs.writeFileSync(arquivo, Buffer.alloc(2048, 7));
+  });
+  const reelDireto = () => ({ ...reel, midia: { ...reel.midia, arquivo } });
+  const uploads = () => chamadas.filter(c => c.url.includes('rupload.facebook.com'));
+
+  function comUpload(resposta) {
+    const original = global.fetch;
+    global.fetch = jest.fn(async (url, opcoes = {}) => {
+      if (String(url).includes('rupload.facebook.com')) {
+        chamadas.push({ url: String(url), metodo: opcoes.method, cabecalhos: opcoes.headers, corpo: null });
+        if (resposta === 'rede') throw new TypeError('fetch failed');
+        return resposta;
+      }
+      return original(url, opcoes);
+    });
+  }
+
+  test('reel: container resumable, o arquivo vai para a Meta e publica', async () => {
+    comUpload(responder({ success: true, message: 'Upload successful' }));
+    const r = await publicacao.publicarNoInstagram(conta, reelDireto());
+    expect(r.mediaId).toBe('MIDIA_NO_AR');
+    const criar = chamadas.find(c => /\/1784\/media$/.test(c.url) && c.metodo === 'POST');
+    expect(criar.corpo).toMatchObject({ media_type: 'REELS', upload_type: 'resumable', caption: 'oi', share_to_feed: 'true' });
+    expect(criar.corpo.video_url).toBeUndefined();
+    expect(uploads()).toHaveLength(1);
+    expect(uploads()[0].url).toMatch(/\/ig-api-upload\/v\d+\.\d+\/C1$/);
+    expect(uploads()[0].cabecalhos).toMatchObject({ Authorization: 'OAuth TOKEN', offset: '0', file_size: '2048' });
+  });
+
+  test('upload recusado: a mesma tentativa segue pela URL (o jeito antigo)', async () => {
+    comUpload(responder({ debug_info: { retriable: false, type: 'ProcessingFailedError', message: 'Request processing failed' } }, 400));
+    const r = await publicacao.publicarNoInstagram(conta, reelDireto());
+    expect(r.mediaId).toBe('MIDIA_NO_AR');
+    const criados = chamadas.filter(c => /\/1784\/media$/.test(c.url) && c.metodo === 'POST').map(c => c.corpo);
+    expect(criados[0].upload_type).toBe('resumable');
+    expect(criados[1]).toMatchObject({ video_url: 'https://x/uploads/v.mp4' });
+  });
+
+  test('ERROR no vídeo enviado direto: tenta na hora pela URL', async () => {
+    comUpload(responder({ success: true }));
+    roteiro.status = ['ERROR', 'FINISHED'];
+    const r = await publicacao.publicarNoInstagram(conta, reelDireto());
+    expect(r.mediaId).toBe('MIDIA_NO_AR');
+    const criados = chamadas.filter(c => /\/1784\/media$/.test(c.url) && c.metodo === 'POST').map(c => c.corpo);
+    expect(criados).toHaveLength(2);
+    expect(criados[1].video_url).toBe('https://x/uploads/v.mp4');
+  });
+
+  test('foto continua pela URL (a API não aceita upload direto de imagem)', async () => {
+    comUpload(responder({ success: true }));
+    await publicacao.publicarNoInstagram(conta, { tipo: 'IMAGE', midia: { kind: 'image', url: 'https://x/f.jpg', arquivo }, legenda: 'l' });
+    expect(uploads()).toHaveLength(0);
+    expect(chamadas[0].corpo).toMatchObject({ image_url: 'https://x/f.jpg' });
+  });
+
+  test('story em vídeo também vai direto', async () => {
+    comUpload(responder({ success: true }));
+    await publicacao.publicarNoInstagram(conta, { tipo: 'STORY', midia: { kind: 'video', url: 'https://x/s.mp4', arquivo } });
+    expect(chamadas[0].corpo).toMatchObject({ media_type: 'STORIES', upload_type: 'resumable' });
+    expect(uploads()).toHaveLength(1);
+  });
+});

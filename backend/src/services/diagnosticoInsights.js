@@ -120,6 +120,24 @@ async function daConta(conta, usuarioId, inicio, hoje) {
   return r;
 }
 
+/* ── O domínio público: de onde a Meta baixa fotos e capas ─────────────── */
+
+async function dominio() {
+  const config = require('../config');
+  const base = config.publicUrl || '';
+  let host = '';
+  try { host = new URL(base).hostname; } catch { return { publicUrl: base, erro: 'PUBLIC_URL inválida' }; }
+  const dns = require('dns').promises;
+  const [ipv4, ipv6] = await Promise.all([dns.resolve4(host).catch(() => []), dns.resolve6(host).catch(() => [])]);
+  const teste = await new Promise(resolve => {
+    const https = base.startsWith('https') ? require('https') : require('http');
+    const req = https.get(`${base}/healthz`, { family: 4, timeout: 10_000 }, r => { resolve({ ok: r.statusCode === 200, status: r.statusCode }); r.resume(); });
+    req.on('timeout', () => { req.destroy(); resolve({ ok: false, erro: 'sem resposta em 10 s' }); });
+    req.on('error', e => resolve({ ok: false, erro: e.message }));
+  });
+  return { publicUrl: base, host, ipv4, ipv6, respondePeloEnderecoPublico: teste };
+}
+
 /* ── Envios: por que algo não publicou ─────────────────────────────────── */
 
 async function envios(usuarioId, contas) {
@@ -167,6 +185,8 @@ async function gerar(usuarioId) {
   const [medicao] = await sql`select min(dia) as desde, count(*)::int as linhas from insights_do_dia where usuario_id = ${usuarioId}`;
   let envio;
   try { envio = await envios(usuarioId, contas); } catch (e) { envio = { erro: erroCurto(e) }; }
+  try { envio.dominio = await dominio(); } catch (e) { envio.dominio = { erro: erroCurto(e) }; }
+  envio.envioDiretoDeVideo = process.env.PUBLICAR_POR_URL !== '1';
   return {
     geradoEm: agora.toISOString(), fuso: FUSO, hoje, inicioDoDia: inicio.toISOString(),
     medicaoDiaria: { desde: medicao?.desde || null, linhas: medicao?.linhas || 0 },
