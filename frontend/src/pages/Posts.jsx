@@ -1118,6 +1118,19 @@ export default function Posts() {
                 <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', marginTop: 4, fontFamily: 'var(--mf-mono)' }}>
                   Variáveis: {'{data}'} {'{hora}'} {'{username}'} {'{nome}'} {'{cidade}'}
                 </div>
+                {(() => {
+                  /* O Instagram aceita até 5 hashtags por post; acima disso a Meta
+                     pode publicar SEM a legenda. O servidor corta as excedentes. */
+                  const n = (applyCTASuffix(caption, ctaSuffix).match(/#[\p{L}\p{N}_]+/gu) || []).length;
+                  if (n <= 5) return n ? (
+                    <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', marginTop: 4 }}>{n}/5 hashtags</div>
+                  ) : null;
+                  return (
+                    <div data-testid="aviso-hashtags" style={{ fontSize: 'var(--mf-t-small)', color: 'var(--mf-warning-500, #f5af20)', marginTop: 6, lineHeight: 1.4 }}>
+                      ⚠️ {n} hashtags — o Instagram aceita até 5 por post. Só as 5 primeiras vão; as outras {n - 5} saem antes de publicar (com mais de 5, a Meta pode publicar sem a legenda).
+                    </div>
+                  );
+                })()}
                 <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
                   <button type="button" className="btn btn-ghost btn-sm" onClick={useRandomLegend}>Aleatória</button>
                 </div>

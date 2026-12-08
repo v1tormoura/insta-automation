@@ -4,9 +4,26 @@
  * Traduz mensagens de erro da API do Instagram (em inglês) para português.
  * Usado em todos os pontos que salvam lastError no banco.
  */
+/* "Falha ao criar a mídia" (2207032): instabilidade da Meta, em qualquer idioma. */
+const FALHA_AO_CRIAR = /failed to create media|re-?create (the )?media|subcode 2207032|échec de la création du média|error al crear (el|la) (contenido|medio)|falha ao criar (a )?mídia/i;
+const FALHA_AO_CRIAR_PT = 'A Meta falhou ao criar a mídia nesta conta (instabilidade dela) — use Retry';
+
 function traduzirErro(msg) {
   if (!msg) return 'Erro desconhecido';
+  /* Um erro inteiro: a mensagem da Meta pode vir no idioma da conta; a técnica
+     (inglês) e o subcódigo entram na busca, e o texto final continua o dela. */
+  const erro = typeof msg === 'object' ? msg : null;
+  if (erro) {
+    const tudo = [erro.message, erro.tecnica, erro.subcode ? `subcode ${erro.subcode}` : ''].filter(Boolean).join(' · ');
+    if (FALHA_AO_CRIAR.test(tudo)) return FALHA_AO_CRIAR_PT;
+    // A técnica (inglês) casa com as regras abaixo quando a da conta não casa.
+    const daConta = traduzirErro(String(erro.message || ''));
+    if (daConta !== String(erro.message || '').slice(0, 200) || !erro.tecnica || erro.tecnica === erro.message) return daConta;
+    const tecnica = traduzirErro(String(erro.tecnica));
+    return tecnica !== String(erro.tecnica).slice(0, 200) ? tecnica : daConta;
+  }
   const m = String(msg);
+  if (FALHA_AO_CRIAR.test(m)) return FALHA_AO_CRIAR_PT;
 
   // "Confirme que você é humano": chega como erro de token, mas reconectar não resolve.
   if (/log in to www\.instagram\.com|follow the instructions given/i.test(m))

@@ -75,12 +75,8 @@ function exigirConexao(conta) {
 
 /* ── Chamadas da Content Publishing API (publishing.ts) ─────────────────── */
 
-/**
- * Se a Meta publicar um Reel do envio direto SEM a legenda que foi mandada,
- * os próximos Reels com legenda vão primeiro pela URL (que sempre levou a
- * legenda) e o envio direto fica de reserva para quando a URL falhar.
- */
-const AVISO_SEM_LEGENDA_MS = 12 * 60 * MINUTO;
+/* `diretoSemLegenda`: quando o envio direto publicou sem a legenda (fica no
+   log e nos testes; Reel com legenda já não vai direto primeiro). */
 /* A Meta baixou pelo IP depois de falhar pelo domínio: por 6 h, IP primeiro. */
 const PREFERIR_IP_MS = 6 * 60 * MINUTO;
 const memoria = { diretoSemLegenda: 0, ipFuncionou: 0 };
@@ -89,9 +85,12 @@ const temLegenda = entrada => !!String(entrada.legenda || '').trim();
 /** Envio direto vale para vídeo com o arquivo local em mãos (Reel e story em vídeo). */
 const cabeEnvioDireto = entrada => UPLOAD_DIRETO
   && entrada.midia.kind === 'video' && !!entrada.midia.arquivo && (entrada.tipo === 'REEL' || entrada.tipo === 'STORY');
+/* Reel COM legenda vai pela URL, como no Nexora antigo: pelo envio direto a
+   Meta publicou Reels sem a legenda mandada. O direto fica para quando a URL
+   falhar pelo domínio E pelo IP (estado.forcarDireto). Sem legenda (ou story),
+   o direto vai primeiro: não há legenda a perder. */
 const podeEnviarDireto = (entrada, estado = {}) => cabeEnvioDireto(entrada) && !estado.porUrl
-  && (estado.forcarDireto || !(entrada.tipo === 'REEL' && temLegenda(entrada)
-    && tempo.agora() - memoria.diretoSemLegenda < AVISO_SEM_LEGENDA_MS));
+  && (estado.forcarDireto || !(entrada.tipo === 'REEL' && temLegenda(entrada)));
 
 /**
  * As URLs que a Meta vai baixar nesta tentativa: as do domínio, ou as de
@@ -235,6 +234,8 @@ function passageiro(err) {
   if (err.status >= 500) return true;
   if ([1, 2, 4, 17, 32, 613, -1].includes(code)) return true;    // instabilidade e limite de chamadas
   if (err.subcode && [2207001, 2207003, 2207020, 2207032, 2207053].includes(Number(err.subcode))) return true;
+  // "Failed to create media" sem subcódigo (a mensagem da conta pode vir em outro idioma).
+  if (/failed to create media|re-?create (the )?media/i.test(`${err.tecnica || ''} ${err.message || ''}`)) return true;
   return false;
 }
 
@@ -279,11 +280,6 @@ async function uma(conta, entrada, estado) {
         estado.porUrl = true;
         return uma(conta, entrada, estado);
       }
-      if (!estado.tentouDireto && cabeEnvioDireto(entrada)) {
-        // Recusado pela URL (a Meta não conseguiu baixar daqui): tenta na hora o envio direto.
-        estado.forcarDireto = true;
-        return uma(conta, entrada, estado);
-      }
       if (!estado.trocouEndereco && estado.reservas && (estado.reservas.url || estado.reservas.capaUrl)) {
         // A Meta não baixou pelo domínio (ou pelo IP): tenta na hora pelo outro endereço.
         estado.trocouEndereco = true;
@@ -291,6 +287,13 @@ async function uma(conta, entrada, estado) {
         estado.porUrl = true;
         if (!estado.viaIp) memoria.ipFuncionou = 0;
         console.log(`↪️ [Publicação] @${conta.username} — tentando ${estado.viaIp ? 'pelo IP da VPS (plano B)' : 'pelo domínio'}`);
+        return uma(conta, entrada, estado);
+      }
+      if (!estado.tentouDireto && cabeEnvioDireto(entrada)) {
+        // A URL falhou pelos dois endereços: último recurso, o vídeo vai direto para a Meta.
+        console.log(`↪️ [Publicação] @${conta.username} — URL recusada; enviando o vídeo direto${temLegenda(entrada) ? ' (a legenda será conferida)' : ''}`);
+        estado.forcarDireto = true;
+        estado.porUrl = false;
         return uma(conta, entrada, estado);
       }
       const tentados = estado.tentados.length > 1 ? ` — tentado: ${estado.tentados.join(', ')}` : '';

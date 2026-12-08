@@ -69,6 +69,13 @@ function mesmoDia(data) {
  * num veredito só: `{ pode, motivo, ate, cotaCheia? }`.
  */
 async function podePublicarAgora(conta, agora = new Date()) {
+  /* Instagram pediu verificação: publicar só gera erro (e insiste numa conta
+     travada). A conta é pulada até a pessoa concluir em instagram.com — a
+     sincronização das contas (a cada 5 min) a devolve para "ativa" sozinha. */
+  const verificacao = require('./services/verificacaoDoInstagram');
+  if (conta.healthStatus === 'restrita' && (conta.lastError === verificacao.MENSAGEM_DE_VERIFICACAO || verificacao.ehVerificacaoPendente(conta.lastError || ''))) {
+    return { pode: false, motivo: 'Instagram pediu verificação — entre em instagram.com com a conta e conclua', ate: null, verificacao: true };
+  }
   const paraRitmo = mesmoDia(conta.lastPostDate) ? conta : { ...conta, postsToday: 0 };
   const ritmo = podePublicar(paraRitmo, agora);
   if (!ritmo.pode) return ritmo;
@@ -136,7 +143,7 @@ async function publicarNaConta(contaAlvo, post, { respeitarRitmo = true } = {}) 
   try {
     const postDaConta = tipo === 'story' ? post : require('./services/capaPorConta').aplicar(post, conta);
     console.log(`[Publicar] @${conta.username} — ${tipo} ${post.media}`);
-    const { mediaId, permalink, semLegenda } = await publicar(conta, postDaConta);
+    const { mediaId, permalink, semLegenda, hashtagsCortadas } = await publicar(conta, postDaConta);
 
     await accounts.update(conta.id, {
       postsToday: (conta.postsToday || 0) + 1, lastPostDate: new Date(), lastPostAt: new Date(),
@@ -152,7 +159,7 @@ async function publicarNaConta(contaAlvo, post, { respeitarRitmo = true } = {}) 
     broadcast('accounts', { action: 'synced' }, conta.usuarioId);
     avisos.notificarPublicado({ conta, contentType: tipo }).catch(e => console.log('[Aviso]', e.message));
     await agendarComentarioFixado(conta, post, mediaId);
-    return { ok: true, mediaId, ...(semLegenda ? { semLegenda: true } : {}) };
+    return { ok: true, mediaId, ...(semLegenda ? { semLegenda: true } : {}), ...(hashtagsCortadas ? { hashtagsCortadas } : {}) };
   } catch (err) {
     console.log(`❌ [Publicar] @${conta.username}: ${err.message}`);
     const update = { isBusy: false, busySince: null, busyReason: '' };
@@ -166,7 +173,7 @@ async function publicarNaConta(contaAlvo, post, { respeitarRitmo = true } = {}) 
 
     // Só muda a saúde quando o Instagram disse algo sobre a CONTA.
     const c = contas.classificarErro(err);
-    update.lastError = c?.mensagem || traduzirErro(err.message);
+    update.lastError = c?.mensagem || traduzirErro(err);
     if (c) update.healthStatus = c.status;
     if (c?.status === 'banida') {
       update.status = 'banida';
@@ -299,6 +306,13 @@ async function processarRodada({ jobId }) {
     }
   }
 
+  // Conta pulada por verificação pendente: o post diz por quê (não é erro do envio).
+  for (const v of vereditos.filter(x => x.ritmo.verificacao)) {
+    for (const nome of plano.porConta.get(String(v.conta.id)) || []) {
+      preparadas.find(p => p.media === nome)?.avisos.push(`@${v.conta.username}: pulada — ${v.ritmo.motivo}`);
+    }
+  }
+
   // Rodada repetida (restart no meio): quem já recebeu não recebe de novo.
   const jaPublicado = new Set(preparadas.flatMap(p => (p.post.midiasPublicadas || []).map(m => `${p.post.id}:${m.accountId}`)));
   const porMidia = new Map(preparadas.map(p => [p.media, p]));
@@ -327,8 +341,11 @@ async function processarRodada({ jobId }) {
         const r = await publicarNaConta(conta, preparada.post);
         preparada.sucessos++; sucessos++;
         if (r?.semLegenda) preparada.avisos.push(`@${conta.username}: publicado, mas a Meta tirou a legenda`);
+        if (r?.hashtagsCortadas && !preparada.avisos.some(x => x.startsWith('hashtags:'))) {
+          preparada.avisos.push(`hashtags: ${r.hashtagsCortadas} retirada(s) da legenda — o Instagram aceita até 5 por post`);
+        }
       } catch (err) {
-        preparada.erros.push(`@${conta.username}: ${traduzirErro(err.message)}`); erros++;
+        preparada.erros.push(`@${conta.username}: ${traduzirErro(err)}`); erros++;
       }
     }
   };
@@ -402,7 +419,7 @@ async function processarPost({ postId }) {
   const erros = [];
   await emParalelo(pendentes, PUBLICACOES_SIMULTANEAS, async conta => {
     try { await publicarNaConta(conta, post); ok++; }
-    catch (err) { erros.push(`@${conta.username}: ${traduzirErro(err.message)}`); }
+    catch (err) { erros.push(`@${conta.username}: ${traduzirErro(err)}`); }
   });
   const status = ok && !erros.length ? 'concluido' : ok ? 'parcial' : 'erro';
   await posts.update(post.id, { status, error: erros.join(' | ') });

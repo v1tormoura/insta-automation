@@ -23,6 +23,7 @@ const publicacao = require('./publicacao');
 const midiaPorConta = require('./midiaPorConta');
 const { jpegParaInstagram, isVideo, convertToReelFormat } = require('./videoProcessor');
 const { resolverLegenda } = require('./variarLegenda');
+const { limitarHashtags } = require('./limiteDeHashtags');
 
 const RAIZ_UPLOADS = path.resolve(__dirname, '../../uploads');
 
@@ -178,10 +179,12 @@ async function publicar(conta, post) {
     if (tipo === 'story') {
       return await story(conta, { media: post.media, id: post.id, textoLivre: post.textoLivre }, gerados);
     }
-    const legenda = resolverLegenda(post.caption || '', `${post.id}:${conta.id}`);
-    return isVideo(post.media)
+    const { legenda, total, cortadas } = limitarHashtags(resolverLegenda(post.caption || '', `${post.id}:${conta.id}`));
+    console.log(`📝 [Publicar] @${conta.username} — legenda: ${legenda.length} caracteres, ${total} hashtag(s)${cortadas ? ` (${cortadas} cortada(s): o Instagram aceita 5)` : ''}`);
+    const r = isVideo(post.media)
       ? await reel(conta, post, legenda, gerados)
       : await imagem(conta, post, legenda, gerados);
+    return cortadas ? { ...r, hashtagsCortadas: cortadas } : r;
   } finally {
     apagar(gerados);
   }

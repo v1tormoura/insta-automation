@@ -135,6 +135,8 @@ describe('envio direto do vídeo', () => {
     fs.writeFileSync(arquivo, Buffer.alloc(2048, 7));
   });
   const reelDireto = () => ({ ...reel, midia: { ...reel.midia, arquivo } });
+  // Sem legenda o vídeo vai direto primeiro (com legenda, vai pela URL — ver abaixo).
+  const reelDiretoSemLegenda = () => ({ ...reelDireto(), legenda: '' });
   const uploads = () => chamadas.filter(c => c.url.includes('rupload.facebook.com'));
 
   function comUpload(resposta) {
@@ -149,12 +151,12 @@ describe('envio direto do vídeo', () => {
     });
   }
 
-  test('reel: container resumable, o arquivo vai para a Meta e publica', async () => {
+  test('reel sem legenda: container resumable, o arquivo vai para a Meta e publica', async () => {
     comUpload(responder({ success: true, message: 'Upload successful' }));
-    const r = await publicacao.publicarNoInstagram(conta, reelDireto());
+    const r = await publicacao.publicarNoInstagram(conta, reelDiretoSemLegenda());
     expect(r.mediaId).toBe('MIDIA_NO_AR');
     const criar = chamadas.find(c => /\/1784\/media$/.test(c.url) && c.metodo === 'POST');
-    expect(criar.corpo).toMatchObject({ media_type: 'REELS', upload_type: 'resumable', caption: 'oi', share_to_feed: 'true' });
+    expect(criar.corpo).toMatchObject({ media_type: 'REELS', upload_type: 'resumable', share_to_feed: 'true' });
     expect(criar.corpo.video_url).toBeUndefined();
     expect(uploads()).toHaveLength(1);
     expect(uploads()[0].url).toMatch(/\/ig-api-upload\/v\d+\.\d+\/C1$/);
@@ -163,7 +165,7 @@ describe('envio direto do vídeo', () => {
 
   test('upload recusado: a mesma tentativa segue pela URL (o jeito antigo)', async () => {
     comUpload(responder({ debug_info: { retriable: false, type: 'ProcessingFailedError', message: 'Request processing failed' } }, 400));
-    const r = await publicacao.publicarNoInstagram(conta, reelDireto());
+    const r = await publicacao.publicarNoInstagram(conta, reelDiretoSemLegenda());
     expect(r.mediaId).toBe('MIDIA_NO_AR');
     const criados = chamadas.filter(c => /\/1784\/media$/.test(c.url) && c.metodo === 'POST').map(c => c.corpo);
     expect(criados[0].upload_type).toBe('resumable');
@@ -173,7 +175,7 @@ describe('envio direto do vídeo', () => {
   test('ERROR no vídeo enviado direto: tenta na hora pela URL', async () => {
     comUpload(responder({ success: true }));
     roteiro.status = ['ERROR', 'FINISHED'];
-    const r = await publicacao.publicarNoInstagram(conta, reelDireto());
+    const r = await publicacao.publicarNoInstagram(conta, reelDiretoSemLegenda());
     expect(r.mediaId).toBe('MIDIA_NO_AR');
     const criados = chamadas.filter(c => /\/1784\/media$/.test(c.url) && c.metodo === 'POST').map(c => c.corpo);
     expect(criados).toHaveLength(2);
@@ -221,9 +223,38 @@ describe('envio direto do vídeo', () => {
       if (String(url).includes('rupload.facebook.com')) return responder({ success: true });
       return original(url, opcoes);
     });
-    await publicacao.publicarNoInstagram(conta, reelDireto());
+    await publicacao.publicarNoInstagram(conta, reelDiretoSemLegenda());
     expect(pedido.headers).toMatchObject({ 'Content-Type': 'application/json', Authorization: 'Bearer TOKEN' });
-    expect(JSON.parse(pedido.body)).toMatchObject({ media_type: 'REELS', upload_type: 'resumable', caption: 'oi' });
+    expect(JSON.parse(pedido.body)).toMatchObject({ media_type: 'REELS', upload_type: 'resumable' });
+  });
+
+  test('reel COM legenda vai pela URL (como o Nexora antigo), não pelo envio direto', async () => {
+    comUpload(responder({ success: true }));
+    const r = await publicacao.publicarNoInstagram(conta, reelDireto());
+    expect(r.mediaId).toBe('MIDIA_NO_AR');
+    const criados = chamadas.filter(c => /\/1784\/media$/.test(c.url) && c.metodo === 'POST').map(c => c.corpo);
+    expect(criados).toEqual([expect.objectContaining({ video_url: 'https://x/uploads/v.mp4', caption: 'oi' })]);
+    expect(uploads()).toHaveLength(0);
+  });
+
+  test('reel com legenda: domínio e IP recusam → só então o envio direto, com a legenda', async () => {
+    const reserva = require('../src/services/enderecoReserva');
+    const antes = reserva._deps.resolve4;
+    reserva._cache.clear();
+    reserva._deps.resolve4 = async () => ['54.38.1.2'];
+    try {
+      comUpload(responder({ success: true }));
+      roteiro.status = ['ERROR', 'ERROR', 'FINISHED'];
+      const dom = 'https://painel.exemplo/api/uploads/v.mp4';
+      await publicacao.publicarNoInstagram(conta, { ...reelDireto(), midia: { kind: 'video', url: dom, arquivo }, capaUrl: null });
+      const criados = chamadas.filter(c => /\/1784\/media$/.test(c.url) && c.metodo === 'POST').map(c => c.corpo);
+      expect(criados[0]).toMatchObject({ video_url: dom, caption: 'oi' });
+      expect(criados[1]).toMatchObject({ video_url: 'http://54.38.1.2/api/uploads/v.mp4', caption: 'oi' });
+      expect(criados[2]).toMatchObject({ upload_type: 'resumable', caption: 'oi' });
+      expect(uploads()).toHaveLength(1);
+    } finally {
+      reserva._deps.resolve4 = antes;
+    }
   });
 
   test('story em vídeo também vai direto', async () => {

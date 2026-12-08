@@ -31,6 +31,9 @@ class GraphError extends Error {
     this.subcode = erro?.error_subcode;
     this.type = erro?.type;
     this.status = status;
+    /* A mensagem técnica (sempre em inglês). A de cima vem no idioma da conta
+       (francês, espanhol…) e não casa com a tradução para o português. */
+    this.tecnica = erro?.message || '';
   }
 }
 
