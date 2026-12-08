@@ -1,7 +1,9 @@
 'use strict';
 
 /**
- * Métricas das publicações pela API oficial, a cada 30 minutos.
+ * Métricas das publicações pela API oficial, a cada 10 minutos — o ritmo do
+ * Nexora antigo (runner/scheduler.ts: sweep:insights a cada 10 min). A 30 min,
+ * o "ganho de hoje" ficava até meia hora atrás do app do Instagram.
  *
  * Para cada conta conectada: as últimas ~200 mídias, as métricas de cada uma e
  * a miniatura guardada em uploads/insights (a URL da CDN do Instagram expira).
@@ -298,7 +300,7 @@ async function syncAllInsights(usuarioId = null) {
   return results;
 }
 
-function startInsightAutoSync(intervalMs = 30 * 60 * 1000) {
+function startInsightAutoSync(intervalMs = Math.max(5, Number(process.env.INSIGHTS_A_CADA_MIN) || 10) * 60 * 1000) {
   setTimeout(() => syncAllInsights().catch(() => {}), 15_000);
   setInterval(() => syncAllInsights().catch(() => {}), intervalMs);
 }

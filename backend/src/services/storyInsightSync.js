@@ -132,7 +132,9 @@ async function syncAllStoryInsights(usuarioId = null) {
   }
 }
 
-function startStoryInsightAutoSync(intervalMs = 30 * 60 * 1000) {
+/* A cada 10 min, como o Nexora antigo (sweep:stories): o story vive 24 h e a
+   Meta só entrega os números enquanto ele está no ar. */
+function startStoryInsightAutoSync(intervalMs = 10 * 60 * 1000) {
   setTimeout(() => syncAllStoryInsights().catch(() => {}), 45_000);
   setInterval(() => syncAllStoryInsights().catch(() => {}), intervalMs);
 }

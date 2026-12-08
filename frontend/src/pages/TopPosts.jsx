@@ -618,7 +618,7 @@ export default function TopPosts() {
 
   return (
     <PageShell icon={<Flame size={18} />} title="Top posts" accent="cyan"
-      subtitle="Acompanhe os posts com melhor desempenho e replique o que dá certo. Métricas pela API oficial da Meta, relidas a cada 30 minutos."
+      subtitle="Acompanhe os posts com melhor desempenho e replique o que dá certo. Métricas pela API oficial da Meta, relidas a cada 10 minutos."
       actions={(
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <select className="inp" aria-label="Período" value={period} onChange={e => setPeriod(e.target.value)} style={{ width: 'auto', padding: '6px 10px' }}>
