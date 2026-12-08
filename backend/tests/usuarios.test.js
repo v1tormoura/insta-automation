@@ -66,7 +66,8 @@ async function usuarioAtivo(nome) {
 // ── Cadastro ────────────────────────────────────────────────────────────────
 
 describe('cadastro', () => {
-  test('cria como pendente, sem entrar, e avisa o admin', async () => {
+  test('cria como pendente, sem entrar, e avisa o admin (com o aviso ligado)', async () => {
+    await require('../src/repos/settings').gravar(`smartActivity:${banco.DONO_ID}`, { ativos: { novoCadastro: true } });
     const r = await api('POST', '/auth/cadastro', { corpo: { nome: 'Ana', email: 'Ana@Teste.com', senha: 'senha-boa-123' } });
     expect(r.status).toBe(201);
     expect(r.dados.token).toBeUndefined();

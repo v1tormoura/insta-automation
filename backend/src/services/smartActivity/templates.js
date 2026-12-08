@@ -31,12 +31,8 @@ const VARIAVEIS = Object.freeze({
   shares:      'Compartilhamentos',
   reach:       'Alcance',
 
-  /* Só do resumo do dia. Aparecem na lista do editor porque escondê-las
-     obrigaria quem edita o resumo a adivinhar que existem. */
-  publicacoes:  'Publicações do dia (só no Resumo)',
-  contas:       'Contas envolvidas (no Resumo: que publicaram hoje; no resumo de marcos: com marcos nesta varredura)',
-  viewsStories: 'Visualizações de stories no dia (só no Resumo)',
-  porConta:     'Visualizações do dia, uma linha por conta (só no Resumo)',
+  publicacoes:  'Publicações do envio',
+  contas:       'Contas envolvidas no envio',
 
   /* ── Avisos de sistema ─────────────────────────────────────────────────
      Estes vêm do vigia, não de uma métrica do Instagram. Ficam no mesmo
@@ -90,7 +86,8 @@ const VARIAVEIS_POR_TIPO = Object.freeze({
   contentViews: Object.freeze(['account', 'username', 'views', 'threshold', 'content', 'contentType', 'time',
                                'likes', 'comments', 'shares', 'reach']),
   reach:        Object.freeze(['account', 'username', 'views', 'threshold', 'content', 'contentType', 'time', 'reach']),
-  resumo:       Object.freeze(['publicacoes', 'contas', 'views', 'viewsStories', 'porConta']),
+  /* Views que a conta ganhou no dia (posts e Reels somados). */
+  contaViews:   Object.freeze(['account', 'username', 'views', 'threshold']),
 
   /* Publicação em si — dispara na hora, por publicação, não por métrica. */
   postPublicado:  Object.freeze(['account', 'username', 'contentType', 'time']),
@@ -150,11 +147,10 @@ const PADRAO = Object.freeze({
     mensagem: '{{account}} alcançou {{views}} contas únicas.',
     tema: 'reach',
   }),
-  resumo: Object.freeze({
-    titulo: 'Resumo do dia',
-    mensagem: '{{publicacoes}} publicações em {{contas}} conta(s). {{views}} visualizações '
-            + 'em posts e {{viewsStories}} em stories hoje.\n{{porConta}}',
-    tema: 'info',
+  contaViews: Object.freeze({
+    titulo: '🔥 {{account}} bateu {{threshold}} visualizações hoje',
+    mensagem: '{{account}} já soma {{views}} visualizações hoje em posts e Reels.',
+    tema: 'viral',
   }),
 
   /* ── Publicação em si ─────────────────────────────────────────────────
@@ -356,7 +352,7 @@ function discretas(vars, { mostrarNome = true, mostrarValor = true } = {}) {
        visualizacoes`, e qualquer substantivo ali produz "chegou a um marco
        visualizacoes". O ponto suspensivo se le como "escondido" e nao
        atropela a frase em volta. */
-    for (const campo of ['views', 'threshold', 'likes', 'comments', 'shares', 'reach', 'viewsStories', 'maior']) {
+    for (const campo of ['views', 'threshold', 'likes', 'comments', 'shares', 'reach', 'maior']) {
       saida[campo] = '•••';
     }
   }
@@ -379,8 +375,6 @@ const EXEMPLOS = Object.freeze({
   contentType: 'Story', time: 'há 2h',
   likes: '87', comments: '12', shares: '4', reach: '940',
   publicacoes: '6', contas: '3',
-  viewsStories: '412',
-  porConta: '@oliviapaganini: 1.024 · @lauramendes: 380',
 
   erro: 'Tempo de conexão esgotado ao sair para o Instagram.',
   contasRuins: '5', contasTotal: '9',

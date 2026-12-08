@@ -53,6 +53,8 @@ describe('ponta a ponta', () => {
     codigo = link.codigo;
     expect(codigo).toMatch(funil.PADRAO_CODIGO);
 
+    // O aviso de venda vem desligado por padrão (08/12/2026): este teste liga.
+    await require('../src/repos/settings').gravar(`smartActivity:${banco.DONO_ID}`, { ativos: { vendaWebhook: true } });
     const r = await pedir(`/r/${codigo}`);
     expect(r.status).toBe(302);
     expect(r.headers.get('location')).toBe(`https://t.me/meubot?start=${codigo}`);
@@ -77,7 +79,7 @@ describe('ponta a ponta', () => {
     const parados = await (await pedir('/funil/leads?dias=7&etapa=checkout')).json();
     expect(parados.leads.map(l => l.nome)).toEqual(['Beto']);
     await new Promise(r => setTimeout(r, 300));
-    // Só a venda avisa por padrão (lead e clique em comprar ficam desligados).
+    // Ligada a venda, só ela avisa (lead e clique em comprar seguem desligados).
     const avisos = await sql`select titulo, mensagem from notificacoes where usuario_id = ${banco.DONO_ID} and event_type = 'funil'`;
     expect(avisos.map(a => [a.titulo, a.mensagem.replace(/\s/g, ' ')])).toEqual([['Venda no funil 💰', 'Ana comprou o plano · R$ 29,90 — veio de Bio da conta A.']]);
   });

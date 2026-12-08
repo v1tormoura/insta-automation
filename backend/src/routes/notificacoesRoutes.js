@@ -84,14 +84,7 @@ router.get('/config', async (req, res) => {
  */
 router.put('/config', async (req, res) => {
   try {
-    const { thresholds: marcos, ativos, exibicao, mensagens, resumo } = req.body || {};
-
-    /* Hora do resumo: "HH:MM" válido ou nada — hora estragada não é gravada,
-       e a configuração segue com a anterior (ou o padrão, 22:00). */
-    const horaDoResumo = resumo && typeof resumo === 'object' ? thresholds.normalizarHora(resumo.hora) : null;
-    if (resumo && typeof resumo === 'object' && resumo.hora != null && !horaDoResumo) {
-      return res.status(400).json({ error: 'Hora do resumo inválida. Use HH:MM, de 00:00 a 23:59.', code: 'HORA_INVALIDA' });
-    }
+    const { thresholds: marcos, ativos, exibicao, mensagens } = req.body || {};
 
     if (mensagens && typeof mensagens === 'object') {
       const invalidas = [];
@@ -138,7 +131,6 @@ router.put('/config', async (req, res) => {
       ...(ativos   ? { ativos }   : {}),
       ...(exibicao ? { exibicao } : {}),
       ...(mensagens ? { mensagens } : {}),
-      ...(horaDoResumo ? { resumo: { ...(atual.resumo || {}), hora: horaDoResumo } } : {}),
     };
 
     await settings.gravar(thresholds.chaveDo(req.user.id), valor);
@@ -312,7 +304,7 @@ router.post('/push/testar', async (req, res) => {
        aparelhos" não diz QUAL chegou — e quem está calibrando três mensagens
        precisa saber a qual delas o que apareceu no celular corresponde. */
     const NOMES = {
-      storyViews: 'Stories', contentViews: 'Conteúdo', reach: 'Alcance', resumo: 'Resumo do dia',
+      contaViews: 'Views da conta', storyViews: 'Stories', contentViews: 'Conteúdo', reach: 'Alcance', postPublicado: 'Publicado',
       sessoes: 'Contas sem conectar', fila: 'Fila presa', erros: 'Erros do dia',
       normalizado: 'Voltou ao normal',
     };

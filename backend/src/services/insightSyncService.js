@@ -287,7 +287,6 @@ async function syncAllInsights(usuarioId = null) {
     try {
       const detector = require('./smartActivity/detector');
       await detector.varrer(contas, { apenasStories: false });
-      await detector.resumoDoDia();
     } catch (err) {
       console.warn('[SmartActivity] detecção falhou:', err.message);
     }

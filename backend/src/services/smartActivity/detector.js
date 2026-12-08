@@ -234,7 +234,7 @@ async function semearConta(conta, cfg) {
  * atingido às 17:15 aparece às 17:39. Isso é limite da API de métricas do
  * Instagram, não deste código.
  */
-async function _entregarUmPush(criadas, cfg, { enviar, usuarioId = criadas[0]?.usuarioId } = {}) {
+async function _entregarUmPush(criadas, cfg, { enviar, usuarioId = criadas[0]?.usuarioId, limite = PUSH_POR_VARREDURA } = {}) {
   if (!criadas.length) return;
   if (!enviar) {
     try {
@@ -248,7 +248,7 @@ async function _entregarUmPush(criadas, cfg, { enviar, usuarioId = criadas[0]?.u
      próprio texto (o editável), no máximo PUSH_POR_VARREDURA — os maiores.
      O resto fica na Central. */
   const ordem = [...criadas].sort((x, y) => (y.metadados?.valor || 0) - (x.metadados?.valor || 0));
-  const vao = ordem.slice(0, PUSH_POR_VARREDURA);
+  const vao = ordem.slice(0, limite);
   console.log(`[SmartActivity] varredura: ${criadas.length} aviso(s) na Central, ${vao.length} push`);
   for (const n of vao) Promise.resolve(enviar(n)).catch(err => console.warn('[WebPush] envio falhou:', err.message));
 }
@@ -364,6 +364,85 @@ async function _varrerDoDono(usuarioId, contas, { apenasStories }) {
      min — medido em produção. Agora: 3 no total + 1 resumo geral. Os tetos
      dos que não saem já subiram em processarInsight: não voltam a disparar. */
   criadas.push(...await _gravarCoalescido(candidatos, cfg));
+
+  /* Views da conta no dia: um aviso por conta, à parte do limite acima —
+     cada conta que bate uma marca boa avisa por si. */
+  if (!apenasStories && cfg.ativos.contaViews) {
+    try {
+      criadas.push(...await viewsDaContaHoje(usuarioId, contas, cfg));
+    } catch (err) {
+      console.warn(`[SmartActivity] views da conta: ${err.message}`);
+    }
+  }
+  return criadas;
+}
+
+/* ── Views da conta no dia ─────────────────────────────────────────────────
+   "@conta bateu 10 mil visualizações hoje": o que a conta GANHOU hoje em
+   posts e Reels (o mesmo número do card "Visualizações" do painel, ver
+   ganhosDiarios), contra os marcos de `contaViews`. O teto é por conta e por
+   dia (content_id = "dia:AAAA-MM-DD"): amanhã recomeça do zero. Só o maior
+   marco cruzado vira aviso. Conta que nunca teve este aviso começa em
+   silêncio — ligar o aviso no meio do dia não despeja os marcos que já
+   passaram. */
+const PUSH_DA_CONTA = 10;
+
+async function viewsDaContaHoje(usuarioId, contas, cfg, { agora = new Date() } = {}) {
+  const regra = thresholds.regraDe(cfg, 'contaViews');
+  if (!regra || !contas.length) return [];
+  const { etiqueta, inicioDoDia } = require('../periodoDeMetricas');
+  const dia = etiqueta(agora);
+  const inicio = inicioDoDia(dia);
+  const contentId = `dia:${dia}`;
+
+  const linhas = await require('../ganhosDiarios').ganhosDesde({ usuarioId, inicio, contaIds: contas.map(c => c.id) });
+  const porConta = new Map();
+  for (const l of linhas) {
+    if (l.mediaType === 'STORY') continue;
+    porConta.set(l.accountId, (porConta.get(l.accountId) || 0) + Number(l.ganhoViews || 0));
+  }
+
+  const conhecidas = new Set((await sql`
+    select distinct account_id from milestones
+    where metric_type = 'contaViews' and account_id = any(${contas.map(c => c.id)}::uuid[])`).map(r => r.accountId));
+
+  const criadas = [];
+  for (const conta of contas) {
+    const valor = Math.round(porConta.get(conta.id) || 0);
+    if (!conhecidas.has(conta.id)) {
+      await _marco(conta.id, contentId, 'contaViews', valor, thresholds.pisoDe(valor, regra));
+      continue;
+    }
+    const [marco] = await sql`
+      select maior_disparado from milestones
+      where account_id = ${conta.id} and content_id = ${contentId} and metric_type = 'contaViews'`;
+    const cruzados = thresholds.marcosCruzados(marco?.maiorDisparado || 0, valor, regra);
+    if (!cruzados.length) {
+      await _marco(conta.id, contentId, 'contaViews', valor);
+      continue;
+    }
+    const maior = cruzados[cruzados.length - 1];
+    await _marco(conta.id, contentId, 'contaViews', valor, maior);   // teto antes do aviso (ver processarInsight)
+
+    const modelo = templates.modeloDe('contaViews', cfg.mensagens);
+    const vars = templates.contexto({ conta, threshold: maior, valor, metricType: 'contaViews', privacidade: cfg.privacidade });
+    const nova = await _gravar({
+      accountId: conta.id,
+      username: conta.username || '',
+      avatar: conta.avatar || '',
+      contentId,
+      eventType: 'milestone',
+      metricType: 'contaViews',
+      threshold: maior,
+      tema: modelo.tema,
+      prioridade: maior >= 10000 ? 'alta' : 'normal',
+      titulo: templates.render(modelo.titulo, vars),
+      mensagem: templates.render(modelo.mensagem, vars),
+      metadados: { valor, dia },
+    }, { push: false });
+    if (nova) criadas.push(nova);
+  }
+  await _entregarUmPush(criadas, cfg, { limite: PUSH_DA_CONTA });
   return criadas;
 }
 
@@ -400,152 +479,6 @@ async function semear() {
   return { semeado: true, tetos };
 }
 
-/**
- * Resumo do dia — a notificação global.
- *
- * ── Por que ela é diferente das outras
- *
- * Marco é um fato pontual: aquele story passou de mil. Resumo é um retrato do
- * conjunto, e não tem "marco" para cruzar — ele acontece porque o dia passou.
- * Por isso o anti-repetição aqui não é o teto: é a data. Um resumo por dia,
- * e o próprio registro no banco é quem diz se o de hoje já saiu.
- *
- * ── Por que só sai a partir das 22h
- *
- * "Um por dia" sozinho não bastava. Esta função roda no fim de CADA ciclo de
- * sincronização (a cada 30 min), então o resumo saía no primeiro ciclo depois
- * da primeira publicação do dia — às 9h da manhã, dizendo "1 publicação" — e
- * travava até o dia seguinte. As outras quarenta ficavam sem resumo nenhum.
- *
- * O pedido é o total do dia, NO FINAL do dia. Então ele espera a hora e sai no
- * primeiro ciclo depois dela, cobrindo tudo que saiu até ali. O fuso é o do
- * contêiner (`TZ=America/Sao_Paulo` no compose), o mesmo que define o "hoje"
- * de `inicioDoDia` logo abaixo — um relógio só para as duas decisões.
- *
- * `agora` entra por parâmetro para o teste poder fixar a hora; em produção
- * ninguém passa nada.
- */
-const HORA_DO_RESUMO = 22;                 // legado — o padrão de PADRAO.resumo.hora
-const HORA_PADRAO_DO_RESUMO = '22:00';
-
-/** Um resumo por usuário ativo que tenha publicado no dia. */
-async function resumoDoDia({ agora = new Date() } = {}) {
-  const usuarios = await sql`select id from usuarios where status = 'ativo'`;
-  const criados = [];
-  for (const { id } of usuarios) {
-    const n = await _resumoDoUsuario(id, { agora }).catch(err => {
-      console.warn(`[SmartActivity] resumo de ${id}: ${err.message}`);
-      return null;
-    });
-    if (n) criados.push(n);
-  }
-  return criados;
-}
-
-async function _resumoDoUsuario(usuarioId, { agora }) {
-  const cfg = await thresholds.carregar(usuarioId);
-  if (!cfg.ativos.global) return null;
-
-  /* A hora agora é configuração (Notificações → Comportamento), não a
-     constante. Configuração ilegível cai no padrão de sempre, 22h. */
-  const hora = thresholds.normalizarHora(cfg.resumo?.hora) || HORA_PADRAO_DO_RESUMO;
-  if (agora.getHours() * 60 + agora.getMinutes() < thresholds.minutosDe(hora)) return null;
-
-  const inicioDoDia = new Date(agora);
-  inicioDoDia.setHours(0, 0, 0, 0);
-
-  /* Um por dia. A checagem é no banco e não em memória: o processo reinicia,
-     a memória some, e o resumo sairia de novo. */
-  const [jaSaiu] = await sql`
-    select 1 from notificacoes
-    where event_type = 'resumo' and usuario_id = ${usuarioId} and criada_em >= ${inicioDoDia} limit 1`;
-  if (jaSaiu) return null;
-
-  /* STORY fora do total de posts — mesma separação de analyticsController.js:
-     visualização de story não é uma publicação nova. */
-  const [[agregado], [storyAgregado], porContaAgregado] = await Promise.all([
-    sql`select count(*) as publicacoes, count(distinct account_id) as contas,
-          coalesce(sum(video_views), 0) as views
-        from insights where usuario_id = ${usuarioId} and posted_at >= ${inicioDoDia} and media_type <> 'STORY'`,
-    sql`select coalesce(sum(impressions), 0) as views
-        from insights where usuario_id = ${usuarioId} and posted_at >= ${inicioDoDia} and media_type = 'STORY'`,
-    sql`select account_id, max(username) as username,
-          coalesce(sum(video_views), 0) as views
-        from insights where usuario_id = ${usuarioId} and posted_at >= ${inicioDoDia} and media_type <> 'STORY'
-        group by account_id order by views desc limit 12`,
-  ]);
-
-  if (!agregado || !agregado.publicacoes) return null;
-
-  const viewsStories = storyAgregado?.views || 0;
-
-  /* A privacidade de nome entra AQUI, não em `discretas()`: aquela função só
-     sabe trocar o VALOR inteiro de um campo, e `porConta` é uma frase com
-     vários @ dentro — teria que reconstruí-la para redigir cada nome, o que
-     é exatamente o que já se está fazendo. */
-  const mostrarNome  = cfg.privacidade?.mostrarNome  !== false;
-  const mostrarValor = cfg.privacidade?.mostrarValor !== false;
-  const porConta = porContaAgregado
-    .filter(c => c.views > 0)
-    .map((c, i) => {
-      const nome = mostrarNome ? `@${c.username || 'conta'}` : `Conta ${i + 1}`;
-      const num  = mostrarValor ? templates.formatarNumero(c.views) : '•••';
-      return `${nome}: ${num}`;
-    })
-    .join(' · ') || 'Sem visualizações registradas ainda hoje.';
-
-  const modelo = templates.modeloDe('resumo', cfg.mensagens);
-  /* `discretas` tambem aqui: o resumo diz quantas visualizacoes o dia teve, e
-     esconder o numero nos marcos e mostra-lo no resumo esconde pela metade. */
-  const vars = templates.discretas({
-    publicacoes:  templates.formatarNumero(agregado.publicacoes),
-    contas:       templates.formatarNumero(agregado.contas || 0),
-    views:        templates.formatarNumero(agregado.views || 0),
-    viewsStories: templates.formatarNumero(viewsStories),
-    porConta,
-  }, cfg.privacidade || {});
-
-  return _gravar({
-    usuarioId,
-    accountId: null,
-    eventType: 'resumo',
-    tema: modelo.tema,
-    prioridade: 'baixa',
-    titulo: templates.render(modelo.titulo, vars),
-    mensagem: templates.render(modelo.mensagem, vars),
-    metadados: {
-      publicacoes: agregado.publicacoes,
-      contas: agregado.contas || 0,
-      views: agregado.views || 0,
-      viewsStories,
-      porConta: porContaAgregado.map(c => ({ accountId: c.accountId, username: c.username, views: c.views })),
-    },
-  });
-}
-
 module.exports = {
-  semearConta, _gravarCoalescido, _entregarUmPush, LIMITE_POR_VARREDURA, processarInsight, varrer, semear, resumoDoDia, _resumoDoUsuario, CHAVE_SEMEADO, HORA_DO_RESUMO,
-  HORA_PADRAO_DO_RESUMO, iniciarRelogioDoResumo };
-
-/**
- * O resumo tem hora marcada — então tem relógio próprio.
- *
- * Antes ele só era tentado no fim de cada ciclo de sincronização, a cada 30
- * min: "às 22h" queria dizer "entre 22:00 e 22:30, depende". Com a hora
- * escolhida pela pessoa, atrasar meia hora é errar o pedido. Um tique por
- * minuto; a checagem barata (`carregar` + uma consulta) e o "um por dia" no
- * banco seguram a repetição. A chamada no fim da sincronização continua — é
- * inofensiva e cobre o minuto em que este relógio estiver reiniciando.
- */
-function iniciarRelogioDoResumo({ intervaloMs = 60_000 } = {}) {
-  const tique = async () => {
-    try {
-      await resumoDoDia();
-    } catch (err) {
-      console.warn('[SmartActivity] resumo do dia falhou:', err.message);
-    }
-  };
-  const t = setInterval(tique, intervaloMs);
-  if (typeof t.unref === 'function') t.unref();
-  return t;
-}
+  semearConta, _gravarCoalescido, _entregarUmPush, LIMITE_POR_VARREDURA, processarInsight, varrer, semear, CHAVE_SEMEADO,
+  viewsDaContaHoje, PUSH_DA_CONTA };

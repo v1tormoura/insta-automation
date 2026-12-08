@@ -30,53 +30,41 @@ const chaveDo = usuarioId => `${CHAVE}:${usuarioId}`;
  */
 const PADRAO = Object.freeze({
   thresholds: Object.freeze({
+    /* Views que a CONTA ganhou no dia (posts e Reels somados) — um aviso por conta. */
+    contaViews:   Object.freeze([1000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000]),
     storyViews:   Object.freeze([30, 50, 100, 250, 500, 1000, 2500, 5000, 10000]),
     contentViews: Object.freeze([100, 500, 1000, 5000, 10000, 25000, 50000, 100000]),
     reach:        Object.freeze([500, 1000, 5000, 10000, 50000, 100000]),
   }),
 
-  /** O que está ligado. Desligado não detecta — nem grava histórico. */
+  /**
+   * O que está ligado. Desligado não detecta — nem grava histórico.
+   *
+   * Pedido de 08/12/2026: só três avisos — views da conta quando bate uma
+   * marca boa (um por conta), publicado e views nos stories. O resto fica
+   * desligado (dá para ligar em Notificações); o Resumo do dia saiu.
+   */
   ativos: Object.freeze({
-    storyViews: false,
+    contaViews: true,
+    storyViews: true,
+    postPublicado: true,
+
     contentViews: false,
     reach: false,
-    global: true,       // resumo do dia
-
-    /* Publicação em si: dispara na hora, um por publicação/erro — não
-       compete com os marcos de audiência, que são sobre desempenho DEPOIS
-       de publicado. Ligados por padrão porque são o par mínimo que
-       responde "saiu?" e "deu problema?" sem esperar métrica nenhuma
-       chegar do Instagram. */
-    postPublicado: true,
-    erroPublicacao: true,
-    contaCaiu: true,
-    cotaApi: true,
-    envioIniciado: true,
-    envioConcluido: true,
-    novoCadastro: true,
-    /* Webhook do bot: a venda avisa; lead e clique em comprar só se ligar
-       (num bot movimentado seriam dezenas por hora). */
-    vendaWebhook: true,
+    erroPublicacao: false,
+    contaCaiu: false,
+    cotaApi: false,
+    envioIniciado: false,
+    envioConcluido: false,
+    novoCadastro: false,
+    vendaWebhook: false,
     checkoutWebhook: false,
     leadWebhook: false,
-
-    /* Avisos do vigia do sistema (contas sem conectar, fila presa, erros
-       do dia) — desligados por padrão. Desligado, a verificação nem roda. */
-    /* Os que significam "parou": ligados. Erros do dia, só se pedir. */
-    sessoes: true,
-    fila: true,
+    sessoes: false,
+    fila: false,
     erros: false,
-    envioParado: true,
-    normalizado: true,
-  }),
-
-  /**
-   * O resumo do dia: a que hora sai. Era uma constante (22h) no detector;
-   * agora é dado, como os marcos — quem prefere o fechamento às 20h ou à
-   * meia-noite muda na tela. Fuso do contêiner (America/Sao_Paulo).
-   */
-  resumo: Object.freeze({
-    hora: '22:00',
+    envioParado: false,
+    normalizado: false,
   }),
 
   /** Aparência e comportamento do aviso na tela. */
@@ -111,6 +99,7 @@ const PADRAO = Object.freeze({
  */
 const CAMPO_DA_METRICA = Object.freeze({
   storyViews:   ['impressions', 'reach'],
+  contaViews:   [],   // não é de um post: vem de ganhosDiarios (ver detector.viewsDaContaHoje)
   contentViews: ['videoViews', 'impressions', 'reach'],
   reach:        ['reach'],
 });
@@ -161,7 +150,6 @@ async function carregar(usuarioId) {
       thresholds: { ...PADRAO.thresholds, ...(v.thresholds || {}) },
       ativos:     { ...PADRAO.ativos,     ...(v.ativos     || {}) },
       exibicao:   { ...PADRAO.exibicao,   ...(v.exibicao   || {}) },
-      resumo:     { ...PADRAO.resumo,     ...(v.resumo     || {}) },
       mensagens:  v.mensagens || {},
       privacidade,
     };

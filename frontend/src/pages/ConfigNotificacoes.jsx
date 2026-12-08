@@ -33,9 +33,10 @@ import { EsqueletoLista } from '../components/Estados';
  * configuráveis e podem ser desligados.
  */
 const METRICAS = [
-  { id: 'storyViews',   rotulo: 'Stories',  desc: 'Quantas pessoas viram o story' },
-  { id: 'contentViews', rotulo: 'Conteúdo', desc: 'Visualizações de Reels e posts' },
-  { id: 'reach',        rotulo: 'Alcance',  desc: 'Contas únicas alcançadas' },
+  { id: 'contaViews',   rotulo: 'Views da conta', desc: 'A conta bateu uma marca de visualizações no dia — um aviso por conta' },
+  { id: 'storyViews',   rotulo: 'Stories',        desc: 'Quantas pessoas viram o story' },
+  { id: 'contentViews', rotulo: 'Por post',       desc: 'Um Reel ou post passou de um marco' },
+  { id: 'reach',        rotulo: 'Alcance',        desc: 'Contas únicas alcançadas' },
 ];
 
 /* Duas formas de dizer "quando avisar" (ver thresholds.js no backend):
@@ -43,11 +44,13 @@ const METRICAS = [
    um aviso a cada Y, sem teto. Os padrões abaixo espelham o backend e servem
    para voltar de um modo ao outro sem deixar a métrica vazia. */
 const MARCOS_PADRAO = {
+  contaViews:   [1000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000],
   storyViews:   [30, 50, 100, 250, 500, 1000, 2500, 5000, 10000],
   contentViews: [100, 500, 1000, 5000, 10000, 25000, 50000, 100000],
   reach:        [500, 1000, 5000, 10000, 50000, 100000],
 };
 const CONTINUO_PADRAO = {
+  contaViews:   { modo: 'continuo', aPartirDe: 5000, passo: 5000 },
   storyViews:   { modo: 'continuo', aPartirDe: 100,  passo: 100 },
   contentViews: { modo: 'continuo', aPartirDe: 1000, passo: 1000 },
   reach:        { modo: 'continuo', aPartirDe: 1000, passo: 1000 },
@@ -72,8 +75,6 @@ const SISTEMA = [
   { id: 'envioParado', rotulo: 'Envios parados',     desc: 'Só admin: a fila parou de processar' },
   { id: 'normalizado', rotulo: 'Voltou ao normal',   desc: 'O aviso de que um problema passou' },
 ];
-
-const RESUMO = { id: 'resumo', rotulo: 'Resumo do dia', desc: 'O balanço de todas as contas' };
 
 /**
  * Os avisos de PUBLICAÇÃO: nascem no instante em que a publicação sai (ou
@@ -107,7 +108,7 @@ const OUTROS = [
 ];
 
 /** Todo aviso editável, por id — para achar o rótulo sem varrer as listas. */
-const TODOS = [...METRICAS, RESUMO, ...PUBLICACAO, ...ENVIO, ...WEBHOOK, ...OUTROS, ...SISTEMA];
+const TODOS = [...METRICAS, ...PUBLICACAO, ...ENVIO, ...WEBHOOK, ...OUTROS, ...SISTEMA];
 const PELO_ID = Object.fromEntries(TODOS.map(a => [a.id, a]));
 
 /** Um aviso do sistema não tem marcos nem interruptor. */
@@ -150,7 +151,7 @@ const TEMAS = ['story', 'viral', 'reach', 'milestone', 'achievement', 'success',
 
 export default function ConfigNotificacoes() {
   const [cfg, setCfg] = useState(null);
-  const [metrica, setMetrica] = useState('storyViews');
+  const [metrica, setMetrica] = useState('contaViews');
   const [salvando, setSalvando] = useState(false);
   const [toast, setToast] = useState(null);
   /* Estado real deste aparelho (permissão, worker, inscrição, servidor) —
@@ -184,7 +185,6 @@ export default function ConfigNotificacoes() {
         thresholds: data.thresholds || {},
         ativos: data.ativos || {},
         exibicao: data.exibicao || {},
-        resumo: { hora: '22:00', ...(data.resumo || {}) },
         mensagens: data.mensagens || {},
         variaveis: data.variaveis || {},
         /* Quais variáveis cada aviso oferece. Sem isto o editor listaria
@@ -321,7 +321,6 @@ export default function ConfigNotificacoes() {
         ativos: cfg.ativos,
         exibicao: cfg.exibicao,
         mensagens: cfg.mensagens,
-        resumo: { hora: cfg.resumo?.hora || '22:00' },
       });
       window.dispatchEvent(new Event(EVENTO_CONFIG));
       aviso('success', 'Salvo', 'As notificações passam a usar estes modelos.');
@@ -390,7 +389,7 @@ export default function ConfigNotificacoes() {
                 quebrou. Misturados na mesma fila, "Fila presa" apareceria ao
                 lado de "Stories" como se fossem o mesmo tipo de coisa. */}
             {[
-              { titulo: 'MARCOS DE AUDIÊNCIA', itens: [...METRICAS, RESUMO], comInterruptor: true },
+              { titulo: 'MARCOS DE AUDIÊNCIA', itens: METRICAS,            comInterruptor: true },
               { titulo: 'PUBLICAÇÃO',          itens: PUBLICACAO,           comInterruptor: true },
               { titulo: 'ENVIOS',              itens: ENVIO,                comInterruptor: true },
               { titulo: 'WEBHOOK',             itens: WEBHOOK,              comInterruptor: true },
@@ -407,7 +406,7 @@ export default function ConfigNotificacoes() {
                     /* O interruptor só aparece onde existe. Um selo "ligado"
                        fixo nos avisos de sistema sugeriria que dá para
                        desligar — e não dá, de propósito. */
-                    const ligada = m.id === 'resumo' ? cfg.ativos.global : cfg.ativos[m.id];
+                    const ligada = !!cfg.ativos[m.id];
                     /* Um ponto quando há texto próprio salvo: sem ele, não há
                        como saber quais dos dez foram editados sem clicar nos
                        dez. */
@@ -621,7 +620,9 @@ export default function ConfigNotificacoes() {
                         </>) : (<>
                           <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)',
                             marginBottom: 'var(--mf-2)', lineHeight: 1.6 }}>
-                            Um aviso por marco, uma única vez. Separe por vírgula. Depois do último marco, o conteúdo não avisa mais.
+                            {metrica === 'contaViews'
+                              ? 'Um aviso por marco, por conta, a cada dia — conta as visualizações que a conta ganhou hoje em posts e Reels. Separe por vírgula.'
+                              : 'Um aviso por marco, uma única vez. Separe por vírgula. Depois do último marco, o conteúdo não avisa mais.'}
                           </div>
                           <input className="input" style={{ width: '100%', fontFamily: 'var(--mf-mono)' }}
                             value={(Array.isArray(regra) ? regra : []).join(', ')}
@@ -644,29 +645,6 @@ export default function ConfigNotificacoes() {
                       </span>
                     </label>
                   ))}
-
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '8px 0',
-                    borderBottom: '1px solid var(--mf-border-subtle)', cursor: 'pointer' }}>
-                    <input type="checkbox" checked={!!cfg.ativos.global}
-                      onChange={e => setCfg(c => ({ ...c, ativos: { ...c.ativos, global: e.target.checked } }))} />
-                    <span style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)' }}>
-                      Resumo de todas as contas
-                    </span>
-                  </label>
-                  {/* A hora do resumo era uma constante (22h) no código. Agora é
-                      escolha: o relógio do servidor dispara no minuto marcado,
-                      com o total do dia até ali. Fuso de Brasília. */}
-                  {!!cfg.ativos.global && (
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '4px 0 8px 23px', borderBottom: '1px solid var(--mf-border-subtle)' }}>
-                      <span style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', lineHeight: 1.5 }}>
-                        Sai todo dia às <strong style={{ color: 'var(--mf-text-2)' }}>{cfg.resumo?.hora || '22:00'}</strong> (horário de Brasília), com o total do dia até ali.
-                      </span>
-                      <input type="time" className="input" value={cfg.resumo?.hora || '22:00'} step={60}
-                        onChange={e => setCfg(c => ({ ...c, resumo: { ...(c.resumo || {}), hora: e.target.value || '22:00' } }))}
-                        style={{ width: 'auto', padding: '4px 8px', fontFamily: 'var(--mf-mono)', fontSize: 'var(--mf-t-xs)', colorScheme: 'dark' }}
-                        aria-label="Hora do resumo do dia" />
-                    </div>
-                  )}
 
                   {/* Notificação do navegador: a permissão só é pedida ao ligar
                       este interruptor. Ver o comentário em SmartActivity.jsx. */}
@@ -734,7 +712,7 @@ export default function ConfigNotificacoes() {
                       className="mf-btn mf-btn--ghost"
                       style={{ width: '100%', opacity: testando ? .6 : 1,
                                cursor: testando ? 'wait' : 'pointer' }}>
-                      {testando ? 'Enviando…' : 'Testar os três, um a um'}
+                      {testando ? 'Enviando…' : 'Testar os de audiência, um a um'}
                     </button>
                   </div>
 

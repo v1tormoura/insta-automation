@@ -22,7 +22,7 @@ const CFG = {
     contentViews: [100, 500, 1000, 5000, 10000, 25000, 50000, 100000],
     reach:        [500, 1000, 5000],
   },
-  ativos: { storyViews: true, contentViews: true, reach: false, global: false },
+  ativos: { storyViews: true, contentViews: true, reach: false },
   mensagens: {},
 };
 
@@ -321,149 +321,6 @@ describe('marcosCruzados', () => {
   });
 });
 
-/* ── 13 a 15: resumo do dia ───────────────────────────────────────────────── */
-
-describe('resumo do dia', () => {
-  const comConfig = ativo => {
-    thresholds.carregar = async () => ({ ...CFG, ativos: { ...CFG.ativos, global: ativo } });
-  };
-
-  /* Hora fixa, e à noite: o resumo só sai a partir das 22h (ver
-     `HORA_DO_RESUMO`), e sem fixar a hora estes testes passariam de manhã e
-     falhariam à tarde — ou o contrário. */
-  const NOITE = new Date(2026, 8, 10, 22, 15);   // 10/09/2026 22:15
-  const MANHA = new Date(2026, 8, 10, 9, 30);    // mesmo dia, 09:30
-  const NO_DIA = new Date(2026, 8, 10, 8, 0);
-
-  /** Publicações do dia: `porConta` = [[rotulo, username, views], ...]. */
-  async function publicacoes(porConta, { stories = 0 } = {}) {
-    for (const [rotulo, username, views] of porConta) {
-      await insight({ accountId: ids[rotulo], username, mediaType: 'VIDEO', videoViews: views, postedAt: NO_DIA });
-    }
-    if (stories) await insight({ accountId: ids.c1, mediaType: 'STORY', impressions: stories, postedAt: NO_DIA });
-  }
-
-  test('antes das 22h não sai, mesmo com publicação e ligado', async () => {
-    /* Rodar no fim de CADA ciclo de sincronização fazia o resumo sair às 9h,
-       no primeiro ciclo depois da primeira publicação, dizendo "1 publicação"
-       — e travar o dia. O pedido é o total no FINAL do dia. */
-    comConfig(true);
-    await publicacoes([['c1', 'ana', 50]]);
-    expect(await detector._resumoDoUsuario(banco.DONO_ID, { agora: MANHA })).toBeNull();
-    expect(await notifs()).toHaveLength(0);
-  });
-
-  test('a partir das 22h sai, e "hoje" é o dia dessa hora', async () => {
-    comConfig(true);
-    for (let i = 0; i < 40; i++) await publicacoes([[i % 2 ? 'c1' : 'c2', 'x', 225]]);
-    const n = await detector._resumoDoUsuario(banco.DONO_ID, { agora: NOITE });
-    expect(n).toBeTruthy();
-    expect(n.mensagem).toContain('40 publicações');
-  });
-
-  test('13. desligado por padrão: não cria nada', async () => {
-    comConfig(false);
-    await publicacoes([['c1', 'ana', 587853]]);
-    expect(await detector._resumoDoUsuario(banco.DONO_ID, { agora: NOITE })).toBeNull();
-    expect(await notifs()).toHaveLength(0);
-  });
-
-  test('14. ligado, cria uma vez com os números agregados', async () => {
-    comConfig(true);
-    // 1.687 publicações de 3 contas, 587.853 visualizações no total.
-    await banco.sql`
-      insert into insights (account_id, ig_media_id, media_type, video_views, posted_at)
-      select (array[${ids.c1}, ${ids.c2}, ${ids.nova}]::uuid[])[1 + g % 3], 'lote' || g, 'VIDEO',
-             case when g = 1 then 587853 else 0 end, ${NO_DIA}
-      from generate_series(1, 1687) g`;
-
-    const n = await detector._resumoDoUsuario(banco.DONO_ID, { agora: NOITE });
-    expect(n).toBeTruthy();
-    expect(n.titulo).toBe('Resumo do dia');
-    // Formatado em português, como aparece na tela.
-    expect(n.mensagem).toContain('1.687 publicações');
-    expect(n.mensagem).toContain('3 conta(s)');
-    expect(n.mensagem).toContain('587.853 visualizações');
-  });
-
-  test('15. um por dia: a segunda chamada não cria outro', async () => {
-    comConfig(true);
-    await publicacoes([['c1', 'ana', 100]]);
-
-    expect(await detector._resumoDoUsuario(banco.DONO_ID, { agora: NOITE })).toBeTruthy();
-    // O anti-repetição aqui é a DATA, não o teto: o registro no banco é quem
-    // diz se o resumo de hoje já saiu — e sobrevive ao processo reiniciar.
-    expect(await detector._resumoDoUsuario(banco.DONO_ID, { agora: NOITE })).toBeNull();
-    expect((await notifs()).filter(x => x.eventType === 'resumo')).toHaveLength(1);
-  });
-
-  test('sem publicação no dia, não inventa resumo', async () => {
-    comConfig(true);
-    expect(await detector._resumoDoUsuario(banco.DONO_ID, { agora: NOITE })).toBeNull();
-  });
-
-  test('stories somam separado de posts — a mesma separação do dashboard', async () => {
-    comConfig(true);
-    await publicacoes([['c1', 'ana', 1000]], { stories: 250 });
-
-    const n = await detector._resumoDoUsuario(banco.DONO_ID, { agora: NOITE });
-    expect(n.mensagem).toContain('1.000 visualizações');
-    expect(n.mensagem).toContain('250 em stories');
-    expect(n.metadados.viewsStories).toBe(250);
-    // O total de posts não engoliu o de stories.
-    expect(n.metadados.views).toBe(1000);
-  });
-
-  test('sem nenhuma view de story, o resumo ainda sai — 0, não undefined', async () => {
-    comConfig(true);
-    await publicacoes([['c1', 'ana', 1000]]);
-
-    const n = await detector._resumoDoUsuario(banco.DONO_ID, { agora: NOITE });
-    expect(n.metadados.viewsStories).toBe(0);
-    expect(n.mensagem).toContain('0 em stories');
-  });
-
-  test('lista por conta, maior primeiro, com @ de cada uma', async () => {
-    comConfig(true);
-    await publicacoes([['c1', 'oliviapaganini', 600], ['c2', 'lauramendes', 300]]);
-
-    const n = await detector._resumoDoUsuario(banco.DONO_ID, { agora: NOITE });
-    expect(n.mensagem).toContain('@oliviapaganini: 600');
-    expect(n.mensagem).toContain('@lauramendes: 300');
-    expect(n.metadados.porConta).toEqual([
-      { accountId: ids.c1, username: 'oliviapaganini', views: 600 },
-      { accountId: ids.c2, username: 'lauramendes',    views: 300 },
-    ]);
-  });
-
-  test('privacidade de nome troca @ por "Conta N" — a mesma regra dos marcos', async () => {
-    comConfig(true);
-    await publicacoes([['c1', 'oliviapaganini', 500]]);
-    thresholds.carregar = async () => ({
-      ...CFG, ativos: { ...CFG.ativos, global: true },
-      privacidade: { mostrarNome: false, mostrarValor: true },
-    });
-
-    const n = await detector._resumoDoUsuario(banco.DONO_ID, { agora: NOITE });
-    expect(n.mensagem).not.toContain('oliviapaganini');
-    expect(n.mensagem).toContain('Conta 1: 500');
-  });
-
-  test('privacidade de valor esconde os números, inclusive na lista por conta', async () => {
-    comConfig(true);
-    await publicacoes([['c1', 'oliviapaganini', 500]], { stories: 80 });
-    thresholds.carregar = async () => ({
-      ...CFG, ativos: { ...CFG.ativos, global: true },
-      privacidade: { mostrarNome: true, mostrarValor: false },
-    });
-
-    const n = await detector._resumoDoUsuario(banco.DONO_ID, { agora: NOITE });
-    expect(n.mensagem).not.toContain('500');
-    expect(n.mensagem).not.toContain('80');
-    expect(n.mensagem).toContain('@oliviapaganini: •••');
-  });
-});
-
 /* ── Modo contínuo ───────────────────────────────────────────────────────────
    "A partir de X, a cada Y, sem teto" — em vez de uma lista que acaba. */
 describe('thresholds — modo contínuo', () => {
@@ -533,8 +390,8 @@ describe('thresholds — modo contínuo', () => {
   });
 });
 
-/* ── Hora do resumo configurável ─────────────────────────────────────────── */
-describe('resumo do dia — hora configurável', () => {
+/* ── Hora "HH:MM" (helper de configuração) ─────────────────────────────── */
+describe('normalizarHora', () => {
   const th = require('../src/services/smartActivity/thresholds');
 
   test('normalizarHora aceita HH, HH:M, H:MM e devolve HH:MM; recusa fora da faixa', () => {
@@ -549,29 +406,7 @@ describe('resumo do dia — hora configurável', () => {
     expect(th.normalizarHora(null)).toBeNull();
     expect(th.minutosDe('20:30')).toBe(1230);
   });
-
-  test('a hora da configuração manda: às 20:30 configurado, 20:31 sai e 20:29 não', async () => {
-    const detectorLocal = require('../src/services/smartActivity/detector');
-    const antes = thresholds.carregar;
-    thresholds.carregar = async () => ({ ...CFG, ativos: { ...CFG.ativos, global: true }, resumo: { hora: '20:30' } });
-    await insight({ accountId: ids.c1, mediaType: 'VIDEO', videoViews: 500, postedAt: new Date(2026, 8, 10, 8, 0) });
-    expect(await detectorLocal._resumoDoUsuario(banco.DONO_ID, { agora: new Date(2026, 8, 10, 20, 29) })).toBeNull();
-    const n = await detectorLocal._resumoDoUsuario(banco.DONO_ID, { agora: new Date(2026, 8, 10, 20, 31) });
-    expect(n).toBeTruthy();
-    thresholds.carregar = antes;
-  });
-
-  test('sem `resumo` na configuração, vale o padrão de sempre (22h)', async () => {
-    const detectorLocal = require('../src/services/smartActivity/detector');
-    const antes = thresholds.carregar;
-    thresholds.carregar = async () => ({ ...CFG, ativos: { ...CFG.ativos, global: true } });
-    await insight({ accountId: ids.c1, mediaType: 'VIDEO', videoViews: 500, postedAt: new Date(2026, 8, 10, 8, 0) });
-    expect(await detectorLocal._resumoDoUsuario(banco.DONO_ID, { agora: new Date(2026, 8, 10, 21, 59) })).toBeNull();
-    expect(await detectorLocal._resumoDoUsuario(banco.DONO_ID, { agora: new Date(2026, 8, 10, 22, 0) })).toBeTruthy();
-    thresholds.carregar = antes;
-  });
 });
-
 /* ── Um toque no celular por varredura ────────────────────────────────────
    As métricas só podem ser lidas de 30 em 30 min e todas as contas vêm na
    mesma passada, então todo marco nasce no mesmo segundo: 4 avisos às
@@ -617,5 +452,65 @@ describe('entrega única por varredura', () => {
     // disponível nos testes; o que este teste protege é que `_gravar` foi
     // chamado com push desligado — senão seriam 4 envios).
     expect(criadas.every(n => n.eventType === 'milestone')).toBe(true);
+  });
+});
+
+/* ── Views da conta no dia ───────────────────────────────────────────────
+   Pedido de 08/12/2026: um aviso por conta quando ela bate uma marca boa de
+   visualizações no dia (o que ganhou hoje em posts e Reels). */
+describe('views da conta no dia', () => {
+  const ganhos = require('../src/services/ganhosDiarios');
+  const { etiqueta } = require('../src/services/periodoDeMetricas');
+  const CFG_CONTA = { ...CFG, thresholds: { ...CFG.thresholds, contaViews: [1000, 5000, 10000] }, ativos: { contaViews: true }, privacidade: { mostrarNome: true, mostrarValor: true } };
+  const comConta = (rotulo, username) => ({ ...conta(rotulo, username), usuarioId: banco.DONO_ID });
+  const ontem = () => etiqueta(new Date(Date.now() - 86_400_000));
+
+  /** Um post da conta: ontem tinha `antes`, agora tem `agora` (ganhou a diferença hoje). */
+  async function postDaConta(rotulo, id, antes, agora) {
+    await insight({ accountId: ids[rotulo], igMediaId: id, mediaType: 'VIDEO', videoViews: agora, postedAt: new Date(Date.now() - 5 * 86_400_000), syncedAt: new Date() });
+    await banco.sql`insert into insights_do_dia ${banco.sql({ accountId: ids[rotulo], igMediaId: id, dia: ontem(), usuarioId: banco.DONO_ID, views: antes, reach: antes, primeirasViews: antes, primeiroAlcance: antes })}`;
+  }
+  const subir = (id, agora) => banco.sql`update insights set video_views = ${agora}, synced_at = now() where ig_media_id = ${id}`;
+
+  test('a primeira vez começa em silêncio; depois, um aviso por conta no maior marco', async () => {
+    const contas = [comConta('c1', 'ana'), comConta('c2', 'bia')];
+    await postDaConta('c1', 'a1', 100, 2100);   // ana: +2.000 hoje
+    await postDaConta('c2', 'b1', 0, 600);      // bia: +600 hoje
+
+    expect(await detector.viewsDaContaHoje(banco.DONO_ID, contas, CFG_CONTA)).toHaveLength(0); // semeia: já passou de 1.000, não avisa
+
+    await subir('a1', 12100);   // ana: +12.000 hoje → cruza 5.000 e 10.000
+    await subir('b1', 1600);    // bia: +1.600 hoje → cruza 1.000
+    const avisos = await detector.viewsDaContaHoje(banco.DONO_ID, contas, CFG_CONTA);
+    expect(avisos.map(n => [n.username, n.threshold]).sort()).toEqual([['ana', 10000], ['bia', 1000]]);
+    expect(avisos.find(n => n.username === 'ana')).toMatchObject({ metricType: 'contaViews', titulo: '🔥 @ana bateu 10.000 visualizações hoje' });
+    expect(avisos.find(n => n.username === 'ana').mensagem).toContain('12.000');
+
+    // Mesma leitura de novo: nada repete.
+    expect(await detector.viewsDaContaHoje(banco.DONO_ID, contas, CFG_CONTA)).toHaveLength(0);
+  });
+
+  test('stories não entram na conta (têm o aviso deles)', async () => {
+    const contas = [comConta('c1', 'ana')];
+    await detector.viewsDaContaHoje(banco.DONO_ID, contas, CFG_CONTA); // começa em silêncio (0)
+    await insight({ accountId: ids.c1, igMediaId: 'st', mediaType: 'STORY', impressions: 9000, postedAt: new Date(), syncedAt: new Date() });
+    expect(await detector.viewsDaContaHoje(banco.DONO_ID, contas, CFG_CONTA)).toHaveLength(0);
+  });
+
+  test('o marco é por dia: amanhã a conta avisa de novo', async () => {
+    const contas = [comConta('c1', 'ana')];
+    await detector.viewsDaContaHoje(banco.DONO_ID, contas, CFG_CONTA, { agora: new Date(Date.now() - 86_400_000) });
+    await postDaConta('c1', 'a1', 0, 1500);
+    const hoje = await detector.viewsDaContaHoje(banco.DONO_ID, contas, CFG_CONTA);
+    expect(hoje.map(n => n.threshold)).toEqual([1000]);
+    expect(hoje[0].contentId).toBe(`dia:${etiqueta(new Date())}`);
+  });
+
+  test('padrão: só views da conta, publicado e stories ligados; resumo do dia não existe mais', () => {
+    const ligados = Object.entries(thresholds.PADRAO.ativos).filter(([, v]) => v).map(([k]) => k).sort();
+    expect(ligados).toEqual(['contaViews', 'postPublicado', 'storyViews']);
+    expect(thresholds.PADRAO.ativos.global).toBeUndefined();
+    expect(templates.PADRAO.resumo).toBeUndefined();
+    expect(detector.resumoDoDia).toBeUndefined();
   });
 });

@@ -16,7 +16,14 @@ afterAll(() => sql.end());
 
 const doDono = () => sql`select * from notificacoes where usuario_id = ${banco.DONO_ID} order by criada_em`;
 
+test('desligado por padrão (só views da conta, publicado e stories avisam)', async () => {
+  await avisos.notificarEnvio({ usuarioId: banco.DONO_ID, origem: 'Postar', nome: 'Lote', contas: 2, publicacoes: 120, postType: 'reel' });
+  await avisos.notificarEnvioConcluido({ usuarioId: banco.DONO_ID, nome: 'Lote', publicadas: 118, falhas: 2 });
+  expect(await doDono()).toHaveLength(0);
+});
+
 test('envio: "2 conta(s), 120 reels enviados para publicar"', async () => {
+  await settings.gravar(thresholds.chaveDo(banco.DONO_ID), { ativos: { envioIniciado: true } });
   await avisos.notificarEnvio({ usuarioId: banco.DONO_ID, origem: 'Postar', nome: 'Lote', contas: 2, publicacoes: 120, postType: 'reel' });
   const [n] = await doDono();
   expect(n.eventType).toBe('envioIniciado');
@@ -27,7 +34,7 @@ test('envio: "2 conta(s), 120 reels enviados para publicar"', async () => {
 test('texto editado vale, e o interruptor desliga', async () => {
   await settings.gravar(thresholds.chaveDo(banco.DONO_ID), {
     mensagens: { envioConcluido: { titulo: 'Fim de {{nome}}', mensagem: '{{publicadas}} ok, {{falhas}} erro' } },
-    ativos: { envioIniciado: false },
+    ativos: { envioIniciado: false, envioConcluido: true },
   });
   await avisos.notificarEnvio({ usuarioId: banco.DONO_ID, contas: 1, publicacoes: 1 });
   await avisos.notificarEnvioConcluido({ usuarioId: banco.DONO_ID, nome: 'Lote', publicadas: 118, falhas: 2 });

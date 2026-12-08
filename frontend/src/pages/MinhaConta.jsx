@@ -34,10 +34,9 @@ import { avisarTopo } from '../services/contaDoUsuario';
  */
 
 const AVISOS = [
-  { id: 'storyViews',   rotulo: 'Marcos de Stories',   desc: 'Quando um story cruza um marco de visualizações' },
-  { id: 'contentViews', rotulo: 'Marcos de conteúdo',  desc: 'Reels e posts cruzando marcos' },
-  { id: 'reach',        rotulo: 'Marcos de alcance',   desc: 'Contas únicas alcançadas' },
-  { id: 'global',       rotulo: 'Resumo do dia',       desc: 'O balanço de todas as contas, uma vez por dia' },
+  { id: 'contaViews',    rotulo: 'Views da conta',     desc: 'Quando uma conta bate uma marca boa de visualizações no dia — um aviso por conta' },
+  { id: 'postPublicado', rotulo: 'Publicado',          desc: 'Quando uma publicação sai com sucesso' },
+  { id: 'storyViews',    rotulo: 'Views nos stories',  desc: 'Quando um story cruza um marco de visualizações' },
 ];
 
 const IDIOMAS = [

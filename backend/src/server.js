@@ -3,7 +3,7 @@
 /**
  * Sobe tudo num processo só: migra o banco, abre a API, liga a fila de
  * publicação e os ciclos periódicos (sincronização de contas, métricas,
- * stories, vigia, limpeza, reset diário, resumo do dia).
+ * stories, vigia, limpeza e reset diário).
  */
 
 const config = require('./config');
@@ -46,7 +46,6 @@ async function subir() {
   require('./services/insightSyncService').startInsightAutoSync();
   require('./services/storyInsightSync').startStoryInsightAutoSync();
   require('./services/vigiaDoSistema').iniciar();
-  require('./services/smartActivity/detector').iniciarRelogioDoResumo();
   require('./jobs/limpezaDeArquivos').startLimpezaDeArquivos();
   require('./services/preparoDeMidia').iniciarLimpeza();
   require('./jobs/resetDailyPosts')();
