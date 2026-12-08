@@ -52,11 +52,14 @@ function pontosDePartida(totalDeMidias, totalDeContas) {
  * @param {number}   p.rodada      0-based
  * @param {number}   p.porRodada   quantas mídias cada conta publica por rodada
  * @param {boolean}  p.rodizio     false = comportamento de sempre (mesma mídia para todas)
+ * @param {Array<string[]>} [p.contasPorMidia] distribuição (rodízio, blocos,
+ *   dividir, personalizada — ver distribuicao.js): as contas de cada mídia.
+ *   Com ela, cada conta tem a própria fila e publica a sua r-ésima fatia.
  * @returns {{ distintas: string[], porConta: Map<string, string[]> }}
  *   `distintas` é o que a rodada precisa preparar (converter, gerar Post);
  *   `porConta` diz, para cada id de conta, quais mídias são dela nesta rodada.
  */
-function midiasDaRodada({ midias = [], contas = [], rodada = 0, porRodada = 1, rodizio = false } = {}) {
+function midiasDaRodada({ midias = [], contas = [], rodada = 0, porRodada = 1, rodizio = false, contasPorMidia = null } = {}) {
   const fila = Array.isArray(midias) ? midias : [];
   const lista = Array.isArray(contas) ? contas : [];
   const n = Math.max(1, Math.floor(porRodada) || 1);
@@ -65,6 +68,18 @@ function midiasDaRodada({ midias = [], contas = [], rodada = 0, porRodada = 1, r
   if (!fila.length || !lista.length) return { distintas: [], porConta };
 
   const idDe = c => String(c && (c.id || c));
+
+  if (Array.isArray(contasPorMidia)) {
+    const { filaPorConta } = require('./distribuicao');
+    const filas = filaPorConta(fila, contasPorMidia);
+    const usadas = new Set();
+    for (const c of lista) {
+      const daConta = (filas.get(idDe(c)) || []).slice(r * n, r * n + n);
+      daConta.forEach(m => usadas.add(m));
+      porConta.set(idDe(c), daConta);
+    }
+    return { distintas: fila.filter(m => usadas.has(m)), porConta };
+  }
 
   if (!rodizio) {
     /* O de sempre: a fatia da rodada, igual para todas as contas. Fatia vazia

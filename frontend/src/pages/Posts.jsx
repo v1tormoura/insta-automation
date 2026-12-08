@@ -19,7 +19,8 @@ import LogoNoVideo, { useLogo } from '../components/LogoNoVideo';
 import { getCTASuffix, setCTASuffix, applyCTASuffix } from '../services/captionSuffix';
 import { EsqueletoLista } from '../components/Estados';
 import { rodar, useTarefa, consumir } from '../services/tarefas';
-import { Check, Minus, Plus, Clock, Layers, Users, Send, Timer, Tag, CalendarClock } from 'lucide-react';
+import ConfiguracoesDeEnvio from '../components/envio/ConfiguracoesDeEnvio';
+import { contasPorMidiaParaEnvio, contasDeCadaMidia } from '../services/planoDeEnvio';
 
 /* ── Custom legend dropdown ── */
 function LegendDropdown({ legends, value, onChange }) {
@@ -94,118 +95,20 @@ function LegendDropdown({ legends, value, onChange }) {
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
-/* ── Card de mídia com thumbnail real (canvas para vídeo, objectURL para imagem) ── */
-/** Rótulo com ícone, controle e uma linha de ajuda — o mesmo formato em todo o cartão. */
-function Campo({ rotulo, icone: Icone, ajuda, extra, children }) {
-  return (
-    <div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10, minHeight: 20 }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 'var(--mf-t-micro)', fontWeight: 700,
-          letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--mf-text-3)' }}>
-          {Icone && <Icone size={13} style={{ color: 'var(--mf-primary-500)' }} />}{rotulo}
-        </span>
-        {extra}
-      </div>
-      {children}
-      {ajuda && <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', marginTop: 8, lineHeight: 1.5 }}>{ajuda}</div>}
-    </div>
-  );
-}
-
-/** Grade de cartões de escolha: título + subtítulo, o marcado com borda e check. */
-function Opcoes({ opcoes, atual, onEscolher, colunas = 3 }) {
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${colunas}, minmax(0, 1fr))`, gap: 6 }}>
-      {opcoes.map(([valor, titulo, sub, largo]) => {
-        const ativo = valor === atual;
-        return (
-          <button key={String(valor)} type="button" onClick={() => onEscolher(valor)} aria-pressed={ativo}
-            style={{
-              position: 'relative', gridColumn: largo ? 'span 2' : undefined, minWidth: 0, textAlign: 'left',
-              padding: '9px 10px', borderRadius: 'var(--mf-r-md)', cursor: 'pointer',
-              background: ativo ? 'color-mix(in oklch, var(--mf-primary-500) 10%, var(--mf-surface-1))' : 'var(--mf-surface-2)',
-              border: `1px solid ${ativo ? 'color-mix(in oklch, var(--mf-primary-500) 55%, transparent)' : 'var(--mf-border)'}`,
-              boxShadow: ativo ? '0 0 16px -6px color-mix(in oklch, var(--mf-primary-500) 60%, transparent)' : 'none',
-              transition: 'border-color var(--mf-fast) var(--mf-ease-out), background var(--mf-fast) var(--mf-ease-out)',
-            }}>
-            <span style={{ display: 'block', fontSize: 'var(--mf-t-sm)', fontWeight: 700, color: 'var(--mf-text)',
-              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', paddingRight: ativo ? 14 : 0 }}>{titulo}</span>
-            {sub && <span style={{ display: 'block', fontSize: 'var(--mf-t-nano)', color: ativo ? 'var(--mf-text-2)' : 'var(--mf-text-3)',
-              marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub}</span>}
-            {ativo && <Check size={13} style={{ position: 'absolute', top: 9, right: 8, color: 'var(--mf-primary-500)' }} />}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/** Número com − e + numa só peça, ocupando a linha. */
-function Contador({ valor, min, max, onChange, sufixo }) {
-  const botao = (Icone, novo, desab, rotulo) => (
-    <button type="button" disabled={desab} onClick={() => onChange(novo)} aria-label={rotulo}
-      style={{ width: 40, height: 40, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
-        borderRadius: 'var(--mf-r-sm)', border: '1px solid var(--mf-border)',
-        background: desab ? 'transparent' : 'var(--mf-surface-3)', color: desab ? 'var(--mf-text-3)' : 'var(--mf-text)',
-        cursor: desab ? 'not-allowed' : 'pointer', opacity: desab ? .45 : 1 }}>
-      <Icone size={15} />
-    </button>
-  );
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 4, borderRadius: 'var(--mf-r-md)',
-      background: 'var(--mf-surface-2)', border: '1px solid var(--mf-border)' }}>
-      {botao(Minus, Math.max(min, valor - 1), valor <= min, 'Menos')}
-      <div style={{ flex: 1, textAlign: 'center', lineHeight: 1.1 }}>
-        <div style={{ fontSize: 'var(--mf-t-h2)', fontWeight: 800, color: 'var(--mf-text)', fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
-        {sufixo && <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)' }}>{sufixo}</div>}
-      </div>
-      {botao(Plus, Math.min(max, valor + 1), valor >= max, 'Mais')}
-    </div>
-  );
-}
-
-/** "30 min", "1 hora", "4 horas" — em vez de 240 min, que ninguém lê como 4h. */
-function rotuloDeIntervalo(min) {
-  const n = Math.max(1, Number(min) || 1);
-  if (n < 60) return `${n} min`;
-  const horas = n / 60;
-  const texto = Number.isInteger(horas) ? String(horas) : horas.toFixed(1);
-  return `${texto} ${horas === 1 ? 'hora' : 'horas'}`;
-}
-
-/* ── Quando começar ────────────────────────────────────────────────────────
-
-   "Daqui 1h" e "Daqui X horas" são contados a partir do clique em Publicar,
-   não de quando a opção foi escolhida: a tela fica aberta enquanto se escolhe
-   mídia e conta, e "daqui 3 horas" precisa valer a partir do envio. */
-const INICIOS = [
-  { id: 'agora',    rotulo: 'Agora' },
-  { id: 'em1h',     rotulo: 'Daqui 1h' },
-  { id: 'emHoras',  rotulo: 'Daqui X horas' },
-  { id: 'escolher', rotulo: 'Escolher' },
-];
-const HORAS_DEPOIS = [2, 3, 4, 5, 6, 8, 10, 12, 18, 24, 36, 48];
-
-/** Quando o envio começa (Date) — ou null para "agora". */
-function inicioDoEnvio(id, horas, escolhido) {
+/** Quando o envio começa (Date) — ou null para "agora". `sequencia`: depois do
+    fim do último envio ativo das contas (`fimEm`) mais o intervalo. */
+function inicioDoEnvio(id, horas, escolhido, fimEm = null, intervaloMin = 1) {
+  if (id === 'sequencia') {
+    if (!fimEm) return null;
+    return new Date(Math.max(Date.now() + 60_000, new Date(fimEm).getTime() + Math.max(1, intervaloMin) * 60_000));
+  }
   if (id === 'em1h') return new Date(Date.now() + 3_600_000);
   if (id === 'emHoras') return new Date(Date.now() + Math.max(1, Number(horas) || 1) * 3_600_000);
   if (id === 'escolher' && escolhido) return new Date(escolhido);
   return null;
 }
-const horaCurta = d => d.toLocaleString('pt-BR', { weekday: 'short', hour: '2-digit', minute: '2-digit' }).replace('.', '');
 
-/**
- * Data no formato que `<input type="datetime-local">` aceita.
- *
- * `toISOString()` não serve: ele converte para UTC, então às 19:00 de Brasília
- * o campo mostraria 22:00. O formato do campo é sempre hora local.
- */
-function paraCampoLocal(d) {
-  const p = n => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
+/* ── Card de mídia com thumbnail real (canvas para vídeo, objectURL para imagem) ── */
 function MediaCard({ file, index, onRemove }) {
   const [thumb, setThumb] = useState(null);
   const isVideo = file.type?.startsWith('video/');
@@ -421,7 +324,14 @@ export default function Posts() {
   const [postsPor24h,     setPostsPor24h]     = useState(10);
   const [inicioEscolhido, setInicioEscolhido] = useState('agora');
   const [horasDepois,     setHorasDepois]     = useState(3);
-  const inicio = inicioDoEnvio(inicioEscolhido, horasDepois, scheduledAt);
+  /* Configurações de envio do Nexora antigo (ConfiguracoesDeEnvio.jsx). */
+  const [intervaloLigado, setIntervaloLigado] = useState(true);
+  const [distribuicao,    setDistribuicao]    = useState('todas');
+  const [personalizadas,  setPersonalizadas]  = useState({});
+  const [intervaloSalvoId, setIntervaloSalvoId] = useState(undefined);
+  const [fimDaFila,       setFimDaFila]       = useState({ carregando: false, fimEm: null, envio: null });
+  const intervaloEfetivo = intervaloLigado ? intervalMins : 1;
+  const inicio = inicioDoEnvio(inicioEscolhido, horasDepois, scheduledAt, fimDaFila.fimEm, intervaloEfetivo);
 
   const DRAFT_POSTS_KEY = 'posts_form_draft_v1';
 
@@ -449,6 +359,9 @@ export default function Posts() {
         if (d.ordemDasMidias) setOrdemDasMidias(d.ordemDasMidias);
         if (d.midiasAleatorias !== undefined) setMidiasAleatorias(!!d.midiasAleatorias);
         if (d.rodizioDeMidias !== undefined) setRodizioDeMidias(!!d.rodizioDeMidias);
+        if (d.distribuicao) setDistribuicao(d.distribuicao);
+        else if (d.rodizioDeMidias) setDistribuicao('deslocado');
+        if (d.intervaloLigado !== undefined) setIntervaloLigado(!!d.intervaloLigado);
         if (d.loopInfinito !== undefined) setLoopInfinito(!!d.loopInfinito);
         if (d.marcaDagua) setMarcaDagua({ ...MARCA_PADRAO, ...d.marcaDagua });
         if (d.nomeDoEnvio !== undefined) setNomeDoEnvio(d.nomeDoEnvio);
@@ -472,13 +385,13 @@ export default function Posts() {
         caption, postType, intervalMins, simultaneousLimit,
         ctaComment, comentarioAtivo, selectedAccounts, mediaSource,
         ordemDasMidias, midiasAleatorias, rodizioDeMidias, loopInfinito, marcaDagua,
-        nomeDoEnvio, postsPor24h, intervaloEntreContas, legendaAleatoria, capaPorPerfil,
+        nomeDoEnvio, postsPor24h, intervaloEntreContas, legendaAleatoria, capaPorPerfil, distribuicao, intervaloLigado,
         /* Só o que veio da biblioteca: um File escolhido do computador não
            sobrevive ao refresh, e guardar só o nome enganaria. */
         capasPorConta: Object.fromEntries(Object.entries(capasPorConta).filter(([, c]) => c?.arquivo).map(([id, c]) => [id, { arquivo: c.arquivo, url: c.url, rotulo: c.rotulo }])),
       }));
     } catch { /* segue sem este dado */ }
-  }, [caption, postType, intervalMins, simultaneousLimit, ctaComment, comentarioAtivo, selectedAccounts, mediaSource, ordemDasMidias, midiasAleatorias, rodizioDeMidias, loopInfinito, marcaDagua, nomeDoEnvio, postsPor24h, intervaloEntreContas, legendaAleatoria, capaPorPerfil, capasPorConta]);
+  }, [caption, postType, intervalMins, simultaneousLimit, ctaComment, comentarioAtivo, selectedAccounts, mediaSource, ordemDasMidias, midiasAleatorias, rodizioDeMidias, loopInfinito, marcaDagua, nomeDoEnvio, postsPor24h, intervaloEntreContas, legendaAleatoria, capaPorPerfil, capasPorConta, distribuicao, intervaloLigado]);
 
   /* A biblioteca, do jeito que o sorteio a vê: só ativas, agrupadas por
      categoria. É o que o bloco "sortear a cada post" mostra — o mesmo filtro
@@ -495,7 +408,7 @@ export default function Posts() {
 
   const selectedCount  = selectedAccounts.length;
   const activeMediaCount = mediaSource === 'library' ? libraryMedia.length : media.length;
-  const totalEstimated = activeMediaCount * selectedCount;
+
 
   /* Cota da API por conta, para o seletor e para a estimativa de duração.
      O gargalo é a conta selecionada com MENOS cota restante hoje: todas
@@ -503,11 +416,28 @@ export default function Posts() {
   const { cotas, limite: limiteDaCota } = useCotas();
   const restantes = selectedAccounts.map(id => cotas[String(id)]?.restante).filter(v => v != null);
   const restanteMinimo = restantes.length ? Math.min(...restantes) : null;
-  const diasCota = diasPelaCota({ midias: activeMediaCount, restanteMinimo, limite: limiteDaCota });
-  const espacoDaRodada = selectedCount > 1 ? (selectedCount - 1) * intervaloEntreContas : 0;
-  const horasIntervalo = activeMediaCount > 0
-    ? (Math.ceil(activeMediaCount / Math.max(1, simultaneousLimit)) * (Math.max(1, intervalMins || 1) + espacoDaRodada)) / 60
-    : 0;
+  void diasPelaCota; void restanteMinimo;
+
+  /* As mídias do envio, na ordem em que vão para o servidor (a distribuição
+     personalizada guarda as contas de cada uma pela chave). */
+  const itensDoEnvio = mediaSource === 'library'
+    ? libraryMedia.map(m => ({ key: `lib-${m.id}`, rotulo: m.originalName || m.filename || 'mídia' }))
+    : media.map(f => ({ key: `up-${f.name}-${f.size}-${f.lastModified}`, rotulo: f.name }));
+  const contasEscolhidas = selectedAccounts.map(id => accounts.find(a => String(a.id) === String(id))).filter(Boolean);
+  const totalEstimated = contasDeCadaMidia(itensDoEnvio, selectedAccounts.map(String), selectedCount > 1 ? distribuicao : 'todas', personalizadas)
+    .reduce((t, l) => t + l.length, 0);
+
+  /* Iniciar em sequência: quando termina o último envio ativo destas contas. */
+  const chaveDasContas = selectedAccounts.join(',');
+  useEffect(() => {
+    if (inicioEscolhido !== 'sequencia' || !chaveDasContas) { setFimDaFila({ carregando: false, fimEm: null, envio: null }); return; }
+    let vivo = true;
+    setFimDaFila(f => ({ ...f, carregando: true }));
+    api.get('/posts/fim-da-fila', { params: { contas: chaveDasContas } })
+      .then(({ data }) => vivo && setFimDaFila({ carregando: false, fimEm: data?.fimEm || null, envio: data?.envio || null }))
+      .catch(() => vivo && setFimDaFila({ carregando: false, fimEm: null, envio: null }));
+    return () => { vivo = false; };
+  }, [inicioEscolhido, chaveDasContas]);
 
   function showToast(type, title, message) {
     setToast({ type, title, message });
@@ -620,7 +550,7 @@ export default function Posts() {
     }
     form.append('postType', postType);
     form.append('accounts', JSON.stringify(selectedAccounts));
-    form.append('intervalMinutes', intervalMins);
+    form.append('intervalMinutes', intervaloEfetivo);
     form.append('intervaloEntreContas', selectedCount > 1 ? intervaloEntreContas : 0);
     form.append('simultaneousLimit', simultaneousLimit);
     /* Ordem, loop e marca. `multipart/form-data` só carrega texto — por isso a
@@ -628,7 +558,11 @@ export default function Posts() {
        as duas formas; ver `lerDoCorpo` em marcaDagua.js. */
     form.append('ordemDasMidias', ordemDasMidias);
     form.append('midiasAleatorias', String(midiasAleatorias));
-    form.append('rodizioDeMidias', String(rodizioDeMidias));
+    /* Distribuição entre as contas (Nexora antigo); a personalizada vai mídia
+       a mídia, na ordem em que as mídias são enviadas. */
+    form.append('distribuicao', selectedCount > 1 ? distribuicao : 'todas');
+    const personalizada = selectedCount > 1 ? contasPorMidiaParaEnvio(itensDoEnvio, selectedAccounts, distribuicao, personalizadas) : null;
+    if (personalizada) form.append('contasPorMidia', JSON.stringify(personalizada));
     form.append('loopInfinito', String(loopInfinito));
     if (nomeDoEnvio.trim()) form.append('name', nomeDoEnvio.trim());
     if (rotuloDoEnvio.trim()) form.append('rotulo', rotuloDoEnvio.trim());
@@ -637,14 +571,21 @@ export default function Posts() {
        `dailyPostLimit` das contas — cada uma mantém o seu. */
     if (marcaDagua.ativa) form.append('marcaDagua', JSON.stringify(marcaDagua));
     if (comentarioAtivo && ctaComment.trim()) form.append('ctaComment', ctaComment);
-    /* Recalculado agora, no clique: "daqui 1h" conta a partir do envio. */
-    const comeca = inicioDoEnvio(inicioEscolhido, horasDepois, scheduledAt);
+    /* Recalculado agora, no clique: "daqui 1h" conta a partir do envio; "em
+       sequência" relê o fim do último envio dessas contas. */
+    let fimEm = fimDaFila.fimEm;
+    if (inicioEscolhido === 'sequencia') {
+      try { fimEm = (await api.get('/posts/fim-da-fila', { params: { contas: selectedAccounts.join(',') } })).data?.fimEm || null; } catch { /* usa o que a tela mostrou */ }
+    }
+    if (inicioEscolhido === 'escolher' && !scheduledAt) return showToast('warning', 'Atenção', 'Escolha a data e a hora de início');
+    if (inicioEscolhido === 'escolher' && new Date(scheduledAt).getTime() < Date.now() - 60_000) return showToast('warning', 'Atenção', 'O horário escolhido já passou');
+    const comeca = inicioDoEnvio(inicioEscolhido, horasDepois, scheduledAt, fimEm, intervaloEfetivo);
     if (comeca) form.append('scheduledAt', comeca.toISOString());
     const mensagemDoFim = comeca ? 'Posts agendados!' : loopInfinito ? 'Loop infinito iniciado!' : 'Posts enviados!';
     /* Loop infinito não tem total: ele volta ao começo quando as mídias
        acabam, então anunciar um número seria anunciar um fim que não vem. */
     const detalheDoFim = loopInfinito
-      ? `${activeMediaCount} mídia(s) em ${selectedCount} conta(s), repetindo a cada ${intervalMins} min.`
+      ? `${activeMediaCount} mídia(s) em ${selectedCount} conta(s), repetindo a cada ${intervaloEfetivo} min.`
       : `${totalEstimated} publicações adicionadas à fila.`;
     const rotulo = nomeDoEnvio.trim() ? `Enviando “${nomeDoEnvio.trim()}”` : `Enviando ${activeMediaCount} mídia(s) para ${selectedCount} conta(s)`;
 
@@ -985,20 +926,11 @@ export default function Posts() {
                         : 'No upload direto todos os arquivos acabaram de subir, então a ordem é a que você selecionou no seletor.'}
                     </div>
 
-                    <ChaveDeOpcao
-                      titulo="Ordem Aleatória"
-                      descricao="Posta os vídeos embaralhados. Sem marcar, segue a ordem escolhida acima."
-                      marcada={midiasAleatorias}
-                      onChange={setMidiasAleatorias}
-                    />
-                    <ChaveDeOpcao
-                      titulo="Rodízio entre as contas"
-                      descricao={selectedCount > 1 && activeMediaCount > 1
-                        ? `Cada conta começa a fila num ponto diferente: as ${selectedCount} publicam as ${activeMediaCount} mídias, mas nunca duas com o mesmo vídeo ao mesmo tempo. Sem marcar, a mesma mídia vai para todas de uma vez.`
-                        : 'Cada conta começa a fila num ponto diferente — todas publicam tudo, mas nunca duas com o mesmo vídeo ao mesmo tempo. Sem marcar, a mesma mídia vai para todas de uma vez.'}
-                      marcada={rodizioDeMidias}
-                      onChange={setRodizioDeMidias}
-                    />
+                    {midiasAleatorias && (
+                      <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-warning-500)', marginTop: 6 }}>
+                        Embaralhar está ligado em Configurações de envio → Distribuição: a ordem acima não vale.
+                      </div>
+                    )}
                     <ChaveDeOpcao
                       titulo="Modo Loop Infinito"
                       descricao="Repete as mesmas mídias continuamente, respeitando o intervalo. Sem marcar, termina quando as mídias acabam."
@@ -1295,139 +1227,25 @@ export default function Posts() {
               <div style={cardHdStyle}>
                 <TituloDeCartao icone="envio">Configurações de envio</TituloDeCartao>
               </div>
-              <div style={{ ...cardBodyStyle, display: 'grid', gap: 'var(--mf-5)' }}>
-
-                <Campo rotulo="Nome do envio" icone={Tag} ajuda="Aparece em Jobs e nas notificações.">
-                  <input className="inp" value={nomeDoEnvio} onChange={e => setNomeDoEnvio(e.target.value)}
-                    placeholder="Ex.: Reels da semana" style={{ height: 42 }} />
-                </Campo>
-
-                <Campo rotulo="Etiqueta do conteúdo" icone={Tag}
-                  ajuda="Agrupa este envio no Comparativo de conteúdo (Performance) para ver o que alcança mais.">
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {['Original', 'Repost', 'Licenciado', 'Teste'].map(s => {
-                      const ativo = rotuloDoEnvio === s;
-                      return (
-                        <button key={s} type="button" aria-pressed={ativo} onClick={() => setRotuloDoEnvio(ativo ? '' : s)}
-                          style={{ height: 32, padding: '0 12px', borderRadius: 'var(--mf-r-full)', cursor: 'pointer', fontSize: 'var(--mf-t-xs)', fontWeight: 700,
-                            background: ativo ? 'color-mix(in oklch, var(--mf-primary-500) 14%, transparent)' : 'var(--mf-surface-2)',
-                            border: `1px solid ${ativo ? 'color-mix(in oklch, var(--mf-primary-500) 55%, transparent)' : 'var(--mf-border)'}`,
-                            color: ativo ? 'var(--mf-text)' : 'var(--mf-text-3)' }}>{s}</button>
-                      );
-                    })}
-                    <input className="inp" value={rotuloDoEnvio} onChange={e => setRotuloDoEnvio(e.target.value)} maxLength={40}
-                      placeholder="ou um tema…" aria-label="Etiqueta do conteúdo" style={{ flex: '1 1 120px', height: 32 }} />
-                  </div>
-                </Campo>
-
-                {/* Um campo só (antes eram 6 botões de atalho): o número que a pessoa quer. */}
-                <Campo rotulo="Intervalo entre rodadas" icone={Clock}
-                  ajuda={`Uma rodada a cada ${rotuloDeIntervalo(intervalMins)}.`}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <input className="inp sem-setas" type="number" min="1" max="1440" value={intervalMins} inputMode="numeric"
-                      aria-label="Intervalo entre rodadas, em minutos"
-                      onChange={e => setIntervalMins(Math.min(1440, Math.max(1, Number(e.target.value) || 1)))}
-                      style={{ flex: 1, height: 40, textAlign: 'center', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }} />
-                    <span style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)' }}>minutos</span>
-                  </div>
-                </Campo>
-
-                {/* Do Nexora antigo: o mesmo post sai numa conta e, depois deste tempo,
-                    na próxima — na ordem em que as contas foram escolhidas. */}
-                {selectedCount > 1 && (
-                  <Campo rotulo="Intervalo entre contas" icone={Users}
-                    ajuda={intervaloEntreContas > 0
-                      ? `Uma conta a cada ${rotuloDeIntervalo(intervaloEntreContas)}, na ordem escolhida — a rodada leva ${rotuloDeIntervalo(espacoDaRodada)} para passar pelas ${selectedCount} contas.`
-                      : `0 = as ${selectedCount} contas publicam ao mesmo tempo.`}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <input className="inp sem-setas" type="number" min="0" max="1440" value={intervaloEntreContas} inputMode="numeric"
-                        aria-label="Intervalo entre contas, em minutos"
-                        onChange={e => setIntervaloEntreContas(Math.min(1440, Math.max(0, Math.round(Number(e.target.value) || 0))))}
-                        style={{ flex: 1, height: 40, textAlign: 'center', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }} />
-                      <span style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)' }}>minutos</span>
-                    </div>
-                  </Campo>
-                )}
-
-                <Campo rotulo="Mídias por rodada" icone={Layers}
-                  ajuda={`Cada rodada publica ${simultaneousLimit} mídia${simultaneousLimit === 1 ? '' : 's'} em todas as contas escolhidas${selectedCount > 1 && intervaloEntreContas > 0 ? `, uma conta a cada ${rotuloDeIntervalo(intervaloEntreContas)}` : ', ao mesmo tempo'}.`}>
-                  <Contador
-                    valor={Math.min(simultaneousLimit, Math.max(activeMediaCount, 1))}
-                    min={1} max={Math.max(activeMediaCount, 1)}
-                    onChange={setSimultaneousLimit}
-                    sufixo={`de ${Math.max(activeMediaCount, 1)} mídia${Math.max(activeMediaCount, 1) === 1 ? '' : 's'}`}
-                  />
-                </Campo>
-
-                <Campo rotulo="Início" icone={CalendarClock}
-                  ajuda={inicio
-                    ? `Começa em ${inicio.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}${inicioEscolhido === 'escolher' ? '' : ' (contado a partir de quando você publicar)'}.`
-                    : inicioEscolhido === 'escolher' ? 'Escolha a data e a hora.' : 'Começa assim que você publicar.'}>
-                  <Opcoes colunas={2}
-                    opcoes={INICIOS.map(i => {
-                      const sub = i.id === 'agora' ? 'Imediato'
-                        : i.id === 'em1h' ? horaCurta(inicioDoEnvio('em1h'))
-                        : i.id === 'emHoras' ? (inicioEscolhido === 'emHoras' ? `${horasDepois}h · ${horaCurta(inicioDoEnvio('emHoras', horasDepois))}` : 'Escolher no menu')
-                        : 'Data e hora';
-                      return [i.id, i.id === 'emHoras' && inicioEscolhido === 'emHoras' ? `Daqui ${horasDepois}h` : i.rotulo, sub];
-                    })}
-                    atual={inicioEscolhido}
-                    onEscolher={id => {
-                      setInicioEscolhido(id);
-                      if (id !== 'escolher') setScheduledAt('');
-                    }}
-                  />
-                  {inicioEscolhido === 'emHoras' && (
-                    <select className="inp" data-horas-depois aria-label="Daqui quantas horas" style={{ marginTop: 8, height: 42 }}
-                      value={horasDepois} onChange={e => setHorasDepois(Number(e.target.value))}>
-                      {HORAS_DEPOIS.map(h => <option key={h} value={h}>Daqui {h} horas</option>)}
-                    </select>
-                  )}
-                  {inicioEscolhido === 'escolher' && (
-                    <input className="inp" type="datetime-local" style={{ marginTop: 8, height: 42 }}
-                      min={paraCampoLocal(new Date())}
-                      value={scheduledAt} onChange={e => setScheduledAt(e.target.value)} />
-                  )}
-                </Campo>
-
-                {/* ── Resumo ── */}
-                <div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
-                    {[
-                      ['Mídias', activeMediaCount, Layers],
-                      ['Contas', selectedCount, Users],
-                      ['Publicações', totalEstimated, Send, true],
-                      ['Duração', activeMediaCount > 0
-                        ? (horasIntervalo < 1 ? `${Math.round(horasIntervalo * 60)} min`
-                          : horasIntervalo < 48 ? `${horasIntervalo.toFixed(horasIntervalo < 10 ? 1 : 0)} h`
-                          : `${(horasIntervalo / 24).toFixed(1)} d`)
-                        : '—', Timer],
-                    ].map(([rot, val, Icone, destaque]) => (
-                      <div key={rot} style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px',
-                        borderRadius: 'var(--mf-r-md)',
-                        background: destaque ? 'color-mix(in oklch, var(--mf-primary-500) 9%, var(--mf-surface-1))' : 'var(--mf-surface-2)',
-                        border: `1px solid ${destaque ? 'color-mix(in oklch, var(--mf-primary-500) 35%, transparent)' : 'var(--mf-border)'}` }}>
-                        <span style={{ width: 30, height: 30, flexShrink: 0, borderRadius: 'var(--mf-r-sm)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          background: 'color-mix(in oklch, var(--mf-primary-500) 14%, transparent)', color: 'var(--mf-primary-500)' }}>
-                          <Icone size={15} />
-                        </span>
-                        <span style={{ minWidth: 0 }}>
-                          <span style={{ display: 'block', fontSize: 'var(--mf-t-body)', fontWeight: 800, color: 'var(--mf-text)',
-                            fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', lineHeight: 1.2 }}>{val}</span>
-                          <span style={{ display: 'block', fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)' }}>{rot}</span>
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                  {diasCota != null && diasCota > 1 && (
-                    <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 'var(--mf-r-sm)',
-                      background: 'color-mix(in oklch, var(--mf-warning-500) 8%, transparent)', border: '1px solid color-mix(in oklch, var(--mf-warning-500) 30%, transparent)',
-                      fontSize: 'var(--mf-t-micro)', color: 'var(--mf-warning-500)', lineHeight: 1.5 }}>
-                      A API aceita {limiteDaCota} publicações por conta em 24h: este envio leva ≈ {diasCota} dias.
-                      {selectedCount === 1 && ' Dividir entre mais contas encurta.'}
-                    </div>
-                  )}
-                </div>
+              <div style={cardBodyStyle}>
+                <ConfiguracoesDeEnvio
+                  nome={nomeDoEnvio} onNome={setNomeDoEnvio}
+                  etiqueta={rotuloDoEnvio} onEtiqueta={setRotuloDoEnvio}
+                  inicioModo={inicioEscolhido}
+                  onInicioModo={id => { setInicioEscolhido(id); if (id !== 'escolher') setScheduledAt(''); }}
+                  agendadoEm={scheduledAt} onAgendadoEm={setScheduledAt}
+                  horasDepois={horasDepois} onHorasDepois={setHorasDepois}
+                  inicioCalculado={inicio} fimDaFila={fimDaFila}
+                  intervaloMin={intervalMins} onIntervaloMin={setIntervalMins}
+                  intervaloLigado={intervaloLigado} onIntervaloLigado={setIntervaloLigado}
+                  entreContasMin={intervaloEntreContas} onEntreContasMin={setIntervaloEntreContas}
+                  porRodada={Math.min(simultaneousLimit, Math.max(activeMediaCount, 1))} onPorRodada={setSimultaneousLimit}
+                  distribuicao={distribuicao} onDistribuicao={setDistribuicao}
+                  personalizadas={personalizadas} onPersonalizadas={setPersonalizadas}
+                  aleatoria={midiasAleatorias} onAleatoria={setMidiasAleatorias} loop={loopInfinito}
+                  itens={itensDoEnvio} contas={contasEscolhidas} limiteDaCota={limiteDaCota}
+                  intervaloSalvoId={intervaloSalvoId} onIntervaloSalvo={setIntervaloSalvoId}
+                />
               </div>
             </div>
 

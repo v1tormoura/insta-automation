@@ -16,6 +16,7 @@ const { lerDoCorpo: lerMarcaDagua } = require('../services/marcaDagua');
 const { lerDoCorpo: lerLegendaAleatoria } = require('../services/legendaAleatoria');
 const { lerDoCorpo: lerCapasPorConta } = require('../services/capaPorConta');
 const { aplicarNasContas: aplicarTetoDiario } = require('../services/tetoDiario');
+const { normalizarModo, contasPorMidiaDoEnvio, totalDeRodadas, totalDePublicacoes } = require('../services/distribuicao');
 
 const UPLOADS = path.resolve(__dirname, '../../uploads');
 const ehVideo = nome => /\.(mp4|mov|webm|avi|mkv)$/i.test(nome || '');
@@ -40,7 +41,8 @@ exports.createPost = async (req, res) => {
     daBiblioteca = naOrdemDosIds(docs, mediaIds).map(d => ({ filename: d.filename, quando: d.createdAt }));
   }
 
-  const midias = [...enviados, ...daBiblioteca];
+  // A posição de cada mídia na tela (a distribuição personalizada vem nessa ordem).
+  const midias = [...enviados, ...daBiblioteca].map((m, i) => Object.assign(m, { _naTela: i }));
   if (!midias.length) return res.status(400).json({ error: 'Nenhuma mídia enviada' });
 
   const pedidas = [...new Set(lerJson(req.body.accounts, []).map(String).filter(ehUuid))];
@@ -51,10 +53,11 @@ exports.createPost = async (req, res) => {
   if (accountIds.length !== pedidas.length) return res.status(400).json({ error: 'Conta não encontrada' });
 
   // Piso de 1 minuto: com 0 as rodadas emendariam uma na outra.
-  const intervalMinutes = Number(req.body.intervalMinutes || 0);
+  const intervalMinutes = Math.round(Number(req.body.intervalMinutes || 0));
   if (!intervalMinutes || intervalMinutes < 1) {
     return res.status(400).json({ error: 'Intervalo mínimo entre rodadas: 1 minuto' });
   }
+  if (intervalMinutes > 43200) return res.status(400).json({ error: 'Intervalo máximo entre rodadas: 30 dias' });
   const simultaneousLimit = Math.max(1, Number(req.body.simultaneousLimit) || 1);
   // Minutos entre uma conta e a próxima na rodada (0 = todas juntas). Com uma conta só, não se aplica.
   const intervaloEntreContas = accountIds.length > 1 ? Math.min(1440, Math.max(0, Math.round(Number(req.body.intervaloEntreContas) || 0))) : 0;
@@ -67,11 +70,27 @@ exports.createPost = async (req, res) => {
   const sementeDaOrdem = req.body.sementeDaOrdem || crypto.randomBytes(8).toString('hex');
   const midiasAleatorias = sim(req.body.midiasAleatorias);
   const ordemDasMidias = ORDENS.includes(req.body.ordemDasMidias) ? req.body.ordemDasMidias : ORDEM_PADRAO;
-  const mediaFiles = ordenar(midias, { ordem: ordemDasMidias, aleatoria: midiasAleatorias, semente: sementeDaOrdem })
-    .map(f => f.filename);
+  const ordenadas = ordenar(midias, { ordem: ordemDasMidias, aleatoria: midiasAleatorias, semente: sementeDaOrdem });
+  let mediaFiles = ordenadas.map(f => f.filename);
+
+  /* Distribuição entre as contas (Nexora antigo): todas recebem todos, rodízio,
+     em blocos, dividir (teste) ou personalizada. Calculada nas mídias JÁ
+     ordenadas — a personalizada segue a mídia, não a posição. */
+  const distribuicao = normalizarModo(req.body.distribuicao || (sim(req.body.rodizioDeMidias) ? 'deslocado' : 'todas'));
+  let contasPorMidia = contasPorMidiaDoEnvio({
+    modo: distribuicao, qtdMidias: mediaFiles.length, contas: accountIds,
+    personalizadas: lerJson(req.body.contasPorMidia, []), indiceOriginal: i => ordenadas[i]._naTela,
+  });
+  if (contasPorMidia) {
+    // Mídia sem nenhuma conta (personalizada) não entra no envio.
+    const ficam = contasPorMidia.map((l, i) => (l.length ? i : -1)).filter(i => i >= 0);
+    mediaFiles = ficam.map(i => mediaFiles[i]);
+    contasPorMidia = ficam.map(i => contasPorMidia[i]);
+    if (!mediaFiles.length) return res.status(400).json({ error: 'Nenhuma mídia tem conta escolhida na distribuição' });
+  }
 
   const loopInfinito = sim(req.body.loopInfinito);
-  const totalRounds = Math.ceil(mediaFiles.length / simultaneousLimit);
+  const totalRounds = totalDeRodadas({ midias: mediaFiles, contasPorMidia, porRodada: simultaneousLimit });
 
   // Grava o teto em cada conta antes da primeira rodada consultar.
   const tetoAplicado = await aplicarTetoDiario(accountIds, req.body.postsPor24h);
@@ -89,7 +108,9 @@ exports.createPost = async (req, res) => {
     marcaDagua: await require('../services/logoDoUsuario').resolverNaMarca(lerMarcaDagua(req.body.marcaDagua), req.user.id),
     legendaAleatoria: lerLegendaAleatoria(req.body.legendaAleatoria),
     capasPorConta: lerCapasPorConta(req.body.capasPorConta, arquivos.filter(f => f.fieldname === 'capas')),
-    rodizioDeMidias: sim(req.body.rodizioDeMidias),
+    rodizioDeMidias: distribuicao === 'deslocado',
+    distribuicao,
+    contasPorMidia,
     postType,
     caption: req.body.caption || '',
     cover: capa ? capa.filename : (req.body.coverFilename || ''),
@@ -99,7 +120,7 @@ exports.createPost = async (req, res) => {
     intervaloEntreContas,
     totalRounds,
     // Loop infinito não tem total: qualquer número seria uma meta falsa na barra.
-    postsTotal: loopInfinito ? 0 : totalRounds * accountIds.length,
+    postsTotal: loopInfinito ? 0 : totalDePublicacoes({ midias: mediaFiles, contas: accountIds, contasPorMidia }),
   });
 
   const atraso = req.body.scheduledAt ? Math.max(new Date(req.body.scheduledAt).getTime() - Date.now(), 0) : 0;
@@ -108,7 +129,7 @@ exports.createPost = async (req, res) => {
   broadcast('posts', { action: 'created' }, uid);
   await require('../services/smartActivity/eventosDePublicacao').notificarEnvio({
     usuarioId: uid, origem: loopInfinito ? 'Loop' : 'Postar', nome: job.name,
-    contas: accountIds.length, publicacoes: mediaFiles.length * accountIds.length, postType,
+    contas: accountIds.length, publicacoes: totalDePublicacoes({ midias: mediaFiles, contas: accountIds, contasPorMidia }), postType,
   });
   res.json({ success: true, job: await comContas(job), tetoAplicado });
 };
@@ -231,4 +252,81 @@ exports.retryAllErrors = async (req, res) => {
   if (!lista.length) return res.json({ success: true, total: 0, message: 'Nenhum post com erro encontrado' });
   for (const post of lista) await reenfileirar(post);
   res.json({ success: true, total: lista.length });
+};
+
+/* ── Iniciar em sequência (Nexora antigo) ────────────────────────────────────
+   Quando termina o último envio ativo destas contas: o novo começa depois
+   dele, mais o intervalo. Estimativa pelas rodadas que faltam. */
+exports.fimDaFila = async (req, res) => {
+  const ids = String(req.query.contas || '').split(',').map(s => s.trim()).filter(ehUuid);
+  if (!ids.length) return res.json({ fimEm: null, envio: null });
+  const ativos = await sql`
+    select j.id, j.name, j.account_ids, j.interval_minutes, j.intervalo_entre_contas, j.total_rounds, j.current_round,
+           j.type, j.next_round_at, (select min(q.run_at) from queue_jobs q where q.name = 'job_round' and q.data->>'jobId' = j.id::text) as proxima
+    from jobs j
+    where j.usuario_id = ${req.user.id} and j.status in ('queued', 'running', 'waiting_interval')
+      and j.account_ids && ${ids}::uuid[]`;
+  let melhor = null;
+  for (const j of ativos) {
+    if (j.type === 'loop') continue; // loop não termina
+    const proxima = new Date(j.proxima || j.nextRoundAt || Date.now()).getTime();
+    const faltam = Math.max(0, (j.totalRounds || 0) - (j.currentRound || 0));
+    const passoConta = Math.max(0, j.intervaloEntreContas || 0) * Math.max(0, (j.accountIds?.length || 1) - 1);
+    const fim = proxima + Math.max(0, faltam - 1) * (Math.max(1, j.intervalMinutes || 1) + passoConta) * 60_000 + passoConta * 60_000;
+    if (!melhor || fim > melhor.fim) melhor = { fim, nome: j.name, id: j.id };
+  }
+  res.json({ fimEm: melhor ? new Date(melhor.fim).toISOString() : null, envio: melhor ? { id: melhor.id, nome: melhor.nome } : null });
+};
+
+/* ── Intervalos salvos ("pacotes" do Nexora antigo) ────────────────────── */
+
+function lerIntervalo(body = {}) {
+  const nome = String(body.nome || '').trim().slice(0, 60);
+  const intervalMinutes = Math.round(Number(body.intervalMinutes));
+  const entreContas = Math.round(Number(body.intervaloEntreContas || 0));
+  const posts = body.postsCount == null || body.postsCount === '' ? null : Math.round(Number(body.postsCount));
+  if (!nome) return { erro: 'Dê um nome ao intervalo' };
+  if (!Number.isFinite(intervalMinutes) || intervalMinutes < 1 || intervalMinutes > 43200) return { erro: 'Intervalo entre 1 minuto e 30 dias' };
+  return {
+    nome, intervalMinutes,
+    intervaloEntreContas: Number.isFinite(entreContas) ? Math.min(1440, Math.max(0, entreContas)) : 0,
+    postsCount: Number.isFinite(posts) && posts > 0 ? Math.min(10000, posts) : null,
+  };
+}
+
+exports.listarIntervalos = async (req, res) => {
+  res.json(await sql`select * from intervalos_salvos where usuario_id = ${req.user.id} order by ativo desc, criado_em desc`);
+};
+
+exports.salvarIntervalo = async (req, res) => {
+  const v = lerIntervalo(req.body);
+  if (v.erro) return res.status(400).json({ error: v.erro });
+  const id = req.params.id;
+  if (id) {
+    if (!ehUuid(id)) return res.status(404).json({ error: 'Intervalo não encontrado' });
+    const [r] = await sql`update intervalos_salvos set ${sql({ ...v, atualizadoEm: new Date() })}
+      where id = ${id} and usuario_id = ${req.user.id} returning *`;
+    return r ? res.json(r) : res.status(404).json({ error: 'Intervalo não encontrado' });
+  }
+  const [{ n }] = await sql`select count(*)::int as n from intervalos_salvos where usuario_id = ${req.user.id}`;
+  if (n >= 30) return res.status(400).json({ error: 'Limite de 30 intervalos salvos' });
+  const [r] = await sql`insert into intervalos_salvos ${sql({ ...v, usuarioId: req.user.id })} returning *`;
+  res.json(r);
+};
+
+/** Ativo = já vem escolhido na tela Postar. Um só por vez. */
+exports.ativarIntervalo = async (req, res) => {
+  if (!ehUuid(req.params.id)) return res.status(404).json({ error: 'Intervalo não encontrado' });
+  const ativo = req.body?.ativo !== false;
+  await sql.begin(async t => {
+    if (ativo) await t`update intervalos_salvos set ativo = false where usuario_id = ${req.user.id}`;
+    await t`update intervalos_salvos set ativo = ${ativo}, atualizado_em = now() where id = ${req.params.id} and usuario_id = ${req.user.id}`;
+  });
+  res.json({ ok: true });
+};
+
+exports.apagarIntervalo = async (req, res) => {
+  if (!ehUuid(req.params.id)) return res.json({ ok: true });
+  await sql`delete from intervalos_salvos where id = ${req.params.id} and usuario_id = ${req.user.id}`;
+  res.json({ ok: true });
 };

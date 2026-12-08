@@ -217,7 +217,7 @@ async function duracaoDoVideo(media) {
 }
 
 /** O post desta mídia nesta rodada — o mesmo, se a rodada rodar de novo. */
-async function postDaRodada(job, media, rodada, legenda) {
+async function postDaRodada(job, media, rodada, legenda, contasDoPost = null) {
   const video = /\.(mp4|mov|webm|avi|mkv)$/i.test(media);
   let postType = job.postType || 'reel';
   if (postType === 'reel' && !video) postType = 'post';
@@ -229,7 +229,7 @@ async function postDaRodada(job, media, rodada, legenda) {
       cover: job.cover || '', caption: legenda ?? (job.caption || ''), ctaComment: job.ctaComment || '',
       marcaDagua: job.marcaDagua?.ativa ? job.marcaDagua : null,
       capasPorConta: job.capasPorConta?.length ? job.capasPorConta : null,
-      accountIds: job.accountIds, status: 'processando', scheduledAt: new Date(),
+      accountIds: contasDoPost?.length ? contasDoPost : job.accountIds, status: 'processando', scheduledAt: new Date(),
     })}
     on conflict (job_id, job_ciclo, media, job_round) where job_id is not null do nothing
     returning *`;
@@ -243,9 +243,12 @@ async function processarRodada({ jobId }) {
   const job = await jobs.findById(jobId);
   if (!job || ['cancelled', 'completed', 'paused'].includes(job.status)) return;
 
-  const total = job.mediaFiles.length;
+  // Rodadas do envio: com distribuição, a fila da conta mais longa (distribuicao.js).
+  const rodadasDoEnvio = require('./services/distribuicao').totalDeRodadas({
+    midias: job.mediaFiles, contasPorMidia: job.contasPorMidia, porRodada: job.simultaneousLimit,
+  });
   let rodada = job.currentRound;
-  if (rodada * job.simultaneousLimit >= total) {
+  if (rodada >= rodadasDoEnvio) {
     if (job.type !== 'loop') {
       await concluirEnvio(job);
       return;
@@ -269,7 +272,12 @@ async function processarRodada({ jobId }) {
   const { midiasDaRodada } = require('./services/rodizioDeMidias');
   const plano = midiasDaRodada({
     midias: job.mediaFiles, contas: contasDoJob, rodada, porRodada: job.simultaneousLimit, rodizio: !!job.rodizioDeMidias,
+    contasPorMidia: Array.isArray(job.contasPorMidia) ? job.contasPorMidia : null,
   });
+  // Com distribuição, o post de cada mídia é só das contas que a recebem nesta rodada.
+  const contasDaMidia = Array.isArray(job.contasPorMidia)
+    ? media => [...plano.porConta].filter(([, l]) => l.includes(media)).map(([id]) => id)
+    : () => null;
   const contasDaRodada = contasDoJob;
 
   // Quem pode publicar agora (ritmo e cota) — decidido ANTES de criar posts.
@@ -299,7 +307,7 @@ async function processarRodada({ jobId }) {
   const preparadas = [];
   for (const [i, media] of plano.distintas.entries()) {
     try {
-      const post = await postDaRodada(job, media, rodada, sorteio?.legendas?.[i]?.texto);
+      const post = await postDaRodada(job, media, rodada, sorteio?.legendas?.[i]?.texto, contasDaMidia(media));
       preparadas.push({ media, post, sucessos: 0, erros: [], avisos: [] });
     } catch (err) {
       console.log(`⚠️ [Envio] "${job.name}" — preparo de ${media} falhou: ${err.message}`);
@@ -378,7 +386,7 @@ async function processarRodada({ jobId }) {
   }
 
   const proxima = rodada + 1;
-  const temMais = proxima * job.simultaneousLimit < total || job.type === 'loop';
+  const temMais = proxima < rodadasDoEnvio || job.type === 'loop';
   await sql`
     update jobs set posts_published = posts_published + ${sucessos}, posts_errors = posts_errors + ${erros},
       rounds_completed = rounds_completed + 1, current_round = ${proxima}
@@ -394,7 +402,7 @@ async function processarRodada({ jobId }) {
   if (!atual || ['paused', 'cancelled'].includes(atual.status)) return;
 
   const espera = intervaloDoJob();
-  const cicloDoLoop = job.type === 'loop' && proxima * job.simultaneousLimit >= total;
+  const cicloDoLoop = job.type === 'loop' && proxima >= rodadasDoEnvio;
   await jobs.update(job.id, {
     status: 'waiting_interval', nextRoundAt: new Date(Date.now() + espera),
     ...(cicloDoLoop ? { currentRound: 0, roundsCompleted: 0 } : {}),
