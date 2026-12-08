@@ -17,6 +17,8 @@ const { syncAccountInsights } = require('../src/services/insightSyncService');
 
 const gravado = async id => (await banco.sql`select * from insights where ig_media_id = ${id}`)[0];
 const espera = ms => new Promise(r => setTimeout(r, ms));
+/** Faz de conta que a última leitura foi há `horas` horas. */
+const envelhecerLeitura = horas => banco.sql`update insights set synced_at = now() - make_interval(hours => ${horas})`;
 
 /** Uma conta com N mídias; a segunda página repete a última da primeira. */
 function grafoFalso(n, { atraso = 0, semTempo = false } = {}) {
@@ -60,7 +62,7 @@ describe('syncAccountInsights — leitura em paralelo, gravação em lote', () =
   test('grava cada mídia com as suas métricas, sem duplicar a repetida', async () => {
     grafoFalso(9);
     const r = await syncAccountInsights(conta);
-    expect(r).toEqual({ synced: 9, total: 9 });
+    expect(r).toEqual({ synced: 9, total: 9, lidos: 9 });
     expect(await banco.sql`select count(*)::int as n from insights`).toEqual([{ n: 9 }]);
 
     const video = await gravado('m4');
@@ -78,6 +80,7 @@ describe('syncAccountInsights — leitura em paralelo, gravação em lote', () =
   test('o tempo assistido já gravado fica quando a leitura nova não o traz', async () => {
     grafoFalso(2);
     await syncAccountInsights(conta);
+    await envelhecerLeitura(2);
     grafoFalso(2, { semTempo: true });
     await syncAccountInsights(conta);
     expect((await gravado('m0')).avgWatchTimeMs).toBe(1000);
@@ -87,5 +90,88 @@ describe('syncAccountInsights — leitura em paralelo, gravação em lote', () =
     mockGet.mockRejectedValue(new Error('token expirado'));
     expect(await syncAccountInsights(conta)).toEqual({ error: 'token expirado' });
     expect(await banco.sql`select count(*)::int as n from insights`).toEqual([{ n: 0 }]);
+  });
+});
+
+describe('leitura resiliente, como no Nexora antigo', () => {
+  let conta;
+  const midia = (id, horasAtras) => ({ id, media_type: 'VIDEO', like_count: 5, comments_count: 1, timestamp: new Date(Date.now() - horasAtras * 3600_000).toISOString() });
+  const metricas = (views, reach) => ({ data: [{ name: 'views', values: [{ value: views }] }, { name: 'reach', values: [{ value: reach }] }] });
+  const erroGraph = (code, message) => Object.assign(new Error(message), { code });
+  const doDia = async id => (await banco.sql`select views, reach from insights_do_dia where ig_media_id = ${id}`)[0];
+
+  beforeEach(async () => {
+    await banco.limpar();
+    mockGet.mockReset();
+    const c = await banco.criarConta({ username: 'loja', igUserId: 'ig1' });
+    conta = { ...c, accessToken: 'tok', usuarioId: c.usuarioId };
+  });
+
+  test('leitura limitada pela Meta não grava 0 por cima do número certo, nem o número do dia', async () => {
+    mockGet.mockImplementation(async (rota, p) => {
+      if (rota === '/ig1/media') return { data: [midia('a', 200)] };
+      if (p.metric.startsWith('ig_reels')) return { data: [] };
+      return metricas(1000, 700);
+    });
+    await syncAccountInsights(conta);
+    await envelhecerLeitura(2);
+    const chamadas = [];
+    mockGet.mockImplementation(async (rota, p) => {
+      if (rota === '/ig1/media') return { data: [midia('a', 200), midia('b', 300)] };
+      chamadas.push(rota);
+      throw erroGraph(4, 'Application request limit reached');
+    });
+    const r = await syncAccountInsights(conta);
+    expect(r.parada).toMatch(/limit/);
+    expect(await gravado('a')).toMatchObject({ videoViews: 1000, reach: 700 });
+    expect(await gravado('b')).toBeUndefined();
+    expect(await doDia('a')).toEqual({ views: 1000, reach: 700 });
+  });
+
+  test('métrica recusada (código 100): pede uma por uma e fica com as que vierem', async () => {
+    const pedidas = [];
+    mockGet.mockImplementation(async (rota, p) => {
+      if (rota === '/ig1/media') return { data: [midia('a', 1)] };
+      if (p.metric.startsWith('ig_reels')) return { data: [] };
+      pedidas.push(p.metric);
+      if (p.metric.includes(',') || p.metric === 'total_interactions') throw erroGraph(100, 'metric not supported');
+      if (p.metric === 'views') return { data: [{ name: 'views', values: [{ value: 900 }] }] };
+      if (p.metric === 'reach') return { data: [{ name: 'reach', values: [{ value: 400 }] }] };
+      return { data: [{ name: p.metric, values: [{ value: 2 }] }] };
+    });
+    await syncAccountInsights(conta);
+    expect(pedidas[0]).toBe('views,reach,likes,comments,shares,saved,total_interactions');
+    expect(pedidas).toContain('views');
+    expect(await gravado('a')).toMatchObject({ videoViews: 900, reach: 400, shareCount: 2, savedCount: 2 });
+    expect(await doDia('a')).toEqual({ views: 900, reach: 400 });
+  });
+
+  test('sem `views` na resposta, o número do dia não vira o alcance', async () => {
+    mockGet.mockImplementation(async (rota, p) => {
+      if (rota === '/ig1/media') return { data: [midia('a', 1)] };
+      if (p.metric.startsWith('ig_reels')) return { data: [] };
+      return { data: [{ name: 'reach', values: [{ value: 300 }] }] };
+    });
+    await syncAccountInsights(conta);
+    expect(await doDia('a')).toEqual({ views: null, reach: 300 });
+  });
+
+  test('post recente é lido em todo ciclo; o antigo, só depois de uma hora', async () => {
+    const lidas = [];
+    mockGet.mockImplementation(async (rota, p) => {
+      if (rota === '/ig1/media') return { data: [midia('novo', 5), midia('velho', 24 * 30)] };
+      if (p.metric.startsWith('ig_reels')) return { data: [] };
+      lidas.push(rota.split('/')[1]);
+      return metricas(10, 5);
+    });
+    await syncAccountInsights(conta);
+    expect(lidas.sort()).toEqual(['novo', 'velho']);
+    lidas.length = 0;
+    await syncAccountInsights(conta);
+    expect(lidas).toEqual(['novo']);
+    await envelhecerLeitura(2);
+    lidas.length = 0;
+    await syncAccountInsights(conta);
+    expect(lidas.sort()).toEqual(['novo', 'velho']);
   });
 });

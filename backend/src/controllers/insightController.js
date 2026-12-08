@@ -42,7 +42,7 @@ exports.syncAccount = async (req, res) => {
   const conta = await accounts.de(req.user.id).findById(req.params.accountId);
   if (!conta) return res.status(404).json({ error: 'Conta não encontrada' });
   res.json({ status: 'running' });
-  syncAccountInsights(conta).catch(console.error);
+  syncAccountInsights(conta, { forcar: true }).catch(console.error);
 };
 
 // GET /insights?metric=views&period=30d&mediaType=all&accountId=&accountIds=&limit=50

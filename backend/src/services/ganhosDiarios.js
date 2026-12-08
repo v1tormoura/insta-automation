@@ -16,6 +16,11 @@
  *                                       inteira de cada post como "ganho hoje"
  *
  * Os dias são etiquetas YYYY-MM-DD no fuso do servidor, como `seguidores_do_dia`.
+ *
+ * Views e alcance de um post só sobem. Por isso a base é o MAIOR número
+ * guardado antes do período (e não o último): uma leitura ruim do passado
+ * (um 0, ou o alcance no lugar das views) não vira um "ganho" do tamanho do
+ * post inteiro.
  */
 
 const { sql } = require('../db');
@@ -54,8 +59,8 @@ async function registrar(linhas, quando = new Date()) {
     await sql`
       insert into insights_do_dia ${sql(lote)}
       on conflict (account_id, ig_media_id, dia) do update set
-        views = coalesce(excluded.views, insights_do_dia.views),
-        reach = coalesce(excluded.reach, insights_do_dia.reach),
+        views = greatest(excluded.views, insights_do_dia.views),
+        reach = greatest(excluded.reach, insights_do_dia.reach),
         primeiras_views = coalesce(insights_do_dia.primeiras_views, excluded.primeiras_views),
         primeiro_alcance = coalesce(insights_do_dia.primeiro_alcance, excluded.primeiro_alcance),
         atualizado_em = now()`;
@@ -79,10 +84,10 @@ function ganhosDesde({ usuarioId, inicio, contaIds }) {
       where i.account_id = any(${contaIds}::uuid[]) and i.synced_at >= ${inicio}
     ),
     base as (
-      select distinct on (account_id, ig_media_id) account_id, ig_media_id, views, reach
+      select account_id, ig_media_id, max(views) as views, max(reach) as reach
       from insights_do_dia
       where usuario_id = ${usuarioId} and dia < ${dia} and dia >= ${piso}
-      order by account_id, ig_media_id, dia desc
+      group by account_id, ig_media_id
     ),
     primeira as (
       select distinct on (account_id, ig_media_id) account_id, ig_media_id, primeiras_views, primeiro_alcance
@@ -111,7 +116,8 @@ function ganhoPorUsuario({ hoje, semana, mes }) {
     with d as (
       select d.usuario_id, d.dia, d.account_id, d.ig_media_id,
              coalesce(d.views, 0)::float8 as views, d.primeiras_views::float8 as primeiras,
-             lag(d.views) over (partition by d.account_id, d.ig_media_id order by d.dia)::float8 as anterior
+             max(d.views) over (partition by d.account_id, d.ig_media_id order by d.dia
+               rows between unbounded preceding and 1 preceding)::float8 as anterior
       from insights_do_dia d
       where d.dia >= ${piso} and d.dia <= ${hoje}
     ),

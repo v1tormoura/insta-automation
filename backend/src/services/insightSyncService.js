@@ -5,6 +5,18 @@
  *
  * Para cada conta conectada: as últimas ~200 mídias, as métricas de cada uma e
  * a miniatura guardada em uploads/insights (a URL da CDN do Instagram expira).
+ *
+ * Como no Nexora antigo (publicador: integrations/meta/insights.ts e
+ * modules/sync/sync.service.ts):
+ *  - leitura recusada, limitada ou fora do ar NÃO grava nada — antes ela
+ *    gravava 0 views por cima do número certo, e o "ganho" do dia seguinte
+ *    saía do tamanho do post inteiro;
+ *  - só um erro de parâmetro (código 100) pode ser culpa de uma métrica: aí
+ *    cada métrica é pedida sozinha, e a que a Meta recusar fica com o número
+ *    que já estava guardado;
+ *  - post recente (até 72 h) é lido em todo ciclo; os outros, de hora em hora
+ *    (os mais antigos da lista, a cada 6 h) — menos chamadas, menos limite da Meta;
+ *  - limite da Meta atingido: a conta para neste ciclo e tenta no próximo.
  */
 
 const path = require('path');
@@ -49,28 +61,56 @@ function lerMetricas(resposta) {
   return m;
 }
 
+/** As métricas de um post (feed, carrossel e Reels) — as mesmas do Nexora antigo. */
+const METRICAS = ['views', 'reach', 'likes', 'comments', 'shares', 'saved', 'total_interactions'];
+
+/* Só um erro "de parâmetro" pode ser culpa de uma métrica específica. Token,
+   permissão, limite e rede valem para a chamada toda. */
+const ehErroDeMetrica = err => err?.code === 100;
+/* Limite de chamadas da Meta (app, usuário, conta do Instagram) e token recusado:
+   não adianta seguir lendo a conta neste ciclo. */
+const LIMITE = new Set([4, 17, 32, 613, 80001, 80002, 80006, 190]);
+const ehParaParar = err => LIMITE.has(err?.code) || err?.status === 429;
+
 /**
- * Métricas de uma mídia. `views` vale para Reels, fotos e carrosséis (é a
- * métrica do Nexora antigo e a que a Meta mantém); `impressions` foi
- * descontinuada e, pedida, derruba a chamada inteira. Antes, foto e carrossel
- * pediam só `impressions` — e ficavam sem views nenhuma. As listas seguintes
- * são reserva para post antigo que recuse alguma métrica.
+ * Métricas de uma mídia. Erro de métrica: pede uma por uma e fica com as que
+ * vierem. Qualquer outro erro sobe — e a mídia não é gravada neste ciclo.
  */
-const LISTAS_DE_METRICAS = [
-  'reach,saved,shares,views,total_interactions,likes,comments',
-  'impressions,reach,saved,shares,total_interactions,likes,comments',
-  'reach,saved,shares,total_interactions',
-];
-async function metricasDaMidia(mediaId, mediaType, token) {
-  let ultimoErro = null;
-  for (const metric of LISTAS_DE_METRICAS) {
-    try {
-      return lerMetricas(await graph.get(`/${mediaId}/insights`, { metric }, token));
-    } catch (err) { ultimoErro = err; }
+async function metricasDaMidia(mediaId, token) {
+  try {
+    return lerMetricas(await graph.get(`/${mediaId}/insights`, { metric: METRICAS.join(',') }, token));
+  } catch (err) {
+    if (!ehErroDeMetrica(err)) throw err;
+    const m = {};
+    let alguma = false;
+    for (const metric of METRICAS) {
+      try {
+        Object.assign(m, lerMetricas(await graph.get(`/${mediaId}/insights`, { metric }, token)));
+        alguma = true;
+      } catch (uma) {
+        if (!ehErroDeMetrica(uma)) throw uma;
+      }
+    }
+    if (!alguma) throw err;
+    return m;
   }
-  console.warn(`[InsightSync] métricas ${mediaId}: ${ultimoErro?.message}`);
-  return {};
 }
+
+const QUENTE_MS = 72 * 3600_000;   // post recente: lido em todo ciclo
+const MORNO_MS = 60 * 60_000;       // os outros: de hora em hora
+const FRIO_MS = 6 * 3600_000;       // os mais antigos da lista: a cada 6 horas
+const RECENTES = 30;                // os primeiros da lista (mais novos) são "mornos"; o resto, "frio"
+
+/** Precisa ler agora? Sem leitura: sempre. Recente: sempre. Os outros, pelo prazo. */
+function precisaLer(media, posicao, lidoEm, agora, forcar) {
+  if (!lidoEm) return true;
+  const idade = media.timestamp ? agora - new Date(media.timestamp).getTime() : 0;
+  if (idade <= QUENTE_MS) return true;
+  const prazo = forcar ? 10 * 60_000 : posicao < RECENTES ? MORNO_MS : FRIO_MS;
+  return agora - new Date(lidoEm).getTime() >= prazo;
+}
+
+const numero = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 /** Tempo assistido do reel, em chamada separada: métrica inválida derrubaria as outras. */
 async function tempoAssistido(mediaId, token) {
@@ -101,7 +141,7 @@ function gravarLote(linhas) {
       synced_at = excluded.synced_at`;
 }
 
-async function syncAccountInsights(conta) {
+async function syncAccountInsights(conta, { forcar = false } = {}) {
   if (!conta.accessToken || !conta.igUserId) return { skipped: true, reason: 'no_token' };
   if (conta.healthStatus === 'banida') return { skipped: true, reason: 'banned' };
   if (conta.tokenExpiresAt && new Date(conta.tokenExpiresAt) < new Date()) return { skipped: true, reason: 'token_expired' };
@@ -131,22 +171,34 @@ async function syncAccountInsights(conta) {
     const linhas = [];
     const doDia = [];   // o número de hoje de cada post (ver ganhosDiarios)
 
-    await emParalelo(midias, MIDIAS_SIMULTANEAS, async media => {
+    // O que já está guardado: quando cada post foi lido e os números de lá
+    // (a métrica que a Meta não devolver agora fica com o número guardado).
+    const guardados = new Map((await sql`
+      select ig_media_id, synced_at, reach, impressions, video_views, share_count, saved_count, total_interactions
+      from insights where account_id = ${conta.id}`).map(g => [g.igMediaId, g]));
+    const aLer = midias.filter((media, i) => precisaLer(media, i, guardados.get(media.id)?.syncedAt, agora.getTime(), forcar));
+    let parada = null;
+
+    await emParalelo(aLer, MIDIAS_SIMULTANEAS, async media => {
+      if (parada) return;
       try {
         const tipo = media.media_type || 'IMAGE';
+        const antes = guardados.get(media.id) || {};
         const [m, tempo] = await Promise.all([
-          metricasDaMidia(media.id, tipo, token),
+          metricasDaMidia(media.id, token),
           tipo === 'VIDEO' ? tempoAssistido(media.id, token) : { media: null, total: null },
         ]);
 
-        const likeCount = Math.max(media.like_count || 0, m.likes || 0);
-        const commentsCount = Math.max(media.comments_count || 0, m.comments || 0);
-        const shareCount = m.shares || 0;
-        const savedCount = m.saved || 0;
-        const reach = m.reach || 0;
-        const impressions = m.impressions || reach;
-        const videoViews = m.views || 0;
-        const totalInteractions = m.total_interactions || likeCount + commentsCount + shareCount + savedCount;
+        const views = numero(m.views);
+        const reachLido = numero(m.reach);
+        const likeCount = Math.max(media.like_count || 0, numero(m.likes) || 0);
+        const commentsCount = Math.max(media.comments_count || 0, numero(m.comments) || 0);
+        const shareCount = numero(m.shares) ?? antes.shareCount ?? 0;
+        const savedCount = numero(m.saved) ?? antes.savedCount ?? 0;
+        const reach = reachLido ?? antes.reach ?? 0;
+        const impressions = numero(m.impressions) ?? antes.impressions ?? reach;
+        const videoViews = views ?? antes.videoViews ?? 0;
+        const totalInteractions = numero(m.total_interactions) ?? (likeCount + commentsCount + shareCount + savedCount);
         const engagementScore = likeCount + commentsCount * 3 + shareCount * 5 + savedCount * 4
           + Math.floor((videoViews || impressions) * 0.1);
 
@@ -164,15 +216,17 @@ async function syncAccountInsights(conta) {
           avgWatchTimeMs: tempo.media, totalWatchTimeMs: tempo.total, syncedAt: agora,
         });
         if (!temLocal && cdnThumb) miniaturas.push({ cdnThumb, id: media.id });
-        // Só com métricas lidas: leitura que falhou não pode virar "0 views hoje".
-        if (Object.keys(m).length) {
-          doDia.push({ accountId: conta.id, igMediaId: media.id, usuarioId: conta.usuarioId,
-            views: ganhos.viewsDaLinha({ mediaType: tipo, videoViews, impressions, reach }), reach });
+        // O número do dia só com o que a Meta devolveu AGORA: o de outra métrica
+        // (alcance no lugar de views) faria o ganho de amanhã sair errado.
+        if (views !== null || reachLido !== null) {
+          doDia.push({ accountId: conta.id, igMediaId: media.id, usuarioId: conta.usuarioId, views, reach: reachLido });
         }
       } catch (err) {
+        if (ehParaParar(err)) parada = err;
         console.warn(`[InsightSync] ${media.id}: ${err.message}`);
       }
     });
+    if (parada) console.warn(`[InsightSync] @${conta.username} — parou neste ciclo (${parada.message}); segue no próximo`);
 
     /* Uma gravação por lote em vez de uma por mídia: com o banco longe da
        VPS, 200 gravações em sequência eram 200 idas e voltas. */
@@ -205,8 +259,8 @@ async function syncAccountInsights(conta) {
         where insights.ig_media_id = v.id`.catch(() => {});
     }
 
-    console.log(`[InsightSync] @${conta.username} — ${synced}/${midias.length} posts atualizados`);
-    return { synced, total: midias.length };
+    console.log(`[InsightSync] @${conta.username} — ${synced}/${aLer.length} posts lidos (${midias.length} na conta)`);
+    return { synced, total: midias.length, lidos: aLer.length, ...(parada ? { parada: parada.message } : {}) };
   } finally {
     _contasRodando.delete(conta.id);
   }
@@ -220,7 +274,8 @@ async function syncAllInsights(usuarioId = null) {
   try {
     const contas = (await accounts.findMany(usuarioId ? { usuarioId } : {})).filter(c => c.accessToken && c.igUserId);
     await emParalelo(contas, CONTAS_SIMULTANEAS, async conta => {
-      results.push({ username: conta.username, ...(await syncAccountInsights(conta)) });
+      // O botão "Sincronizar" (usuário) lê também os posts antigos lidos há mais de 10 min.
+      results.push({ username: conta.username, ...(await syncAccountInsights(conta, { forcar: !!usuarioId })) });
     });
     if (!usuarioId) await ganhos.limparAntigos().catch(() => {});
     for (const dono of new Set(contas.map(c => c.usuarioId))) {

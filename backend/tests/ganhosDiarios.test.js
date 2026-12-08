@@ -101,6 +101,35 @@ describe('a foto do dia', () => {
     const [linha] = await sql`select views, reach, primeiras_views from insights_do_dia`;
     expect(linha).toEqual({ views: 130, reach: 90, primeirasViews: 100 });
   });
+
+  test('uma leitura menor no mesmo dia não baixa o número (views só sobem)', async () => {
+    const c = await conta('a');
+    await ganhos.registrar([{ accountId: c.id, igMediaId: 'm', usuarioId: banco.DONO_ID, views: 500, reach: 300 }]);
+    await ganhos.registrar([{ accountId: c.id, igMediaId: 'm', usuarioId: banco.DONO_ID, views: 0, reach: 0 }]);
+    const [linha] = await sql`select views, reach from insights_do_dia`;
+    expect(linha).toEqual({ views: 500, reach: 300 });
+  });
+});
+
+describe('leitura ruim no passado', () => {
+  test('um número baixo errado ontem não vira ganho de hoje: a base é o maior antes do período', async () => {
+    const c = await conta('a');
+    await post(c, 'p', { postedAt: diasAtras(5), videoViews: 1050, reach: 600 });
+    await doDia(c, 'p', etiqueta(diasAtras(2)), 1000);
+    await doDia(c, 'p', ontem(), 0); // leitura que falhou e gravou 0
+    const { corpo: g } = await chamar(getMetricasGlobais, { period: 'hoje' });
+    expect(g.views).toBe(50);
+  });
+
+  test('ranking de usuários também ignora o mergulho', async () => {
+    const c = await conta('a');
+    await post(c, 'p', { postedAt: diasAtras(20), videoViews: 1100 });
+    await doDia(c, 'p', etiqueta(diasAtras(2)), 1000);
+    await doDia(c, 'p', ontem(), 0);
+    await doDia(c, 'p', hoje(), 1100);
+    const { corpo: r } = await chamar(getRankingUsuarios);
+    expect(r.items.find(i => i.id === banco.DONO_ID)).toMatchObject({ today: 100 });
+  });
 });
 
 describe('ranking de usuários por ganho', () => {
