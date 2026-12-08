@@ -65,7 +65,7 @@ docker compose up -d --force-recreate --remove-orphans
 docker image prune -f >/dev/null
 
 echo "━━ 6/7 Esperando a API responder (migrações do banco rodam agora)"
-PORTA=$(grep -E "^APP_PORT=" .env 2>/dev/null | cut -d= -f2)
+PORTA=$(grep -E "^APP_PORT=" .env 2>/dev/null | cut -d= -f2 || true)
 SAUDE=""
 for _ in $(seq 1 60); do
   SAUDE=$(curl -fsS "http://127.0.0.1:${PORTA:-3000}/healthz" 2>/dev/null || true)

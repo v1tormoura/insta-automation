@@ -19,7 +19,7 @@ docker image prune -f >/dev/null
 echo
 docker compose ps
 echo
-PORTA=$(grep -E "^APP_PORT=" .env 2>/dev/null | cut -d= -f2)
+PORTA=$(grep -E "^APP_PORT=" .env 2>/dev/null | cut -d= -f2 || true)
 echo "Saúde: $(curl -fsS http://127.0.0.1:${PORTA:-3000}/healthz || echo 'API ainda subindo — veja: docker compose logs -f app')"
 echo "Versão no ar: $VERSAO ($(git log -1 --format=%s))"
 
