@@ -27,6 +27,7 @@ const meta = m => (m?.meta ? Object.entries(m.meta).map(([k, v]) => `${k}=${n(v)
 function relatorio(d, teste) {
   const L = [];
   L.push(`DIAGNÓSTICO ${hora(d.geradoEm)} · fuso ${d.fuso} · hoje ${d.hoje} · medição diária desde ${d.medicaoDiaria?.desde || '—'} (${d.medicaoDiaria?.linhas} linhas)`);
+  L.push(`versão no ar: ${d.servidor?.versao || 'desconhecida (rode ./deploy.sh na VPS)'}${d.servidor?.versaoEm ? ` de ${hora(d.servidor.versaoEm)}` : ''} · servidor no ar desde ${hora(d.servidor?.noArDesde)}`);
   const lista = problemas(d, teste);
   if (lista.length) {
     L.push('');
@@ -157,6 +158,13 @@ export default function Diagnostico() {
           <p className="mt-2 max-w-2xl text-[13.5px] text-muted-foreground">
             O que a Meta responde agora, lado a lado com o que o painel guardou e calculou — e por que um envio não publicou. Copie o relatório e mande para o suporte.
           </p>
+          {dados && (
+            <p className="mt-1.5 text-[12px] text-muted-foreground" data-testid="versao-no-ar">
+              Versão no ar: <strong className="font-mono text-foreground">{dados.servidor?.versao || 'desconhecida'}</strong>
+              {dados.servidor?.versaoEm ? ` · de ${hora(dados.servidor.versaoEm)}` : ''}
+              {dados.servidor?.noArDesde ? ` · servidor no ar desde ${hora(dados.servidor.noArDesde)}` : ''}
+            </p>
+          )}
         </div>
         <div className="ml-auto flex gap-2">
           <Button variant="outline" onClick={ler} disabled={lendo}>{lendo ? <Loader2 className="animate-spin" /> : <RefreshCw />} Ler de novo</Button>

@@ -36,6 +36,8 @@ test('mostra o que a Meta diz agora, o que está guardado e o que foi calculado'
 
   const r = await diag.gerar(banco.DONO_ID);
   const ana = r.contas.find(x => x.username === 'ana');
+  expect(r.servidor).toHaveProperty('versao');   // a versão no ar (deploy.sh)
+  expect(new Date(r.servidor.noArDesde).getTime()).toBeLessThanOrEqual(Date.now());
   expect(ana.seguidores).toMatchObject({ agora: 120, base: { dia: ontem, seguidores: 100, ganho: 20 } });
   expect(ana.posts).toMatchObject({ lidosHoje: 1, viewsGanhasHoje: 300 });
   expect(ana.melhorPost).toMatchObject({ igMediaId: 'p1', publicadoHoje: false, viewsUsadas: 900, ganhoCalculado: 300 });

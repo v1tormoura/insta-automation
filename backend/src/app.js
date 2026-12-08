@@ -59,7 +59,12 @@ app.get('/', (req, res) => {
   const verificacao = process.env.META_DOMAIN_VERIFICATION;
   res.send(`<!DOCTYPE html><html><head>${verificacao ? `<meta name="facebook-domain-verification" content="${verificacao.replace(/[^\w-]/g, '')}" />` : ''}</head><body>API rodando</body></html>`);
 });
-app.get('/healthz', (req, res) => res.json({ ok: true }));
+/* Saúde e a versão no ar (o commit que o deploy.sh subiu): dá para conferir
+   de fora se uma atualização já entrou, sem entrar na VPS. */
+const NO_AR_DESDE = new Date().toISOString();
+app.get('/healthz', (req, res) => res.json({
+  ok: true, versao: process.env.VERSAO || null, versaoEm: process.env.VERSAO_EM || null, noArDesde: NO_AR_DESDE,
+}));
 
 /* Registra o que cada usuário fez (POST/PUT/PATCH/DELETE que deram certo).
    Antes das rotas: escuta o fim da resposta, quando o `auth` já leu o usuário. */

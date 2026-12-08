@@ -23,6 +23,9 @@ services:
     env_file: .env
     environment:
       PUBLIC_URL: https://${DOMAIN:?defina DOMAIN no .env}/api
+      # A versão no ar (deploy.sh exporta): aparece em /api/healthz e no Diagnóstico.
+      VERSAO: ${VERSAO:-}
+      VERSAO_EM: ${VERSAO_EM:-}
       FRONTEND_URL: https://${DOMAIN}
       # Banco na própria VPS. Esta linha tem PRIORIDADE sobre o DATABASE_URL
       # do .env (o Supabase antigo fica ignorado). O backend detecta "@db" como

@@ -262,6 +262,11 @@ async function gerar(usuarioId) {
   envio.envioDiretoDeVideo = process.env.PUBLICAR_POR_URL !== '1';
   return {
     geradoEm: agora.toISOString(), fuso: FUSO, hoje, inicioDoDia: inicio.toISOString(),
+    // A versão no ar (deploy.sh): confirma se a última atualização já entrou.
+    servidor: {
+      versao: process.env.VERSAO || null, versaoEm: process.env.VERSAO_EM || null,
+      noArDesde: new Date(Date.now() - process.uptime() * 1000).toISOString(),
+    },
     medicaoDiaria: { desde: medicao?.desde || null, linhas: medicao?.linhas || 0 },
     contas: saida,
     envios: envio,
