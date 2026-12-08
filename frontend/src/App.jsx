@@ -32,6 +32,7 @@ const telas = {
   ApiMeta: () => import('./pages/ApiMeta'),
   Usuarios: () => import('./pages/Usuarios'),
   Ranking: () => import('./pages/Ranking'),
+  Diagnostico: () => import('./pages/Diagnostico'),
   Fila: () => import('./pages/Fila'),
 };
 
@@ -58,6 +59,7 @@ import Termos from './pages/Termos';
 import Privacidade from './pages/Privacidade';
 const ApiMeta = lazy(telas.ApiMeta);
 const Usuarios = lazy(telas.Usuarios);
+const Diagnostico = lazy(telas.Diagnostico);
 const Ranking = lazy(telas.Ranking);
 const Fila = lazy(telas.Fila);
 import { isAuthenticated, isAdmin } from './services/auth';
@@ -148,6 +150,7 @@ export default function App() {
               <Route path="/accounts"     element={<Accounts />} />
               <Route path="/posts"        element={<Posts />} />
               <Route path="/fila"         element={<Fila />} />
+              <Route path="/diagnostico"  element={<Diagnostico />} />
               <Route path="/scheduler"    element={<Scheduler />} />
               <Route path="/logs"         element={<Logs />} />
               <Route path="/legends"      element={<Legends />} />

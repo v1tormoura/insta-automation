@@ -12,6 +12,15 @@ router.get('/vendas', getVendas);
 router.get('/ranking-usuarios', getRankingUsuarios);
 router.get('/metricas-globais', getMetricasGlobais);
 
+/* Diagnóstico dos números do Instagram, conta por conta e na hora (ver diagnosticoInsights). */
+router.get('/diagnostico-insights', async (req, res) => {
+  try {
+    res.json(await require('../services/diagnosticoInsights').gerar(req.user.id));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 /* Mapa do Dashboard: audiência por estado (demografia oficial da Meta). */
 router.get('/audiencia-estados', async (req, res) => {
   try {

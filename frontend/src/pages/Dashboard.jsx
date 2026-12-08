@@ -1130,7 +1130,7 @@ export default function Dashboard() {
       </Section>
 
       {/* Sempre na tela (o antigo escondia sem contas): sem dados, cada quadro diz o que falta. */}
-      <Section id="dash-instagram" title="Instagram" hint="O que as contas conectadas ganharam, lido na Meta" icon={Instagram} action={<PanelLink to="/performance">Analytics</PanelLink>}>
+      <Section id="dash-instagram" title="Instagram" hint="O que as contas conectadas ganharam, lido na Meta" icon={Instagram} action={<span className="flex items-center gap-3"><PanelLink to="/diagnostico">Diagnóstico</PanelLink><PanelLink to="/performance">Analytics</PanelLink></span>}>
         <GlobalMetrics />
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <RankingPanel data={data} />
