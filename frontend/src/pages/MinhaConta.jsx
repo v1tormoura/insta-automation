@@ -1,497 +1,572 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  User, Camera, Lock, Bell, Palette, Save, Trash2, Check, Info, ShieldCheck,
-} from 'lucide-react';
-import DoisFatores from '../components/DoisFatores';
-import api from '../services/api';
-import PageShell from '../components/PageShell';
-import Toast from '../components/Toast';
-import { EsqueletoLista } from '../components/Estados';
-import { salvar as salvarPreferencias, lidas as lerPreferencias } from '../services/preferencias';
-import { avisarTopo } from '../services/contaDoUsuario';
-
 /**
- * Minha Conta.
+ * Minha Conta — no visual do Nexora antigo (publicador: features/settings/
+ * SettingsPage.tsx): foto de perfil e dados, login em dois fatores,
+ * personalização à esquerda; senha e notificações à direita.
  *
- * ── O que aqui é diferente de toda outra tela do painel
- *
- * A senha. Errar nas outras telas dá trabalho; errar nesta tranca a pessoa
- * fora do próprio painel. Por isso a troca é aditiva no servidor, a senha do
- * ambiente continua valendo como recuperação, e isso é DITO aqui — em vez de a
- * pessoa descobrir por acidente que a senha antiga ainda entra.
- *
- * ── O que está aqui e ainda não faz efeito, dito com essas palavras
- *
- * O idioma. As telas são escritas em português; inglês e espanhol vêm do
- * dicionário aplicado na tela (i18n/tradutor.js). Texto que falte no
- * dicionário aparece em português até ser acrescentado lá.
- *
- * ── Por que os avisos por tipo leem a configuração do Smart Activity
- *
- * Porque é onde eles já moram. Uma segunda cópia dos interruptores neste
- * documento faria os dois lugares divergirem no primeiro clique, e a pessoa
- * teria dois botões para a mesma coisa dizendo coisas diferentes.
+ * A foto é reduzida no navegador (256×256, recorte central, WebP) antes de
+ * subir, como lá: foto de celular (3–8 MB, às vezes HEIC convertido) entra
+ * sem esbarrar no limite de tamanho do servidor.
  */
 
-const AVISOS = [
-  { id: 'contaViews',    rotulo: 'Views da conta',     desc: 'Quando uma conta bate uma marca boa de visualizações no dia — um aviso por conta' },
-  { id: 'postPublicado', rotulo: 'Publicado',          desc: 'Quando uma publicação sai com sucesso' },
-  { id: 'storyViews',    rotulo: 'Views nos stories',  desc: 'Quando um story cruza um marco de visualizações' },
-];
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Bell, BellRing, Camera, Check, Copy, Download, Eye, History, KeyRound, Languages, Loader2, Lock, Moon, Palette, Save, Send, ShieldCheck,
+  ShieldOff, Smartphone, Sparkles, Sun, Trash2, UserRound,
+} from 'lucide-react';
+import api from '../services/api';
+import { avisar } from '../services/avisos';
+import { avisarTopo } from '../services/contaDoUsuario';
+import { salvar as salvarPreferencias, lidas as lerPreferencias } from '../services/preferencias';
+import { notificacaoDoNavegador } from '../services/notificacaoNavegador';
+import { cn } from '../nexora/lib';
+import { Button, Card, Skeleton, UserAvatar } from '../nexora/ui';
+import { Input, Label, Switch } from './presell/partes';
 
-const IDIOMAS = [
-  ['pt', 'Português'],
-  ['en', 'English'],
-  ['es', 'Español'],
-];
+const erroDe = e => e?.response?.data?.error || e?.message || 'Tente de novo.';
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+/** Reduz a foto no navegador (256×256, recorte central) antes de enviar. */
+async function reduzirFoto(arquivo) {
+  if (!arquivo?.type?.startsWith('image/')) throw new Error('Escolha uma imagem (JPG, PNG ou WebP).');
+  const bitmap = await createImageBitmap(arquivo);
+  const lado = Math.min(bitmap.width, bitmap.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Seu navegador não conseguiu preparar a foto.');
+  ctx.drawImage(bitmap, (bitmap.width - lado) / 2, (bitmap.height - lado) / 2, lado, lado, 0, 0, 256, 256);
+  bitmap.close?.();
+  const tipo = canvas.toDataURL('image/webp', 0.85).startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg';
+  return new Promise((ok, falha) => canvas.toBlob(b => (b ? ok(b) : falha(new Error('Não deu para preparar a foto.'))), tipo, 0.85));
+}
 
-export default function MinhaConta() {
-  const [conta, setConta] = useState(null);
-  const [avisos, setAvisos] = useState(null);
-  const [toast, setToast] = useState(null);
+/* ── Peças ─────────────────────────────────────────────────────────────── */
+
+function Secao({ icon: Icon, title, description, children, className }) {
+  return (
+    <Card className={cn('p-5 sm:p-6', className)}>
+      <div className="mb-5 flex items-start gap-3">
+        <span className="nx-icon-tile size-9 rounded-xl"><Icon className="size-4" aria-hidden /></span>
+        <div className="min-w-0 space-y-1">
+          <h2 className="leading-none font-semibold tracking-tight">{title}</h2>
+          {description && <p className="text-sm text-muted-foreground">{description}</p>}
+        </div>
+      </div>
+      <div className="space-y-5">{children}</div>
+    </Card>
+  );
+}
+
+function Linha({ icon: Icon, title, hint, children }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex min-w-0 items-start gap-3">
+        {Icon && <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />}
+        <div className="min-w-0">
+          <p className="text-sm font-medium">{title}</p>
+          {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+        </div>
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  );
+}
+
+const Separador = () => <div className="h-px bg-border" aria-hidden />;
+
+/* ── Perfil ────────────────────────────────────────────────────────────── */
+
+function Perfil({ conta, setConta }) {
+  const [nome, setNome] = useState(conta.nome || '');
+  const [email, setEmail] = useState(conta.email || '');
   const [salvando, setSalvando] = useState('');
-  const arquivoRef = useRef(null);
+  const ref = useRef(null);
+  const mudou = nome.trim() !== (conta.nome || '') || email.trim() !== (conta.email || '');
 
-  /* Campos do formulário separados do que veio do servidor: enquanto se digita,
-     o valor da tela e o gravado são coisas diferentes, e misturá-los faz o
-     campo pular de volta ao antigo a cada resposta que chega. */
-  const [nome, setNome] = useState('');
-  const [email, setEmail] = useState('');
-  const [senha, setSenha] = useState({ atual: '', nova: '', confirmacao: '' });
-
-  const aviso = (type, title, message) => setToast({ type, title, message, id: Date.now() });
-
-  const carregar = useCallback(async () => {
+  const salvar = async () => {
+    setSalvando('dados');
     try {
-      /* As duas em paralelo: são dois documentos independentes, e em série a
-         tela levaria o dobro para aparecer sem nenhum ganho. */
-      const [c, n] = await Promise.all([
-        api.get('/conta'),
-        api.get('/notificacoes/config').catch(() => ({ data: { ativos: {} } })),
-      ]);
-      setConta(c.data);
-      setNome(c.data.nome || '');
-      setEmail(c.data.email || '');
-      setAvisos(n.data.ativos || {});
-    } catch (e) {
-      aviso('error', 'Erro', e.response?.data?.error || 'Não foi possível carregar a conta.');
-    }
-  }, []);
-
-  useEffect(() => { carregar(); }, [carregar]);
-
-  async function salvarPerfil() {
-    setSalvando('perfil');
-    try {
-      const { data } = await api.put('/conta', { nome, email });
-      setConta(data);
+      const { data } = await api.put('/conta', { nome: nome.trim(), email: email.trim() });
+      setConta(c => ({ ...c, ...data }));
       avisarTopo();
-      aviso('success', 'Salvo', 'Nome e e-mail atualizados.');
+      avisar('success', 'Dados salvos.');
     } catch (e) {
-      aviso('error', 'Não deu para salvar', e.response?.data?.error || 'Tente de novo.');
+      avisar('error', 'Não deu para salvar', erroDe(e));
     } finally {
       setSalvando('');
     }
-  }
+  };
 
-  async function trocarSenha() {
-    /* Conferido aqui e no servidor. Aqui para a pessoa consertar sem esperar
-       uma ida à rede; lá porque esta tela pode ser contornada. */
-    if (senha.nova !== senha.confirmacao) {
-      aviso('error', 'A confirmação não bate', 'Digite a nova senha igual nos dois campos.');
-      return;
-    }
-    if (senha.nova.length < (conta?.minimoDaSenha || 8)) {
-      aviso('error', 'Senha curta', `Use pelo menos ${conta?.minimoDaSenha || 8} caracteres.`);
-      return;
-    }
-    setSalvando('senha');
-    try {
-      const { data } = await api.put('/conta/senha', senha);
-      setConta(prev => ({ ...prev, ...data }));
-      setSenha({ atual: '', nova: '', confirmacao: '' });
-      aviso('success', 'Senha trocada', data.aviso || 'A nova senha já vale no próximo login.');
-    } catch (e) {
-      aviso('error', 'Não deu para trocar', e.response?.data?.error || 'Tente de novo.');
-    } finally {
-      setSalvando('');
-    }
-  }
-
-  /* Preferência é gravada no clique, sem botão de salvar. Ela tem efeito
-     imediato na tela: um "Salvar" depois de o tema já ter mudado perguntaria
-     se a pessoa confirma o que está vendo. */
-  async function mudarPreferencia(parcial) {
-    const p = { ...conta.preferencias, ...parcial };
-    setConta(c => ({ ...c, preferencias: p }));
-    salvarPreferencias(p);   // aplica no documento e grava neste navegador
-    try {
-      await api.put('/conta/preferencias', { preferencias: parcial });
-    } catch {
-      /* A tela já mudou e o navegador já lembra. Só a travessia entre
-         aparelhos se perde, e é isso que o recado diz. */
-      aviso('warning', 'Aplicado só neste aparelho',
-        'Não deu para gravar no servidor — outro aparelho vai abrir com a preferência antiga.');
-    }
-  }
-
-  async function mudarPrivacidade(parcial) {
-    const n = { ...conta.notificacoes, ...parcial };
-    setConta(c => ({ ...c, notificacoes: n }));
-    try {
-      await api.put('/conta/preferencias', { notificacoes: parcial });
-    } catch (e) {
-      setConta(c => ({ ...c, notificacoes: conta.notificacoes }));
-      aviso('error', 'Não deu para salvar', e.response?.data?.error || 'Tente de novo.');
-    }
-  }
-
-  async function mudarAviso(id, ligado) {
-    const antes = avisos;
-    setAvisos(a => ({ ...a, [id]: ligado }));
-    try {
-      await api.put('/notificacoes/config', { ativos: { ...avisos, [id]: ligado } });
-    } catch {
-      /* Volta ao que era. Um interruptor que fica ligado na tela e desligado
-         no servidor é a pior das três combinações possíveis. */
-      setAvisos(antes);
-      aviso('error', 'Não deu para salvar', 'O interruptor voltou ao que estava.');
-    }
-  }
-
-  async function enviarFoto(arquivo) {
+  const trocarFoto = async arquivo => {
     if (!arquivo) return;
-    /* Conferido antes de subir. O servidor também recusa — mas fazer a pessoa
-       esperar o upload de 5 MB para ouvir "passa de 2 MB" é gastar o tempo
-       dela para descobrir algo que já se sabia aqui. */
-    if (arquivo.size > 2 * 1024 * 1024) {
-      aviso('error', 'Imagem grande', 'O limite é 2 MB. Esta tem '
-        + (arquivo.size / 1024 / 1024).toFixed(1) + ' MB.');
-      return;
-    }
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(arquivo.type)) {
-      aviso('error', 'Formato não aceito', 'Use JPG, PNG ou WebP.');
-      return;
-    }
-
     setSalvando('foto');
     try {
+      const reduzida = await reduzirFoto(arquivo);
       const corpo = new FormData();
-      corpo.append('foto', arquivo);
+      corpo.append('foto', reduzida, reduzida.type === 'image/webp' ? 'foto.webp' : 'foto.jpg');
       const { data } = await api.post('/conta/foto', corpo);
       setConta(c => ({ ...c, avatar: data.avatar }));
       avisarTopo();
-      aviso('success', 'Foto trocada', 'Já aparece na barra do topo.');
+      avisar('success', 'Foto atualizada.');
     } catch (e) {
-      aviso('error', 'Não deu para enviar', e.response?.data?.error || 'Tente de novo.');
+      avisar('error', 'Não deu para trocar a foto', erroDe(e));
     } finally {
       setSalvando('');
-      /* Limpa o input: sem isto, escolher o MESMO arquivo de novo não dispara
-         `change`, e a tentativa depois de um erro não faria nada. */
-      if (arquivoRef.current) arquivoRef.current.value = '';
+      if (ref.current) ref.current.value = '';
     }
-  }
+  };
 
-  async function removerFoto() {
+  const removerFoto = async () => {
     setSalvando('foto');
     try {
       await api.delete('/conta/foto');
       setConta(c => ({ ...c, avatar: '' }));
       avisarTopo();
+      avisar('success', 'Foto removida.');
     } catch (e) {
-      aviso('error', 'Não deu para remover', e.response?.data?.error || 'Tente de novo.');
+      avisar('error', 'Não deu para remover', erroDe(e));
     } finally {
       setSalvando('');
     }
-  }
-
-  const iniciais = (nome || 'Eu').trim().split(/\s+/).slice(0, 2)
-    .map(p => p[0]).join('').toUpperCase() || 'EU';
+  };
 
   return (
-    <PageShell
-      icon={<User size={18} />}
-      title="Minha Conta"
-      subtitle="Seus dados, sua senha e como o painel se comporta"
-      accent="cyan"
-    >
-      {!conta ? <EsqueletoLista itens={3} /> : (
-        <div style={{ display: 'grid', gap: 'var(--mf-4)',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', alignItems: 'start' }}>
-
-          {/* ── Foto e nome ── */}
-          <Painel icone={<Camera size={13} />} titulo="Foto de perfil">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--mf-4)', flexWrap: 'wrap' }}>
-              <span style={{ width: 68, height: 68, flexShrink: 0, borderRadius: 'var(--mf-r-full)',
-                overflow: 'hidden', display: 'grid', placeItems: 'center',
-                background: 'linear-gradient(135deg, var(--mf-primary-500), var(--mf-accent-500))',
-                color: 'var(--mf-primary-fg)', fontWeight: 800, fontSize: 'var(--mf-t-h2)' }}>
-                {conta.avatar
-                  ? <img src={`${API}${conta.avatar}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  : iniciais}
-              </span>
-
-              <div style={{ display: 'grid', gap: 6, minWidth: 0 }}>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  <button className="btn-primary" disabled={salvando === 'foto'}
-                    onClick={() => arquivoRef.current?.click()}
-                    style={{ padding: '7px 14px', fontSize: 'var(--mf-t-xs)' }}>
-                    {salvando === 'foto' ? 'Enviando…' : 'Escolher imagem'}
-                  </button>
-                  {conta.avatar && (
-                    <button className="btn-ghost" disabled={salvando === 'foto'} onClick={removerFoto}
-                      style={{ padding: '7px 12px', fontSize: 'var(--mf-t-xs)',
-                               display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                      <Trash2 size={12} /> Remover
-                    </button>
-                  )}
-                </div>
-                <span style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)' }}>
-                  JPG, PNG ou WebP — até 2 MB.
-                </span>
-              </div>
-
-              <input ref={arquivoRef} type="file" hidden accept="image/jpeg,image/png,image/webp"
-                onChange={e => enviarFoto(e.target.files?.[0])} />
-            </div>
-
-            <Campo rotulo="Nome" style={{ marginTop: 'var(--mf-4)' }}>
-              <input className="inp" value={nome} maxLength={80}
-                onChange={e => setNome(e.target.value)} placeholder="Como você quer ser chamado" />
-            </Campo>
-
-            <Campo rotulo="E-mail cadastrado">
-              <input className="inp" type="email" value={email} maxLength={160}
-                onChange={e => setEmail(e.target.value)} placeholder="voce@exemplo.com" />
-            </Campo>
-            {/* Dito porque a suposição natural é a oposta: um campo de e-mail
-                num painel normalmente serve para recuperar a senha. */}
-            <Nota>
-              {conta?.papel === 'admin'
-                ? 'O endereço é guardado para registro — você entra pelo usuário do servidor. O painel não envia e-mail.'
-                : 'É com este e-mail que você entra — e é para ele que vai o link de "Esqueci minha senha" na tela de login.'}
-            </Nota>
-
-            <button className="btn-primary" onClick={salvarPerfil} disabled={salvando === 'perfil'}
-              style={{ marginTop: 'var(--mf-4)', width: '100%',
-                       display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-              <Save size={13} /> {salvando === 'perfil' ? 'Salvando…' : 'Salvar dados'}
-            </button>
-          </Painel>
-
-          {/* ── Senha ── */}
-          <Painel icone={<Lock size={13} />} titulo="Trocar senha">
-            <Campo rotulo="Senha atual">
-              <input className="inp" type="password" autoComplete="current-password"
-                value={senha.atual} onChange={e => setSenha(s => ({ ...s, atual: e.target.value }))} />
-            </Campo>
-            <Campo rotulo="Nova senha">
-              <input className="inp" type="password" autoComplete="new-password"
-                value={senha.nova} onChange={e => setSenha(s => ({ ...s, nova: e.target.value }))} />
-            </Campo>
-            <Campo rotulo="Confirmar nova senha">
-              <input className="inp" type="password" autoComplete="new-password"
-                value={senha.confirmacao}
-                onChange={e => setSenha(s => ({ ...s, confirmacao: e.target.value }))} />
-            </Campo>
-
-            <span style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)' }}>
-              Mínimo de {conta.minimoDaSenha} caracteres.
-              {conta.senhaTrocadaEm && ` Trocada em ${new Date(conta.senhaTrocadaEm).toLocaleDateString('pt-BR')}.`}
-            </span>
-
-            <button className="btn-primary" onClick={trocarSenha}
-              disabled={salvando === 'senha' || !senha.atual || !senha.nova}
-              style={{ marginTop: 'var(--mf-3)', width: '100%',
-                       display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-              <Lock size={13} /> {salvando === 'senha' ? 'Trocando…' : 'Trocar senha'}
-            </button>
-
-            {/* O aviso mais importante desta tela. Uma troca de senha que deixa
-                a antiga funcionando sem dizer é pior que não trocar. */}
-            {conta.senhaDoAmbienteAtiva && (
-              <div style={{ marginTop: 'var(--mf-3)', padding: '10px 12px',
-                borderRadius: 'var(--mf-r-md)', lineHeight: 1.65,
-                background: 'color-mix(in oklch, var(--mf-warning-500) 9%, transparent)',
-                border: '1px solid color-mix(in oklch, var(--mf-warning-500) 26%, transparent)',
-                color: 'var(--mf-warning-500)', fontSize: 'var(--mf-t-nano)' }}>
-                A senha de <code>AUTH_PASSWORD</code> continua entrando, como recuperação —
-                é ela que evita ficar trancado para fora se o banco cair. Para desativá-la,
-                troque-a no <code>.env</code> do servidor e reinicie o backend.
-              </div>
-            )}
-          </Painel>
-
-          {/* ── Dois fatores ── */}
-          <Painel icone={<ShieldCheck size={13} />} titulo="Login em dois fatores">
-            <DoisFatores aviso={aviso} />
-          </Painel>
-
-          {/* ── Notificações ── */}
-          <Painel icone={<Bell size={13} />} titulo="Notificações">
-            {AVISOS.map(a => (
-              <Interruptor key={a.id} rotulo={a.rotulo} desc={a.desc}
-                ligado={!!avisos?.[a.id]}
-                onChange={v => mudarAviso(a.id, v)} />
-            ))}
-
-            <div style={{ height: 1, background: 'var(--mf-border)', margin: 'var(--mf-3) 0' }} />
-
-            {/* Estes dois não são enfeite de interface: desligados, o texto da
-                notificação sai com `sua conta` e `•••` no lugar do @ e do
-                número — na Central e no aviso do celular. */}
-            <Interruptor rotulo="Mostrar nome na notificação"
-              desc="O @ da conta aparece no texto do aviso"
-              ligado={conta.notificacoes.mostrarNome}
-              onChange={v => mudarPrivacidade({ mostrarNome: v })} />
-            <Interruptor rotulo="Mostrar valor na notificação"
-              desc="Visualizações, curtidas e alcance aparecem no texto"
-              ligado={conta.notificacoes.mostrarValor}
-              onChange={v => mudarPrivacidade({ mostrarValor: v })} />
-
-            <Nota>
-              O aviso aparece na tela de bloqueio do celular, onde quem estiver perto
-              lê. Desligar troca o dado por um termo genérico antes de a mensagem
-              ser montada — não esconde depois.
-            </Nota>
-          </Painel>
-
-          {/* ── Aparência ── */}
-          <Painel icone={<Palette size={13} />} titulo="Personalização & Aparência">
-            <Campo rotulo="Tema">
-              <Escolha valor={conta.preferencias.tema}
-                opcoes={[['escuro', 'Escuro'], ['claro', 'Claro']]}
-                onChange={v => mudarPreferencia({ tema: v })} />
-            </Campo>
-
-            <Campo rotulo="Idioma">
-              <Escolha valor={conta.preferencias.idioma || lerPreferencias().idioma} opcoes={IDIOMAS}
-                onChange={v => mudarPreferencia({ idioma: v })} />
-            </Campo>
-            <Nota>
-              O painel inteiro muda para o idioma escolhido, na hora. A escolha fica
-              guardada na sua conta.
-            </Nota>
-
-            <Campo rotulo="Animação de fundo" style={{ marginTop: 'var(--mf-4)' }}>
-              <Escolha valor={conta.preferencias.fundoAnimado ? 'on' : 'off'}
-                opcoes={[['on', 'Ligada'], ['off', 'Desligada']]}
-                onChange={v => mudarPreferencia({ fundoAnimado: v === 'on' })} />
-            </Campo>
-            <Nota>
-              Filamentos de energia e partículas que derivam devagar atrás do
-              conteúdo, num ciclo longo para não competir com a leitura. Desligada, o
-              desenho continua — só para de se mover. Quem já pediu menos movimento
-              ao sistema operacional recebe o fundo parado de qualquer forma, e numa
-              aba escondida nada é desenhado.
-            </Nota>
-          </Painel>
+    <Secao icon={UserRound} title="Foto de perfil e dados" description="Como você aparece no painel e com que e-mail entra.">
+      <div className="flex items-center gap-4">
+        <div className="relative">
+          <UserAvatar user={{ name: conta.nome, avatarUrl: conta.avatar }} className="size-20 text-xl" />
+          <button
+            type="button"
+            onClick={() => ref.current?.click()}
+            className="absolute -right-1 -bottom-1 grid size-8 place-items-center rounded-full border-2 border-card bg-primary text-primary-foreground shadow-[var(--nx-glow-primary)]"
+            aria-label="Alterar foto de perfil"
+          >
+            {salvando === 'foto' ? <Loader2 className="size-4 animate-spin" /> : <Camera className="size-4" />}
+          </button>
         </div>
+        <div className="space-y-1.5">
+          <p className="text-sm font-medium">Foto de perfil</p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" disabled={salvando === 'foto'} onClick={() => ref.current?.click()}>Alterar foto</Button>
+            {conta.avatar && <Button size="sm" variant="ghost" disabled={salvando === 'foto'} onClick={removerFoto}><Trash2 /> Remover</Button>}
+          </div>
+          <p className="text-[11.5px] text-muted-foreground">Qualquer foto: ela é recortada e reduzida antes de subir.</p>
+          <input ref={ref} type="file" accept="image/*" hidden data-testid="avatar-input" onChange={e => trocarFoto(e.target.files?.[0])} />
+        </div>
+      </div>
+      <Separador />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-2">
+          <Label htmlFor="mc-nome">Nome</Label>
+          <Input id="mc-nome" value={nome} onChange={e => setNome(e.target.value)} maxLength={80} />
+          <p className="text-[11.5px] text-muted-foreground">Pode ser um apelido: é o nome do topo do painel e do ranking de usuários.</p>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="mc-email">E-mail cadastrado</Label>
+          <Input id="mc-email" type="email" value={email} onChange={e => setEmail(e.target.value)} maxLength={160} autoComplete="email" />
+        </div>
+        <p className="text-xs text-muted-foreground sm:col-span-2">
+          {conta.papel === 'admin'
+            ? 'O administrador entra pelo usuário do servidor; o e-mail fica guardado para registro.'
+            : 'É com este e-mail que você entra — e é para ele que vai o link de “Esqueci minha senha”.'}
+        </p>
+      </div>
+      <div className="flex justify-end">
+        <Button disabled={!mudou || nome.trim().length < 2 || salvando === 'dados'} onClick={salvar}>
+          {salvando === 'dados' ? <Loader2 className="animate-spin" /> : <Save />} Salvar dados
+        </Button>
+      </div>
+    </Secao>
+  );
+}
+
+/* ── Senha ─────────────────────────────────────────────────────────────── */
+
+function Senha({ conta, setConta }) {
+  const [atual, setAtual] = useState('');
+  const [nova, setNova] = useState('');
+  const [de_novo, setDeNovo] = useState('');
+  const [salvando, setSalvando] = useState(false);
+  const minimo = conta.minimoDaSenha || 8;
+  const curta = nova.length > 0 && nova.length < minimo;
+  const diferente = de_novo.length > 0 && de_novo !== nova;
+
+  const trocar = async () => {
+    setSalvando(true);
+    try {
+      const { data } = await api.put('/conta/senha', { atual, nova, confirmacao: de_novo });
+      setConta(c => ({ ...c, ...data }));
+      setAtual(''); setNova(''); setDeNovo('');
+      avisar('success', 'Senha trocada.', data.aviso || 'A nova senha já vale no próximo login.');
+    } catch (e) {
+      avisar('error', 'Não deu para trocar', erroDe(e));
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  return (
+    <Secao icon={Lock} title="Trocar senha" description="Confirme a senha atual e escolha a nova.">
+      <div className="space-y-3">
+        <div className="space-y-2">
+          <Label htmlFor="mc-atual">Senha atual</Label>
+          <Input id="mc-atual" type="password" autoComplete="current-password" value={atual} onChange={e => setAtual(e.target.value)} />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="mc-nova">Nova senha</Label>
+          <Input id="mc-nova" type="password" autoComplete="new-password" value={nova} onChange={e => setNova(e.target.value)} aria-invalid={curta} />
+          {curta && <p className="text-xs text-destructive">Muito curta.</p>}
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="mc-nova2">Confirmar nova senha</Label>
+          <Input id="mc-nova2" type="password" autoComplete="new-password" value={de_novo} onChange={e => setDeNovo(e.target.value)} aria-invalid={diferente} />
+          {diferente && <p className="text-xs text-destructive">As senhas não são iguais.</p>}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Mínimo de {minimo} caracteres. Sua sessão continua aberta neste aparelho.
+          {conta.senhaTrocadaEm && ` Trocada em ${new Date(conta.senhaTrocadaEm).toLocaleDateString('pt-BR')}.`}
+        </p>
+      </div>
+      <Button className="w-full" disabled={!atual || nova.length < minimo || nova !== de_novo || salvando} onClick={trocar}>
+        {salvando ? <Loader2 className="animate-spin" /> : <KeyRound />} Trocar senha
+      </Button>
+      {conta.senhaDoAmbienteAtiva && (
+        <p className="rounded-xl border border-warning/30 bg-warning/10 p-3 text-xs leading-relaxed text-warning">
+          A senha de <code>AUTH_PASSWORD</code> continua entrando, como recuperação — é ela que evita ficar trancado para fora se o banco cair. Para
+          desativá-la, troque-a no <code>.env</code> do servidor e reinicie o backend.
+        </p>
       )}
-
-      <Toast toast={toast} onClose={() => setToast(null)} />
-    </PageShell>
+    </Secao>
   );
 }
 
-/* ── Peças ────────────────────────────────────────────────────────────────── */
+/* ── Dois fatores ──────────────────────────────────────────────────────── */
 
-function Painel({ icone, titulo, children }) {
+function DoisFatores() {
+  const [estado, setEstado] = useState(null);
+  const [config, setConfig] = useState(null);
+  const [codigos, setCodigos] = useState(null);
+  const [codigo, setCodigo] = useState('');
+  const [senha, setSenha] = useState('');
+  const [desligando, setDesligando] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+
+  useEffect(() => { api.get('/conta/2fa').then(r => setEstado(r.data)).catch(() => setEstado({ ativo: false })); }, []);
+
+  const chamar = async fn => {
+    setOcupado(true);
+    try { await fn(); } catch (e) { avisar('error', 'Não deu certo', erroDe(e)); } finally { setOcupado(false); }
+  };
+  const iniciar = () => chamar(async () => { const r = await api.post('/conta/2fa/iniciar'); setConfig(r.data); setCodigo(''); });
+  const ativar = () => chamar(async () => {
+    const r = await api.post('/conta/2fa/ativar', { codigo });
+    const { codigos: c, ...resto } = r.data;
+    setEstado(resto); setCodigos(c); setConfig(null); setCodigo('');
+    avisar('success', 'Login em duas etapas ativado.', 'Guarde os códigos de reserva.');
+  });
+  const desativar = () => chamar(async () => {
+    const r = await api.post('/conta/2fa/desativar', { senha, codigo });
+    setEstado(r.data); setDesligando(false); setSenha(''); setCodigo(''); setCodigos(null);
+    avisar('success', 'Login em duas etapas desativado.');
+  });
+  const novaReserva = () => chamar(async () => {
+    const r = await api.post('/conta/2fa/reserva', { codigo });
+    const { codigos: c, ...resto } = r.data;
+    setEstado(resto); setCodigos(c); setCodigo('');
+  });
+
+  const texto = codigos ? `Códigos de reserva — Nexora\n${codigos.join('\n')}\n\nCada um vale uma vez.` : '';
+  const baixar = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([texto], { type: 'text/plain' }));
+    a.download = 'nexora-codigos-de-reserva.txt';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const campoCodigo = (
+    <Input inputMode="numeric" autoComplete="one-time-code" placeholder="Código de 6 dígitos" value={codigo} onChange={e => setCodigo(e.target.value)} maxLength={12} className="font-mono tracking-widest" />
+  );
+
   return (
-    <section className="mf-card" style={{ minWidth: 0 }}>
-      <div className="mf-card__head">
-        <div className="mf-row" style={{ gap: 'var(--mf-2)', minWidth: 0 }}>
-          <span style={{ color: 'var(--mf-mod, var(--mf-accent-500))', display: 'grid', placeItems: 'center' }}>
-            {icone}
+    <Secao icon={ShieldCheck} title="Login em dois fatores" description="Um código do celular além da senha, e o histórico de acessos.">
+      {!estado ? <Skeleton className="h-10 rounded-xl" /> : (
+        <>
+          <Linha
+            icon={Smartphone}
+            title="Login em dois fatores"
+            hint={estado.ativo ? `Ativo: pedimos o código do app autenticador · ${estado.reservaRestante ?? 0} código(s) de reserva sobrando.` : 'Proteja a conta com um código do celular além da senha.'}
+          >
+            <Switch checked={!!estado.ativo} disabled={ocupado} label="Login em dois fatores" onChange={on => (on ? iniciar() : setDesligando(true))} />
+          </Linha>
+
+          {codigos && (
+            <div className="space-y-2 rounded-xl border border-warning/30 bg-warning/10 p-3">
+              <p className="text-xs font-semibold text-warning">Guarde estes códigos agora — eles não aparecem de novo</p>
+              <div className="grid grid-cols-2 gap-1 font-mono text-xs">{codigos.map(c => <span key={c}>{c}</span>)}</div>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={() => navigator.clipboard?.writeText(texto).then(() => avisar('success', 'Copiado.'))}><Copy /> Copiar</Button>
+                <Button size="sm" variant="outline" onClick={baixar}><Download /> Baixar .txt</Button>
+                <Button size="sm" variant="ghost" onClick={() => setCodigos(null)}>Já guardei</Button>
+              </div>
+            </div>
+          )}
+
+          {config && (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">1. No app autenticador (Google Authenticator, Authy, 1Password…), toque em + e leia o QR code:</p>
+              <div className="w-fit rounded-2xl bg-white p-3"><img src={config.qr} alt="QR code para o app autenticador" className="size-44" /></div>
+              <div className="flex items-center gap-2 rounded-xl border bg-surface-2/40 px-3 py-2">
+                <code className="min-w-0 flex-1 truncate font-mono text-xs">{config.segredo}</code>
+                <Button size="icon-sm" variant="ghost" aria-label="Copiar chave" onClick={() => navigator.clipboard?.writeText(config.segredo).then(() => avisar('success', 'Chave copiada.'))}><Copy /></Button>
+              </div>
+              <p className="text-sm text-muted-foreground">2. Digite o código que o app mostra:</p>
+              {campoCodigo}
+              <div className="flex gap-2">
+                <Button className="flex-1" disabled={ocupado || codigo.replace(/\D/g, '').length !== 6} onClick={ativar}><Check /> Confirmar e ativar</Button>
+                <Button variant="ghost" onClick={() => setConfig(null)}>Cancelar</Button>
+              </div>
+            </div>
+          )}
+
+          {estado.ativo && desligando && (
+            <div className="space-y-2">
+              <Input type="password" autoComplete="current-password" placeholder="Sua senha" value={senha} onChange={e => setSenha(e.target.value)} />
+              {campoCodigo}
+              <div className="flex gap-2">
+                <Button className="flex-1" disabled={ocupado || !senha || !codigo} onClick={desativar}><ShieldOff /> Desligar dois fatores</Button>
+                <Button variant="ghost" onClick={() => setDesligando(false)}>Cancelar</Button>
+              </div>
+              <p className="text-xs text-muted-foreground">Vale o código do app ou um de reserva.</p>
+            </div>
+          )}
+
+          {estado.ativo && !desligando && !codigos && (
+            <div className="space-y-2">
+              {campoCodigo}
+              <Button size="sm" variant="outline" disabled={ocupado || !codigo} onClick={novaReserva}><KeyRound /> Gerar códigos de reserva novos</Button>
+            </div>
+          )}
+
+          <Separador />
+          <Linha icon={History} title="Atividade da conta" hint="Logins e ações feitas no painel.">
+            <Link to="/atividade" className="inline-flex h-8 items-center rounded-lg border bg-card/70 px-3 text-[13px] font-semibold transition hover:border-primary/50 hover:bg-primary/10">Ver atividade</Link>
+          </Linha>
+        </>
+      )}
+    </Secao>
+  );
+}
+
+/* ── Notificações ──────────────────────────────────────────────────────── */
+
+const AVISOS_RAPIDOS = [
+  { id: 'contaViews', title: 'Views da conta', hint: 'Quando uma conta bate uma marca boa de visualizações no dia' },
+  { id: 'postPublicado', title: 'Publicado', hint: 'Quando cada publicação sai no Instagram' },
+  { id: 'storyViews', title: 'Views nos stories', hint: 'Quando um story cruza um marco de visualizações' },
+];
+
+function Aparelho() {
+  const [estado, setEstado] = useState(null);
+  const [ligado, setLigado] = useState(() => notificacaoDoNavegador.ligada() && notificacaoDoNavegador.permissao() === 'granted');
+  const [diagnostico] = useState(() => notificacaoDoNavegador.diagnostico());
+  const [ocupado, setOcupado] = useState('');
+  const ler = useCallback(async () => { try { setEstado(await notificacaoDoNavegador.estadoLocal()); } catch { setEstado(null); } }, []);
+  useEffect(() => { ler(); }, [ler]);
+
+  const alternar = async v => {
+    setOcupado('ligar');
+    try {
+      if (!v) {
+        await notificacaoDoNavegador.desligar();
+        setLigado(false);
+        avisar('success', 'Notificações desligadas neste aparelho.');
+      } else {
+        const r = await notificacaoDoNavegador.ligar();
+        setLigado(r.ok);
+        avisar(r.ok ? 'success' : 'warning', r.ok ? 'Notificações ativadas neste aparelho.' : 'Não foi possível ativar', r.ok ? '' : r.texto);
+      }
+      await ler();
+    } finally {
+      setOcupado('');
+    }
+  };
+
+  const testar = async () => {
+    setOcupado('teste');
+    try {
+      const { data } = await api.post('/notificacoes/push/testar', { metrica: 'contaViews' });
+      avisar(data.enviados ? 'success' : 'warning', data.enviados ? 'Teste enviado. Deve chegar em segundos.' : 'Nenhum aparelho recebeu.', data.enviados ? '' : 'Desligue e ligue de novo aqui.');
+    } catch (e) {
+      avisar('error', 'Não deu para enviar', erroDe(e));
+    } finally {
+      setOcupado('');
+    }
+  };
+
+  const status = !diagnostico.pode ? diagnostico.texto : ligado ? 'Ativas neste aparelho.' : 'Desligadas neste aparelho.';
+  return (
+    <div className="space-y-3 rounded-2xl border bg-gradient-to-br from-primary/10 via-transparent to-transparent p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <span className={cn('grid size-9 shrink-0 place-items-center rounded-full', ligado ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground')}>
+            <BellRing className="size-4" aria-hidden />
           </span>
-          <span style={{ fontSize: 'var(--mf-t-h2)', fontWeight: 800 }}>{titulo}</span>
+          <div>
+            <p className="text-sm font-semibold">Notificações neste aparelho</p>
+            <p className="text-xs text-muted-foreground">{status}</p>
+            {estado?.servidor?.total > 0 && <p className="mt-0.5 text-[11px] text-muted-foreground">{estado.servidor.total} aparelho(s) recebendo avisos.</p>}
+          </div>
         </div>
+        <Switch checked={ligado} disabled={!diagnostico.pode || !!ocupado} label="Notificações neste aparelho" onChange={alternar} />
       </div>
-      <div style={{ padding: '0 var(--mf-4) var(--mf-4)', display: 'grid', gap: 'var(--mf-2)' }}>
-        {children}
-      </div>
-    </section>
-  );
-}
-
-function Campo({ rotulo, children, style }) {
-  return (
-    <label style={{ display: 'block', minWidth: 0, ...style }}>
-      <span style={{ display: 'block', marginBottom: 6, fontSize: 'var(--mf-t-nano)',
-        fontWeight: 700, color: 'var(--mf-text-3)', letterSpacing: '.06em',
-        textTransform: 'uppercase' }}>{rotulo}</span>
-      {children}
-    </label>
-  );
-}
-
-function Nota({ children }) {
-  return (
-    <div style={{ display: 'flex', gap: 7, alignItems: 'flex-start',
-      fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', lineHeight: 1.65 }}>
-      <Info size={12} style={{ flexShrink: 0, marginTop: 2 }} />
-      <span style={{ minWidth: 0 }}>{children}</span>
+      {ligado && (
+        <Button size="sm" variant="outline" disabled={!!ocupado} onClick={testar}>
+          {ocupado === 'teste' ? <Loader2 className="animate-spin" /> : <Send />} Enviar notificação de teste
+        </Button>
+      )}
     </div>
   );
 }
 
-/**
- * Interruptor com rótulo e explicação.
- *
- * `<input type="checkbox">` de verdade por baixo, escondido: o desenho é
- * próprio, e o comportamento — foco pelo teclado, espaço para alternar,
- * leitor de tela — é o do navegador. Um `<div onClick>` perde os três.
- */
-function Interruptor({ rotulo, desc, ligado, onChange }) {
+function Notificacoes({ conta, setConta }) {
+  const [ativos, setAtivos] = useState(null);
+  useEffect(() => { api.get('/notificacoes/config').then(r => setAtivos(r.data.ativos || {})).catch(() => setAtivos({})); }, []);
+
+  const mudarAviso = async (id, v) => {
+    const antes = ativos;
+    setAtivos(a => ({ ...a, [id]: v }));
+    try { await api.put('/notificacoes/config', { ativos: { ...antes, [id]: v } }); }
+    catch { setAtivos(antes); avisar('error', 'Não deu para salvar', 'O interruptor voltou ao que estava.'); }
+  };
+  const mudarPrivacidade = async parcial => {
+    const antes = conta.notificacoes;
+    setConta(c => ({ ...c, notificacoes: { ...c.notificacoes, ...parcial } }));
+    try { await api.put('/conta/preferencias', { notificacoes: parcial }); }
+    catch (e) { setConta(c => ({ ...c, notificacoes: antes })); avisar('error', 'Não deu para salvar', erroDe(e)); }
+  };
+
   return (
-    <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer',
-      padding: '7px 0', minWidth: 0 }}>
-      <input type="checkbox" checked={!!ligado} onChange={e => onChange(e.target.checked)}
-        style={{ position: 'absolute', opacity: 0, width: 1, height: 1 }} />
-      <span aria-hidden="true" style={{
-        width: 34, height: 19, flexShrink: 0, marginTop: 1, borderRadius: 'var(--mf-r-full)',
-        padding: 2, display: 'flex', transition: 'background .18s',
-        background: ligado ? 'var(--mf-primary-500)' : 'var(--mf-surface-3)',
-        border: `1px solid ${ligado ? 'transparent' : 'var(--mf-border)'}`,
-        justifyContent: ligado ? 'flex-end' : 'flex-start',
-      }}>
-        <span style={{ width: 13, height: 13, borderRadius: 'var(--mf-r-full)',
-          background: ligado ? 'var(--mf-primary-fg)' : 'var(--mf-text-3)',
-          display: 'grid', placeItems: 'center' }}>
-          {ligado && <Check size={9} style={{ color: 'var(--mf-primary-500)' }} />}
-        </span>
-      </span>
-      <span style={{ minWidth: 0 }}>
-        <span style={{ display: 'block', fontSize: 'var(--mf-t-xs)', fontWeight: 650,
-          color: 'var(--mf-text-2)' }}>{rotulo}</span>
-        {desc && (
-          <span style={{ display: 'block', fontSize: 'var(--mf-t-nano)',
-            color: 'var(--mf-text-3)', marginTop: 2, lineHeight: 1.55 }}>{desc}</span>
-        )}
-      </span>
-    </label>
+    <Secao icon={Bell} title="Notificações" description="Os principais avisos. Textos e os outros avisos ficam em Notificações → Configurar.">
+      <Aparelho />
+      <div className="space-y-4">
+        {AVISOS_RAPIDOS.map(a => (
+          <Linha key={a.id} title={a.title} hint={a.hint}>
+            <Switch checked={!!ativos?.[a.id]} disabled={!ativos} label={a.title} onChange={v => mudarAviso(a.id, v)} />
+          </Linha>
+        ))}
+      </div>
+      <Separador />
+      <div className="space-y-4">
+        <Linha icon={Eye} title="Mostrar nome na notificação" hint="O @ da conta aparece no texto do aviso">
+          <Switch checked={conta.notificacoes?.mostrarNome !== false} label="Mostrar nome na notificação" onChange={v => mudarPrivacidade({ mostrarNome: v })} />
+        </Linha>
+        <Linha icon={Eye} title="Mostrar valor na notificação" hint="Visualizações, curtidas e alcance aparecem no texto">
+          <Switch checked={conta.notificacoes?.mostrarValor !== false} label="Mostrar valor na notificação" onChange={v => mudarPrivacidade({ mostrarValor: v })} />
+        </Linha>
+        <p className="flex items-start gap-2 rounded-xl bg-muted/40 p-3 text-xs text-muted-foreground">
+          <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden /> O aviso aparece na tela de bloqueio do celular, onde quem estiver perto lê. Desligar troca o dado por um termo genérico antes de a mensagem ser montada — não esconde depois.
+        </p>
+      </div>
+      <Link to="/settings/notificacoes" className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-xl border bg-card/70 text-sm font-semibold transition hover:border-primary/50 hover:bg-primary/10">
+        <Sparkles className="size-4" aria-hidden /> Configurar todos os avisos
+      </Link>
+    </Secao>
   );
 }
 
-/** Segmentos exclusivos. Radio de verdade por baixo, pelo mesmo motivo. */
-function Escolha({ valor, opcoes, onChange }) {
+/* ── Personalização ────────────────────────────────────────────────────── */
+
+const TEMAS = [
+  { id: 'escuro', label: 'Escuro', icon: Moon },
+  { id: 'claro', label: 'Claro', icon: Sun },
+];
+const IDIOMAS = [['pt', 'Português (BR)'], ['en', 'English'], ['es', 'Español']];
+
+function Personalizacao({ conta, setConta }) {
+  const pref = conta.preferencias || {};
+  const mudar = async parcial => {
+    const p = { ...pref, ...parcial };
+    setConta(c => ({ ...c, preferencias: p }));
+    salvarPreferencias(p);
+    try { await api.put('/conta/preferencias', { preferencias: parcial }); }
+    catch { avisar('warning', 'Aplicado só neste aparelho', 'Não deu para gravar no servidor — outro aparelho vai abrir com a preferência antiga.'); }
+  };
+  const botao = (ativo, conteudo, onClick, key) => (
+    <button
+      key={key}
+      type="button"
+      aria-pressed={ativo}
+      onClick={onClick}
+      className={cn('flex flex-col items-center gap-1.5 rounded-xl border p-3 text-xs font-medium transition', ativo ? 'border-primary bg-primary/10 text-primary shadow-[var(--nx-glow-primary)]' : 'hover:bg-muted/50')}
+    >
+      {conteudo}
+    </button>
+  );
   return (
-    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-      {opcoes.map(([v, r]) => {
-        const ativo = valor === v;
-        return (
-          <button key={v} onClick={() => onChange(v)} aria-pressed={ativo}
-            style={{
-              padding: '7px 15px', borderRadius: 'var(--mf-r-md)', cursor: 'pointer',
-              fontSize: 'var(--mf-t-xs)', fontWeight: 700,
-              background: ativo ? 'color-mix(in oklch, var(--mf-primary-500) 14%, transparent)' : 'transparent',
-              color: ativo ? 'var(--mf-primary-500)' : 'var(--mf-text-3)',
-              border: `1px solid ${ativo ? 'color-mix(in oklch, var(--mf-primary-500) 40%, transparent)' : 'var(--mf-border)'}`,
-            }}>{r}</button>
-        );
-      })}
+    <Secao icon={Palette} title="Personalização & Aparência">
+      <div className="space-y-2">
+        <p className="text-sm font-medium">Tema</p>
+        <div className="grid grid-cols-2 gap-2">
+          {TEMAS.map(t => botao(pref.tema === t.id, <><t.icon className="size-4" aria-hidden />{t.label}</>, () => mudar({ tema: t.id }), t.id))}
+        </div>
+      </div>
+      <Linha icon={Languages} title="Idioma" hint="O idioma de todas as telas do painel.">
+        <select
+          value={pref.idioma || lerPreferencias().idioma || 'pt'}
+          onChange={e => mudar({ idioma: e.target.value })}
+          className="h-9 w-[160px] cursor-pointer rounded-xl border border-input bg-surface-2/40 px-3 text-sm outline-none focus:border-primary/60"
+          aria-label="Idioma"
+        >
+          {IDIOMAS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+      </Linha>
+      <div className="space-y-2">
+        <p className="text-sm font-medium">Animação de fundo</p>
+        <div className="grid grid-cols-2 gap-2">
+          {[[true, 'Ligada'], [false, 'Desligada']].map(([v, l]) => botao(!!pref.fundoAnimado === v, l, () => mudar({ fundoAnimado: v }), l))}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Filamentos e brilhos vermelhos que derivam devagar atrás do conteúdo. Desligada, o fundo continua igual, só que parado. Quem pediu menos movimento ao sistema recebe o fundo parado de qualquer forma.
+        </p>
+      </div>
+    </Secao>
+  );
+}
+
+/* ── Tela ──────────────────────────────────────────────────────────────── */
+
+export default function MinhaConta() {
+  const [conta, setConta] = useState(null);
+  const [erro, setErro] = useState(null);
+
+  useEffect(() => {
+    api.get('/conta').then(r => setConta(r.data)).catch(e => setErro(erroDe(e)));
+  }, []);
+
+  return (
+    <div className="nx mx-auto max-w-6xl space-y-6 pb-10" data-testid="pagina-minha-conta">
+      <div>
+        <h1 className="text-3xl leading-none font-extrabold tracking-tight">Minha conta</h1>
+        <p className="mt-2 text-[13.5px] text-muted-foreground">Seus dados, sua senha e como o painel se comporta.</p>
+      </div>
+      {erro && <Card className="p-6 text-sm text-destructive">{erro}</Card>}
+      {!conta && !erro ? (
+        <div className="grid gap-6 lg:grid-cols-2">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-64 rounded-2xl" />)}</div>
+      ) : conta && (
+        /* Duas colunas que empilham sozinhas: nenhum buraco entre cartões de alturas diferentes. */
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-6">
+            <Perfil conta={conta} setConta={setConta} />
+            <DoisFatores />
+            <Personalizacao conta={conta} setConta={setConta} />
+          </div>
+          <div className="flex min-w-0 flex-col gap-6">
+            <Senha conta={conta} setConta={setConta} />
+            <Notificacoes conta={conta} setConta={setConta} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

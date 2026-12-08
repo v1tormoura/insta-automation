@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 /* `Instagram` não existe nesta versão do lucide-react — o build recusa o
    import com "Missing export". `AtSign` diz a mesma coisa aqui e melhor: a
    coluna mostra um @, não a marca. */
-import { List, Eye, Trash2, Info, ChevronRight, ChevronLeft, Eraser } from 'lucide-react';
+import { List, Eye, Trash2, Info, ChevronRight, ChevronLeft, Eraser, RotateCcw } from 'lucide-react';
 import api from '../services/api';
 import { useServerEvents } from '../services/useServerEvents';
 import { urlDoAvatar } from '../utils/avatar';
@@ -115,6 +115,22 @@ export default function FilaDePostagens({ mod = 'publicar' }) {
     catch (e) { setErro(e.response?.data?.error || e.message); }
   }
 
+  /* Tentar de novo: o post volta para a fila e sai só nas contas em que ainda
+     não saiu (o servidor confere). */
+  const [reenviando, setReenviando] = useState('');
+  async function tentarDeNovo(id) {
+    setReenviando(id);
+    try { await api.post(`/posts/${id}/retry`); recarregar(); }
+    catch (e) { setErro(e.response?.data?.error || e.message); }
+    finally { setReenviando(''); }
+  }
+  async function reenviarFalhas() {
+    setReenviando('todas');
+    try { await api.post('/posts/retry-errors'); recarregar(); }
+    catch (e) { setErro(e.response?.data?.error || e.message); }
+    finally { setReenviando(''); }
+  }
+
   async function limpar() {
     setLimpando(true);
     try {
@@ -173,6 +189,16 @@ export default function FilaDePostagens({ mod = 'publicar' }) {
           onChange={v => { setPorPagina(Number(v)); setPagina(1); }}
           opcoes={[['10', '10 postagens'], ['25', '25 postagens'], ['50', '50 postagens']]} />
 
+        {itens.some(i => ['erro', 'parcial'].includes(i.status)) && (
+          <button onClick={reenviarFalhas} disabled={!!reenviando} className="btn-ghost tom-modulo"
+            style={{ '--tom': 'var(--mf-primary-500)', color: 'var(--mf-primary-500)',
+              background: 'color-mix(in oklch, var(--mf-primary-500) 9%, transparent)',
+              fontSize: 'var(--mf-t-nano)', padding: '5px 11px' }}
+            title="Coloca de novo na fila tudo o que falhou; cada post sai só nas contas em que ainda não saiu.">
+            <RotateCcw size={11} /> {reenviando === 'todas' ? 'Reenviando…' : 'Reenviar as que falharam'}
+          </button>
+        )}
+
         <button onClick={limpar} disabled={limpando} className="btn-ghost tom-modulo"
           style={{ '--tom': 'var(--mf-danger-500)', color: 'var(--mf-danger-500)',
             background: 'color-mix(in oklch, var(--mf-danger-500) 9%, transparent)',
@@ -212,7 +238,7 @@ export default function FilaDePostagens({ mod = 'publicar' }) {
               </tr>
             </thead>
             <tbody>
-              {itens.map(item => <Linha key={item.id} item={item} onApagar={apagar} />)}
+              {itens.map(item => <Linha key={item.id} item={item} onApagar={apagar} onTentar={tentarDeNovo} reenviando={reenviando === item.id} />)}
             </tbody>
           </table>
         )}
@@ -243,7 +269,7 @@ export default function FilaDePostagens({ mod = 'publicar' }) {
   );
 }
 
-function Linha({ item, onApagar }) {
+function Linha({ item, onApagar, onTentar, reenviando }) {
   const estado = ESTADOS[item.status] || { rotulo: item.status, tom: 'var(--mf-text-3)' };
   const quando = item.quando ? new Date(item.quando) : null;
 
@@ -343,7 +369,15 @@ function Linha({ item, onApagar }) {
         )}
       </td>
 
-      <td style={{ padding: '10px', textAlign: 'right' }}>
+      <td style={{ padding: '10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+        {['erro', 'parcial', 'cancelado'].includes(item.status) && (
+          <button onClick={() => onTentar(item.id)} disabled={reenviando} aria-label="Tentar de novo"
+            title="Tentar de novo (só nas contas em que ainda não saiu)"
+            className="btn-ghost tom-modulo"
+            style={{ '--tom': 'var(--mf-primary-500)', color: 'var(--mf-primary-500)', padding: '4px 7px', marginRight: 4 }}>
+            <RotateCcw size={12} />
+          </button>
+        )}
         <button onClick={() => onApagar(item.id)} aria-label="Apagar esta publicação"
           className="btn-ghost tom-modulo"
           style={{ '--tom': 'var(--mf-danger-500)', color: 'var(--mf-danger-500)', padding: '4px 7px' }}>

@@ -367,9 +367,15 @@ const CSS_CENTRAL = `
 
 /* ── Estado compartilhado ───────────────────────────────────────────────── */
 
-const MAX_VISIVEIS = 3;
-/* Avisos do sistema por carga: além disto, um resumo. */
-const MAX_AVISOS_DO_SISTEMA = 3;
+/* Um aviso na tela por vez (vários empilhados poluíam a tela) e só o que
+   acabou de acontecer: com muitos não lidos, avisos antigos voltavam a entrar
+   na lista e reapareciam como pop-up ("há 20 h"). O resto fica na Central. */
+const MAX_VISIVEIS = 1;
+const MAX_NA_FILA = 3;
+const RECENTE_MS = 10 * 60 * 1000;
+const recente = n => Date.now() - new Date(n.criadaEm || n.criada_em || 0).getTime() < RECENTE_MS;
+/* Avisos do sistema operacional (push local) por carga. */
+const MAX_AVISOS_DO_SISTEMA = 1;
 
 
 export function SmartActivityProvider({ children }) {
@@ -404,8 +410,8 @@ export function SmartActivityProvider({ children }) {
         lista.forEach(n => vistasRef.current.add(n.id));
         return;
       }
-      const novas = lista.filter(n => !vistasRef.current.has(n.id) && !n.lidaEm);
-      novas.forEach(n => vistasRef.current.add(n.id));
+      const novas = lista.filter(n => !vistasRef.current.has(n.id) && !n.lidaEm && recente(n));
+      lista.forEach(n => vistasRef.current.add(n.id));
       if (novas.length) {
         /* Cartões internos: todos, na fila (a fila já limita quantos ficam na
            tela ao mesmo tempo). Aviso do sistema: no máximo 3 — os mais
@@ -413,7 +419,7 @@ export function SmartActivityProvider({ children }) {
            tempo real, "novas" costuma ser uma; um lote grande só aparece
            depois de o app ficar fechado, e aí vinte pop-ups seguidos são a
            pior forma de contar. */
-        setFila(f => [...f, ...[...novas].reverse()]);
+        setFila(f => [...f, ...[...novas].reverse()].slice(-MAX_NA_FILA));
         // No máximo 3, cada um com o próprio texto; sem aviso de resumo — o resto fica na Central.
         novas.slice(0, MAX_AVISOS_DO_SISTEMA).forEach(n => notificacaoDoNavegador.mostrar(n));
       }
@@ -429,8 +435,10 @@ export function SmartActivityProvider({ children }) {
   useEffect(() => {
     if (!fila.length || visiveis.length >= MAX_VISIVEIS) return;
     const vagas = MAX_VISIVEIS - visiveis.length;
-    setVisiveis(v => [...v, ...fila.slice(0, vagas)]);
-    setFila(f => f.slice(vagas));
+    // O que esperou demais na fila já não é novidade: fica só na Central.
+    const aindaNovas = fila.filter(recente);
+    setVisiveis(v => [...v, ...aindaNovas.slice(0, vagas)]);
+    setFila(aindaNovas.slice(vagas));
   }, [fila, visiveis.length]);
 
   const dispensar = useCallback(id => {

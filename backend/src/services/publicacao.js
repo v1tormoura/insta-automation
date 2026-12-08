@@ -69,9 +69,21 @@ function exigirConexao(conta) {
 
 /* ── Chamadas da Content Publishing API (publishing.ts) ─────────────────── */
 
+/**
+ * Se a Meta publicar um Reel do envio direto SEM a legenda que foi mandada,
+ * os próximos Reels com legenda vão primeiro pela URL (que sempre levou a
+ * legenda) e o envio direto fica de reserva para quando a URL falhar.
+ */
+const AVISO_SEM_LEGENDA_MS = 12 * 60 * MINUTO;
+const memoria = { diretoSemLegenda: 0 };
+const temLegenda = entrada => !!String(entrada.legenda || '').trim();
+
 /** Envio direto vale para vídeo com o arquivo local em mãos (Reel e story em vídeo). */
-const podeEnviarDireto = (entrada, estado) => UPLOAD_DIRETO && !estado?.porUrl
+const cabeEnvioDireto = entrada => UPLOAD_DIRETO
   && entrada.midia.kind === 'video' && !!entrada.midia.arquivo && (entrada.tipo === 'REEL' || entrada.tipo === 'STORY');
+const podeEnviarDireto = (entrada, estado = {}) => cabeEnvioDireto(entrada) && !estado.porUrl
+  && (estado.forcarDireto || !(entrada.tipo === 'REEL' && temLegenda(entrada)
+    && tempo.agora() - memoria.diretoSemLegenda < AVISO_SEM_LEGENDA_MS));
 
 async function criarContainer(conta, entrada, estado = {}) {
   if (podeEnviarDireto(entrada, estado)) {
@@ -86,7 +98,8 @@ async function criarContainer(conta, entrada, estado = {}) {
           share_to_feed: entrada.noFeed === false ? 'false' : 'true',
         }
         : { media_type: 'STORIES', upload_type: 'resumable' };
-      const d = await post(`/${conta.igUserId}/media`, campos, conta.accessToken);
+      estado.tentouDireto = true;
+      const d = await api.postJson(`/${conta.igUserId}/media`, campos, conta.accessToken);
       if (!d?.id) throw new ErroPassageiro('SEM_CONTAINER', 'A Meta não devolveu o id do container');
       etapa = 'upload';
       await api.enviarVideo(String(d.id), entrada.midia.arquivo, conta.accessToken);
@@ -228,6 +241,11 @@ async function uma(conta, entrada, estado) {
         estado.porUrl = true;
         return uma(conta, entrada, estado);
       }
+      if (!estado.tentouDireto && cabeEnvioDireto(entrada)) {
+        // Recusado pela URL (a Meta não conseguiu baixar daqui): tenta na hora o envio direto.
+        estado.forcarDireto = true;
+        return uma(conta, entrada, estado);
+      }
       throw new GraphError({ message: `A Meta não conseguiu processar a mídia: ${motivoDoErro(sub, st.status)}`, code: 9, error_subcode: Number.isFinite(sub) ? sub : undefined }, 400);
     }
     if (idade > LIMITE_DO_CONTAINER) {
@@ -264,7 +282,23 @@ async function uma(conta, entrada, estado) {
     }
     throw err;
   }
-  return { mediaId, permalink: await linkDaMidia(conta, mediaId) };
+  return conferirPublicada(conta, entrada, estado, mediaId);
+}
+
+/**
+ * O link da publicação e a conferência da legenda: a Meta já publicou Reel
+ * do envio direto sem a legenda mandada. Sem legenda lá, o resultado avisa e
+ * os próximos Reels com legenda vão primeiro pela URL.
+ */
+async function conferirPublicada(conta, entrada, estado, mediaId) {
+  let info = null;
+  try { info = await get(`/${mediaId}`, { fields: 'permalink,caption' }, conta.accessToken); } catch { /* opcional */ }
+  const semLegenda = !!info && entrada.tipo !== 'STORY' && temLegenda(entrada) && !String(info.caption || '').trim();
+  if (semLegenda) {
+    console.log(`⚠️ [Publicação] @${conta.username} — a Meta publicou SEM a legenda (${estado.direto ? 'envio direto' : 'pela URL'})`);
+    if (estado.direto) memoria.diretoSemLegenda = tempo.agora();
+  }
+  return { mediaId, permalink: info?.permalink || null, ...(semLegenda ? { semLegenda: true } : {}) };
 }
 
 /**
@@ -293,4 +327,4 @@ async function publicarNoInstagram(conta, entrada) {
   }
 }
 
-module.exports = { publicarNoInstagram, ErroPassageiro, MAX_TENTATIVAS, _tempo: tempo, _podeEnviarDireto: podeEnviarDireto };
+module.exports = { publicarNoInstagram, ErroPassageiro, MAX_TENTATIVAS, _tempo: tempo, _podeEnviarDireto: podeEnviarDireto, _memoria: memoria };

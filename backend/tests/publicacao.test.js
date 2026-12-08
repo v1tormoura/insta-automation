@@ -23,12 +23,14 @@ function responder(corpo, status = 200) {
 }
 
 beforeEach(() => {
+  publicacao._memoria.diretoSemLegenda = 0;
   chamadas = [];
   roteiro = { status: ['FINISHED'], publicar: [], containers: 0 };
   publicacao._tempo.esperar = async () => {};
   global.fetch = jest.fn(async (url, opcoes = {}) => {
     const u = String(url);
-    const corpo = opcoes.body instanceof URLSearchParams ? Object.fromEntries(opcoes.body) : null;
+    const corpo = opcoes.body instanceof URLSearchParams ? Object.fromEntries(opcoes.body)
+      : typeof opcoes.body === 'string' ? JSON.parse(opcoes.body) : null;
     chamadas.push({ url: u, metodo: opcoes.method || 'GET', corpo });
     if (u.includes('/media_publish')) {
       const r = roteiro.publicar.shift();
@@ -46,7 +48,7 @@ beforeEach(() => {
       const s = roteiro.status.length > 1 ? roteiro.status.shift() : roteiro.status[0];
       return responder({ status_code: s });
     }
-    if (u.includes('/MIDIA_NO_AR?') || u.includes('/ACHADA?')) return responder({ permalink: 'https://instagram.com/reel/x' });
+    if (u.includes('/MIDIA_NO_AR?') || u.includes('/ACHADA?')) return responder({ permalink: 'https://instagram.com/reel/x', ...(roteiro.semLegenda ? {} : { caption: 'oi' }) });
     return responder({ error: { message: 'rota inesperada ' + u } }, 404);
   });
 });
@@ -182,6 +184,45 @@ describe('envio direto do vídeo', () => {
     await publicacao.publicarNoInstagram(conta, { tipo: 'IMAGE', midia: { kind: 'image', url: 'https://x/f.jpg', arquivo }, legenda: 'l' });
     expect(uploads()).toHaveLength(0);
     expect(chamadas[0].corpo).toMatchObject({ image_url: 'https://x/f.jpg' });
+  });
+
+  test('a Meta publicou sem a legenda: o resultado avisa e o próximo Reel com legenda vai primeiro pela URL', async () => {
+    comUpload(responder({ success: true }));
+    roteiro.semLegenda = true;
+    const r = await publicacao.publicarNoInstagram(conta, reelDireto());
+    expect(r).toMatchObject({ mediaId: 'MIDIA_NO_AR', semLegenda: true });
+    chamadas.length = 0;
+    roteiro.semLegenda = false;
+    const r2 = await publicacao.publicarNoInstagram(conta, reelDireto());
+    expect(r2.semLegenda).toBeUndefined();
+    const criados = chamadas.filter(c => /\/1784\/media$/.test(c.url) && c.metodo === 'POST').map(c => c.corpo);
+    expect(criados[0]).toMatchObject({ video_url: 'https://x/uploads/v.mp4', caption: 'oi' });
+    expect(uploads()).toHaveLength(0);
+  });
+
+  test('pela URL a Meta não baixa (ERROR): tenta na hora o envio direto', async () => {
+    comUpload(responder({ success: true }));
+    publicacao._memoria.diretoSemLegenda = Date.now();   // começa pela URL
+    roteiro.status = ['ERROR', 'FINISHED'];
+    const r = await publicacao.publicarNoInstagram(conta, reelDireto());
+    expect(r.mediaId).toBe('MIDIA_NO_AR');
+    const criados = chamadas.filter(c => /\/1784\/media$/.test(c.url) && c.metodo === 'POST').map(c => c.corpo);
+    expect(criados[0].video_url).toBe('https://x/uploads/v.mp4');
+    expect(criados[1]).toMatchObject({ upload_type: 'resumable', caption: 'oi' });
+    expect(uploads()).toHaveLength(1);
+  });
+
+  test('o container do envio direto vai em JSON, com o token no cabeçalho', async () => {
+    let pedido;
+    const original = global.fetch;
+    global.fetch = jest.fn(async (url, opcoes = {}) => {
+      if (/\/1784\/media$/.test(String(url)) && typeof opcoes.body === 'string' && !pedido) pedido = opcoes;
+      if (String(url).includes('rupload.facebook.com')) return responder({ success: true });
+      return original(url, opcoes);
+    });
+    await publicacao.publicarNoInstagram(conta, reelDireto());
+    expect(pedido.headers).toMatchObject({ 'Content-Type': 'application/json', Authorization: 'Bearer TOKEN' });
+    expect(JSON.parse(pedido.body)).toMatchObject({ media_type: 'REELS', upload_type: 'resumable', caption: 'oi' });
   });
 
   test('story em vídeo também vai direto', async () => {

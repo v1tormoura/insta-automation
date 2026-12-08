@@ -122,13 +122,15 @@ function AvatarDoUsuario() {
   const nome = conta?.nome || '';
   const iniciais = nome.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase() || 'EU';
   const API = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+  // Foto que não carrega (arquivo sumido, endereço antigo): as iniciais, não um círculo vazio.
+  const [fotoFalhou, setFotoFalhou] = useState('');
 
   return (
     <button className="mf-usuario" onClick={() => navigate('/minha-conta')}
       title={nome ? `${nome} — minha conta` : 'Minha conta'}>
       <span className="mf-usuario__foto">
-        {conta?.avatar
-          ? <img src={`${API}${conta.avatar}`} alt=""
+        {conta?.avatar && fotoFalhou !== conta.avatar
+          ? <img src={`${API}${conta.avatar}`} alt="" onError={() => setFotoFalhou(conta.avatar)}
               style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           : iniciais}
       </span>

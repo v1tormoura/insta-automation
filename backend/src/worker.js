@@ -136,7 +136,7 @@ async function publicarNaConta(contaAlvo, post, { respeitarRitmo = true } = {}) 
   try {
     const postDaConta = tipo === 'story' ? post : require('./services/capaPorConta').aplicar(post, conta);
     console.log(`[Publicar] @${conta.username} — ${tipo} ${post.media}`);
-    const { mediaId, permalink } = await publicar(conta, postDaConta);
+    const { mediaId, permalink, semLegenda } = await publicar(conta, postDaConta);
 
     await accounts.update(conta.id, {
       postsToday: (conta.postsToday || 0) + 1, lastPostDate: new Date(), lastPostAt: new Date(),
@@ -152,7 +152,7 @@ async function publicarNaConta(contaAlvo, post, { respeitarRitmo = true } = {}) 
     broadcast('accounts', { action: 'synced' }, conta.usuarioId);
     avisos.notificarPublicado({ conta, contentType: tipo }).catch(e => console.log('[Aviso]', e.message));
     await agendarComentarioFixado(conta, post, mediaId);
-    return { ok: true, mediaId };
+    return { ok: true, mediaId, ...(semLegenda ? { semLegenda: true } : {}) };
   } catch (err) {
     console.log(`❌ [Publicar] @${conta.username}: ${err.message}`);
     const update = { isBusy: false, busySince: null, busyReason: '' };
@@ -293,7 +293,7 @@ async function processarRodada({ jobId }) {
   for (const [i, media] of plano.distintas.entries()) {
     try {
       const post = await postDaRodada(job, media, rodada, sorteio?.legendas?.[i]?.texto);
-      preparadas.push({ media, post, sucessos: 0, erros: [] });
+      preparadas.push({ media, post, sucessos: 0, erros: [], avisos: [] });
     } catch (err) {
       console.log(`⚠️ [Envio] "${job.name}" — preparo de ${media} falhou: ${err.message}`);
     }
@@ -324,8 +324,9 @@ async function processarRodada({ jobId }) {
       const [{ status } = {}] = await sql`update jobs set updated_at = now() where id = ${job.id} returning status`;
       if (parado || ['paused', 'cancelled'].includes(status)) { parado = true; return; }
       try {
-        await publicarNaConta(conta, preparada.post);
+        const r = await publicarNaConta(conta, preparada.post);
         preparada.sucessos++; sucessos++;
+        if (r?.semLegenda) preparada.avisos.push(`@${conta.username}: publicado, mas a Meta tirou a legenda`);
       } catch (err) {
         preparada.erros.push(`@${conta.username}: ${traduzirErro(err.message)}`); erros++;
       }
@@ -356,7 +357,7 @@ async function processarRodada({ jobId }) {
   for (const p of preparadas) {
     const feitas = p.sucessos + p.erros.length;
     const status = feitas === 0 || p.sucessos === 0 ? 'erro' : p.sucessos === feitas ? 'concluido' : 'parcial';
-    await posts.update(p.post.id, { status, error: p.erros.join(' | ') });
+    await posts.update(p.post.id, { status, error: [...p.erros, ...p.avisos].join(' | ') });
   }
 
   const proxima = rodada + 1;

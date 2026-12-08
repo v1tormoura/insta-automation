@@ -105,7 +105,7 @@ describe('todos os caminhos de publicação passam por aqui', () => {
   });
 
   test('Postar e Loop usam o mesmo publicador', () => {
-    expect(worker).toContain('const { mediaId, permalink } = await publicar(conta, postDaConta);');
+    expect(worker).toContain('const { mediaId, permalink, semLegenda } = await publicar(conta, postDaConta);');
   });
 });
 

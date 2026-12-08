@@ -84,6 +84,18 @@ async function enviarVideo(containerId, arquivo, token) {
   return dados;
 }
 
+/** POST com corpo JSON e o token no cabeçalho — o formato dos exemplos da Meta (upload resumable). */
+async function postJson(caminho, corpo, token) {
+  const limpo = Object.fromEntries(Object.entries(corpo || {}).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+  const url = caminho.startsWith('http') ? caminho : GRAPH + caminho;
+  return lerResposta(await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(limpo),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  }));
+}
+
 // ── Tokens ───────────────────────────────────────────────────────────────────
 
 /** Código do OAuth → token curto (1h) e o id da conta profissional. */
@@ -163,7 +175,7 @@ async function limiteDePublicacao(conta) {
 }
 
 module.exports = {
-  GRAPH, VERSAO, GraphError, get, post, enviarVideo,
+  GRAPH, VERSAO, GraphError, get, post, postJson, enviarVideo,
   trocarCodigo, tokenDeLongaDuracao, renovarToken, perfil,
   comentar, limiteDePublicacao,
 };
