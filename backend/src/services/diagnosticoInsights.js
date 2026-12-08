@@ -15,6 +15,10 @@
  *
  * Existe para achar a causa de um número errado ou de um envio parado sem
  * acesso ao servidor: a tela mostra o relatório e um botão de copiar.
+ *
+ * testeDaMeta: o teste REAL de download — cria um container de foto (sem
+ * publicar) apontando para uma imagem deste servidor, pelo domínio e pelo IP
+ * da VPS, e diz se a Meta conseguiu baixar cada uma.
  */
 
 const { sql } = require('../db');
@@ -23,6 +27,7 @@ const graph = require('./instagramAPI');
 const ganhos = require('./ganhosDiarios');
 const { etiqueta, inicioDoDia } = require('./periodoDeMetricas');
 const { emParalelo } = require('../utils/emParalelo');
+const { reservaDe } = require('./enderecoReserva');
 
 const FUSO = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
 const RUINS = ['banida', 'token_invalido'];
@@ -138,6 +143,74 @@ async function dominio() {
   return { publicUrl: base, host, ipv4, ipv6, respondePeloEnderecoPublico: teste };
 }
 
+/* ── Teste real: a Meta baixa uma foto deste servidor? ─────────────────── */
+
+const ARQUIVO_TESTE = 'diagnostico/teste-meta.jpg';
+const espera = { ms: 3000, limiteMs: 40_000 }; // os testes encurtam
+
+async function esperarContainer(id, token) {
+  const inicio = Date.now();
+  let ultimo = null;
+  for (;;) {
+    const r = await pedir(`/${id}`, { fields: 'status_code,status' }, token);
+    if (!r.ok) return { estado: 'sem resposta', erro: r.erro };
+    ultimo = r.dados || {};
+    if (['FINISHED', 'ERROR', 'EXPIRED'].includes(ultimo.status_code) || Date.now() - inicio >= espera.limiteMs) break;
+    await new Promise(ok => setTimeout(ok, espera.ms));
+  }
+  return { estado: ultimo?.status_code || 'sem resposta', status: ultimo?.status || null };
+}
+
+/** Container de foto (nunca publicado) com image_url = url; espera a Meta baixar. */
+async function testarUrl(conta, url) {
+  const inicio = Date.now();
+  let criado;
+  try {
+    criado = await graph.post(`/${conta.igUserId}/media`, { image_url: url }, conta.accessToken);
+  } catch (e) {
+    return { url, estado: 'recusado', erro: erroCurto(e), daConta: !!require('./contas').classificarErro(e) };
+  }
+  if (!criado?.id) return { url, estado: 'recusado', erro: 'a Meta não devolveu o container' };
+  return { url, container: String(criado.id), ...(await esperarContainer(String(criado.id), conta.accessToken)), segundos: Math.round((Date.now() - inicio) / 1000) };
+}
+
+/** O próprio servidor consegue baixar a URL? (separa "a Meta não alcança" de "nem daqui"). */
+async function baixaDaqui(url) {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    const bytes = (await r.arrayBuffer()).byteLength;
+    return { ok: r.ok && bytes > 0, status: r.status, bytes };
+  } catch (e) {
+    return { ok: false, erro: String(e?.cause?.code || e?.message || e).slice(0, 120) };
+  }
+}
+
+async function testeDaMeta(usuarioId) {
+  const contas = (await accounts.de(usuarioId).findMany())
+    .filter(c => c.accessToken && c.igUserId && !RUINS.includes(c.healthStatus));
+  if (!contas.length) return { erro: 'Nenhuma conta conectada para testar.' };
+
+  const fs = require('fs');
+  const path = require('path');
+  const destino = path.resolve(__dirname, '../../uploads', ARQUIVO_TESTE);
+  fs.mkdirSync(path.dirname(destino), { recursive: true });
+  fs.copyFileSync(path.resolve(__dirname, '../assets/teste-meta.jpg'), destino);
+
+  const { urlPublica } = require('./publicar');
+  const pelaUrl = `${urlPublica(ARQUIVO_TESTE)}?t=${Date.now()}`;
+  const peloIp = await reservaDe(pelaUrl);
+  const [daquiDominio, daquiIp] = await Promise.all([baixaDaqui(pelaUrl), peloIp ? baixaDaqui(peloIp) : null]);
+
+  let resultado = null;
+  for (const conta of contas.slice(0, 3)) {
+    const [dominio, ip] = await Promise.all([testarUrl(conta, pelaUrl), peloIp ? testarUrl(conta, peloIp) : null]);
+    resultado = { conta: conta.username, dominio: { ...dominio, servidorBaixa: daquiDominio }, ip: ip ? { ...ip, servidorBaixa: daquiIp } : null };
+    // Conta com problema (token, permissão): tenta com a próxima.
+    if (!(dominio.estado === 'recusado' && dominio.daConta)) break;
+  }
+  return { ...resultado, feitoEm: new Date().toISOString() };
+}
+
 /* ── Envios: por que algo não publicou ─────────────────────────────────── */
 
 async function envios(usuarioId, contas) {
@@ -195,4 +268,4 @@ async function gerar(usuarioId) {
   };
 }
 
-module.exports = { gerar, metricas };
+module.exports = { gerar, metricas, testeDaMeta, _espera: espera };

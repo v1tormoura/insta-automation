@@ -15,9 +15,13 @@ const { emParalelo } = require('../utils/emParalelo');
 
 let _rodando = false;
 
-/** `impressions` foi descontinuado para story em versões novas; cai para views e reach. */
+/**
+ * `views` primeiro — o número que o app do Instagram mostra no story e o que o
+ * Nexora antigo lê (integrations/meta/insights.ts, STORY). `impressions` foi
+ * descontinuado pela Meta e fica só de último recurso, antes de `reach`.
+ */
 async function _metricasGraph(storyId, token) {
-  for (const metric of ['impressions,reach,replies', 'views,reach', 'reach']) {
+  for (const metric of ['views,reach,replies', 'views,reach', 'views', 'impressions,reach', 'reach']) {
     try {
       const d = await graph.get(`/${storyId}/insights`, { metric }, token);
       const m = {};
@@ -37,7 +41,7 @@ async function _coletar(conta) {
   // Vários stories ao mesmo tempo; a ordem da lista é mantida.
   await emParalelo(itens, 6, async (item, i) => {
     const m = await _metricasGraph(item.id, conta.accessToken);
-    const vistos = m.impressions ?? m.views ?? m.reach ?? null;
+    const vistos = m.views ?? m.impressions ?? m.reach ?? null;
     stories[i] = {
       story_id: String(item.id),
       taken_at: item.timestamp ? Math.floor(new Date(item.timestamp).getTime() / 1000) : null,

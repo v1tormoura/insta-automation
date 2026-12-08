@@ -48,3 +48,17 @@ www.{$DOMAIN} {
 		file_server
 	}
 }
+
+# Plano B da Meta: os arquivos públicos também por http://<IP da VPS>/api/uploads/…
+# (sem o domínio). Quando a Meta não alcança o domínio — DNS com um IPv6 (AAAA)
+# que não é desta VPS, certificado, rota — o painel manda fotos e capas por este
+# endereço. Só /api/uploads: o resto da API e o painel continuam só no domínio.
+http:// {
+	handle /api/uploads/* {
+		uri strip_prefix /api
+		reverse_proxy app:3000
+	}
+	handle {
+		respond 404
+	}
+}

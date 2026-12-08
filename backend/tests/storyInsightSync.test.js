@@ -71,22 +71,23 @@ describe('_gravar — a contagem só sobe', () => {
 describe('_metricasGraph — cadeia de fallback', () => {
   beforeEach(() => mockGet.mockReset());
 
-  test('usa a lista completa quando ela é aceita', async () => {
+  test('pede views primeiro (o número do app), como o Nexora antigo', async () => {
     mockGet.mockResolvedValueOnce({ data: [
-      { name: 'impressions', values: [{ value: 120 }] },
-      { name: 'reach',       values: [{ value: 100 }] },
+      { name: 'views',   values: [{ value: 120 }] },
+      { name: 'reach',   values: [{ value: 100 }] },
+      { name: 'replies', values: [{ value: 2 }] },
     ]});
 
     const m = await _metricasGraph('s1', 'tok');
-    expect(m.impressions).toBe(120);
+    expect(m).toEqual({ views: 120, reach: 100, replies: 2 });
     expect(mockGet).toHaveBeenCalledTimes(1);
-    expect(mockGet.mock.calls[0][1].metric).toContain('impressions');
+    expect(mockGet.mock.calls[0][1].metric).toBe('views,reach,replies');
   });
 
   test('métrica recusada cai para o conjunto seguinte, não devolve vazio', async () => {
-    // `impressions` foi descontinuado para story e derruba a chamada inteira.
+    // `replies` às vezes derruba a chamada inteira.
     mockGet
-      .mockRejectedValueOnce(new Error('(#100) impressions is deprecated'))
+      .mockRejectedValueOnce(new Error('(#100) replies is not supported'))
       .mockResolvedValueOnce({ data: [{ name: 'views', values: [{ value: 88 }] }] });
 
     const m = await _metricasGraph('s1', 'tok');
@@ -94,15 +95,17 @@ describe('_metricasGraph — cadeia de fallback', () => {
     expect(mockGet).toHaveBeenCalledTimes(2);
   });
 
-  test('cai até `reach` sozinho antes de desistir', async () => {
+  test('cai até `reach` sozinho antes de desistir (impressions só no fim)', async () => {
     mockGet
       .mockRejectedValueOnce(new Error('erro 1'))
       .mockRejectedValueOnce(new Error('erro 2'))
+      .mockRejectedValueOnce(new Error('erro 3'))
+      .mockRejectedValueOnce(new Error('erro 4'))
       .mockResolvedValueOnce({ data: [{ name: 'reach', values: [{ value: 30 }] }] });
 
     const m = await _metricasGraph('s1', 'tok');
     expect(m.reach).toBe(30);
-    expect(mockGet).toHaveBeenCalledTimes(3);
+    expect(mockGet.mock.calls.map(c => c[1].metric)).toEqual(['views,reach,replies', 'views,reach', 'views', 'impressions,reach', 'reach']);
   });
 
   test('todas recusadas devolve objeto vazio, não exceção', async () => {

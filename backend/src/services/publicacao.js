@@ -26,12 +26,18 @@
  * envio direto falhar, a mesma tentativa cai para a URL. Foto: sempre pela URL
  * (a API não aceita upload direto de imagem).
  *
+ * Plano B das URLs: se a Meta não conseguir baixar pelo domínio (container
+ * ERROR), a mesma tentativa troca https://DOMINIO/api/uploads/… por
+ * http://<IP da VPS>/api/uploads/… (enderecoReserva.js) — foto, capa e vídeo.
+ * Funcionando pelo IP, as próximas publicações já começam por ele (6 h).
+ *
  * Erros: tentativas até 5, com espera dobrando a partir de 1 min (teto de
  * 30 min) — só para o que é passageiro (rede, 5xx, limite de chamadas,
  * container expirado ou lento). Erro da conta ou da mídia falha na hora.
  */
 
 const api = require('./instagramAPI');
+const { reservaDe } = require('./enderecoReserva');
 const { get, post, GraphError } = api;
 
 /* Vídeo enviado direto à Meta (upload resumable) em vez de ela baixar daqui.
@@ -75,7 +81,9 @@ function exigirConexao(conta) {
  * legenda) e o envio direto fica de reserva para quando a URL falhar.
  */
 const AVISO_SEM_LEGENDA_MS = 12 * 60 * MINUTO;
-const memoria = { diretoSemLegenda: 0 };
+/* A Meta baixou pelo IP depois de falhar pelo domínio: por 6 h, IP primeiro. */
+const PREFERIR_IP_MS = 6 * 60 * MINUTO;
+const memoria = { diretoSemLegenda: 0, ipFuncionou: 0 };
 const temLegenda = entrada => !!String(entrada.legenda || '').trim();
 
 /** Envio direto vale para vídeo com o arquivo local em mãos (Reel e story em vídeo). */
@@ -85,7 +93,35 @@ const podeEnviarDireto = (entrada, estado = {}) => cabeEnvioDireto(entrada) && !
   && (estado.forcarDireto || !(entrada.tipo === 'REEL' && temLegenda(entrada)
     && tempo.agora() - memoria.diretoSemLegenda < AVISO_SEM_LEGENDA_MS));
 
+/**
+ * As URLs que a Meta vai baixar nesta tentativa: as do domínio, ou as de
+ * reserva pelo IP (estado.viaIp). A reserva é calculada uma vez por publicação.
+ */
+async function enderecos(entrada, estado) {
+  if (!estado.reservas) {
+    const [url, capaUrl] = await Promise.all([reservaDe(entrada.midia.url), reservaDe(entrada.capaUrl)]);
+    estado.reservas = { url, capaUrl };
+    if (estado.viaIp === undefined) {
+      estado.viaIp = !!(url || capaUrl) && !!memoria.ipFuncionou && tempo.agora() - memoria.ipFuncionou < PREFERIR_IP_MS;
+    }
+  }
+  const ip = !!estado.viaIp;
+  return {
+    url: (ip && estado.reservas.url) || entrada.midia.url,
+    capaUrl: entrada.capaUrl ? (ip && estado.reservas.capaUrl) || entrada.capaUrl : undefined,
+  };
+}
+
+/** Container pronto: guarda se o IP (ou o domínio) funcionou para as próximas. */
+function lembrarEndereco(entrada, estado) {
+  const baixouDaqui = !estado.direto || !!entrada.capaUrl; // a Meta baixou algo deste servidor
+  if (!baixouDaqui || !estado.reservas || !(estado.reservas.url || estado.reservas.capaUrl)) return;
+  if (estado.viaIp) memoria.ipFuncionou = tempo.agora();
+  else memoria.ipFuncionou = 0;
+}
+
 async function criarContainer(conta, entrada, estado = {}) {
+  const end = await enderecos(entrada, estado);
   if (podeEnviarDireto(entrada, estado)) {
     let etapa = 'container';
     try {
@@ -93,7 +129,7 @@ async function criarContainer(conta, entrada, estado = {}) {
         ? {
           media_type: 'REELS', upload_type: 'resumable',
           caption: entrada.legenda || undefined,
-          cover_url: entrada.capaUrl || undefined,
+          cover_url: end.capaUrl || undefined,
           thumb_offset: entrada.capaUrl ? undefined : entrada.thumbOffsetMs ?? undefined,
           share_to_feed: entrada.noFeed === false ? 'false' : 'true',
         }
@@ -116,20 +152,20 @@ async function criarContainer(conta, entrada, estado = {}) {
   estado.direto = false;
   let campos;
   if (entrada.tipo === 'IMAGE') {
-    campos = { image_url: entrada.midia.url, caption: entrada.legenda || undefined };
+    campos = { image_url: end.url, caption: entrada.legenda || undefined };
   } else if (entrada.tipo === 'REEL') {
     campos = {
       media_type: 'REELS',
-      video_url: entrada.midia.url,
+      video_url: end.url,
       caption: entrada.legenda || undefined,
-      cover_url: entrada.capaUrl || undefined,
+      cover_url: end.capaUrl || undefined,
       thumb_offset: entrada.capaUrl ? undefined : entrada.thumbOffsetMs ?? undefined,
       share_to_feed: entrada.noFeed === false ? 'false' : 'true',
     };
   } else {
     campos = {
       media_type: 'STORIES',
-      ...(entrada.midia.kind === 'image' ? { image_url: entrada.midia.url } : { video_url: entrada.midia.url }),
+      ...(entrada.midia.kind === 'image' ? { image_url: end.url } : { video_url: end.url }),
     };
   }
   const d = await post(`/${conta.igUserId}/media`, campos, conta.accessToken);
@@ -223,7 +259,7 @@ async function uma(conta, entrada, estado) {
   for (;;) {
     const idade = tempo.agora() - estado.criadoEm;
     const st = await statusDoContainer(conta, estado.containerId);
-    if (st.statusCode === 'FINISHED') break;
+    if (st.statusCode === 'FINISHED') { lembrarEndereco(entrada, estado); break; }
     if (st.statusCode === 'PUBLISHED') {
       const id = await acharPublicada(conta, entrada, estado.inicio);
       return { mediaId: id, permalink: id ? await linkDaMidia(conta, id) : null };
@@ -234,7 +270,9 @@ async function uma(conta, entrada, estado) {
     }
     if (st.statusCode === 'ERROR') {
       const sub = Number(String(st.status || '').match(/(2207\d{3})/)?.[1]);
-      console.log(`⚠️ [Publicação] @${conta.username} container ${estado.containerId} (${estado.direto ? 'envio direto' : 'pela URL'}) ERROR: ${st.status || '(sem detalhe)'}`);
+      const caminho = estado.direto ? 'envio direto' : estado.viaIp ? 'URL pelo IP' : 'URL do domínio';
+      console.log(`⚠️ [Publicação] @${conta.username} container ${estado.containerId} (${caminho}) ERROR: ${st.status || '(sem detalhe)'}`);
+      (estado.tentados ||= []).push(caminho);
       estado.containerId = null;
       if (estado.direto) {
         // Recusado pelo envio direto: tenta na hora o jeito antigo (a Meta baixa pela URL).
@@ -246,7 +284,17 @@ async function uma(conta, entrada, estado) {
         estado.forcarDireto = true;
         return uma(conta, entrada, estado);
       }
-      throw new GraphError({ message: `A Meta não conseguiu processar a mídia: ${motivoDoErro(sub, st.status)}`, code: 9, error_subcode: Number.isFinite(sub) ? sub : undefined }, 400);
+      if (!estado.trocouEndereco && estado.reservas && (estado.reservas.url || estado.reservas.capaUrl)) {
+        // A Meta não baixou pelo domínio (ou pelo IP): tenta na hora pelo outro endereço.
+        estado.trocouEndereco = true;
+        estado.viaIp = !estado.viaIp;
+        estado.porUrl = true;
+        if (!estado.viaIp) memoria.ipFuncionou = 0;
+        console.log(`↪️ [Publicação] @${conta.username} — tentando ${estado.viaIp ? 'pelo IP da VPS (plano B)' : 'pelo domínio'}`);
+        return uma(conta, entrada, estado);
+      }
+      const tentados = estado.tentados.length > 1 ? ` — tentado: ${estado.tentados.join(', ')}` : '';
+      throw new GraphError({ message: `A Meta não conseguiu processar a mídia: ${motivoDoErro(sub, st.status)}${tentados}`, code: 9, error_subcode: Number.isFinite(sub) ? sub : undefined }, 400);
     }
     if (idade > LIMITE_DO_CONTAINER) {
       estado.containerId = null;

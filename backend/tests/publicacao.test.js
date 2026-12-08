@@ -24,6 +24,7 @@ function responder(corpo, status = 200) {
 
 beforeEach(() => {
   publicacao._memoria.diretoSemLegenda = 0;
+  publicacao._memoria.ipFuncionou = 0;
   chamadas = [];
   roteiro = { status: ['FINISHED'], publicar: [], containers: 0 };
   publicacao._tempo.esperar = async () => {};
@@ -230,5 +231,82 @@ describe('envio direto do vídeo', () => {
     await publicacao.publicarNoInstagram(conta, { tipo: 'STORY', midia: { kind: 'video', url: 'https://x/s.mp4', arquivo } });
     expect(chamadas[0].corpo).toMatchObject({ media_type: 'STORIES', upload_type: 'resumable' });
     expect(uploads()).toHaveLength(1);
+  });
+});
+
+describe('plano B: a Meta não baixa pelo domínio → tenta pelo IP da VPS', () => {
+  const reserva = require('../src/services/enderecoReserva');
+  const DOMINIO = 'https://painel.exemplo/api/uploads';
+  const criados = () => chamadas.filter(c => /\/1784\/media$/.test(c.url) && c.metodo === 'POST').map(c => c.corpo);
+  let resolve4Original;
+  beforeEach(() => {
+    reserva._cache.clear();
+    resolve4Original = reserva._deps.resolve4;
+    reserva._deps.resolve4 = async () => ['54.38.1.2'];
+  });
+  afterEach(() => { reserva._deps.resolve4 = resolve4Original; });
+
+  const foto = () => ({ tipo: 'IMAGE', midia: { kind: 'image', url: `${DOMINIO}/fotos/a%20b.jpg` }, legenda: 'l' });
+
+  test('foto: ERROR pelo domínio → a mesma tentativa vai por http://IP/api/uploads', async () => {
+    roteiro.status = ['ERROR', 'FINISHED'];
+    const r = await publicacao.publicarNoInstagram(conta, foto());
+    expect(r.mediaId).toBe('MIDIA_NO_AR');
+    expect(criados().map(c => c.image_url)).toEqual([`${DOMINIO}/fotos/a%20b.jpg`, 'http://54.38.1.2/api/uploads/fotos/a%20b.jpg']);
+    expect(publicacao._memoria.ipFuncionou).toBeGreaterThan(0);
+  });
+
+  test('funcionou pelo IP: a próxima já começa por ele', async () => {
+    publicacao._memoria.ipFuncionou = Date.now();
+    await publicacao.publicarNoInstagram(conta, foto());
+    expect(criados().map(c => c.image_url)).toEqual(['http://54.38.1.2/api/uploads/fotos/a%20b.jpg']);
+  });
+
+  test('IP lembrado mas falhou: volta ao domínio e esquece o IP', async () => {
+    publicacao._memoria.ipFuncionou = Date.now();
+    roteiro.status = ['ERROR', 'FINISHED'];
+    await publicacao.publicarNoInstagram(conta, foto());
+    expect(criados().map(c => c.image_url)).toEqual(['http://54.38.1.2/api/uploads/fotos/a%20b.jpg', `${DOMINIO}/fotos/a%20b.jpg`]);
+    expect(publicacao._memoria.ipFuncionou).toBe(0);
+  });
+
+  test('os dois recusam: o erro diz o que foi tentado', async () => {
+    roteiro.status = ['ERROR'];
+    await expect(publicacao.publicarNoInstagram(conta, foto()))
+      .rejects.toThrow(/não conseguiu processar a mídia: ERROR — tentado: URL do domínio, URL pelo IP/);
+    expect(criados()).toHaveLength(2);
+  });
+
+  test('reel com capa: vídeo e capa pelo IP quando o domínio falha', async () => {
+    roteiro.status = ['ERROR', 'FINISHED'];
+    await publicacao.publicarNoInstagram(conta, { ...reel, midia: { kind: 'video', url: `${DOMINIO}/v.mp4` }, capaUrl: `${DOMINIO}/capa.jpg` });
+    expect(criados()[1]).toMatchObject({ video_url: 'http://54.38.1.2/api/uploads/v.mp4', cover_url: 'http://54.38.1.2/api/uploads/capa.jpg', caption: 'oi' });
+  });
+
+  test('sem registro A (ou URL de fora): nada muda, falha como antes', async () => {
+    reserva._deps.resolve4 = async () => { throw new Error('ENODATA'); };
+    roteiro.status = ['ERROR'];
+    await expect(publicacao.publicarNoInstagram(conta, foto())).rejects.toThrow(/processar a mídia: ERROR$/);
+    expect(criados()).toHaveLength(1);
+  });
+});
+
+describe('enderecoReserva', () => {
+  const reserva = require('../src/services/enderecoReserva');
+  let original;
+  beforeEach(() => { reserva._cache.clear(); original = reserva._deps.resolve4; reserva._deps.resolve4 = async () => ['54.38.1.2']; });
+  afterEach(() => { reserva._deps.resolve4 = original; delete process.env.IP_PUBLICO; });
+
+  test('só /api/uploads do domínio ganha reserva', async () => {
+    expect(await reserva.reservaDe('https://d.ex/api/uploads/x.jpg?v=1')).toBe('http://54.38.1.2/api/uploads/x.jpg?v=1');
+    expect(await reserva.reservaDe('https://d.ex/outra/x.jpg')).toBeNull();
+    expect(await reserva.reservaDe('http://54.38.1.2/api/uploads/x.jpg')).toBeNull();
+    expect(await reserva.reservaDe(null)).toBeNull();
+    expect(await reserva.reservaDe('lixo')).toBeNull();
+  });
+
+  test('IP_PUBLICO no .env manda', async () => {
+    process.env.IP_PUBLICO = '10.20.30.40';
+    expect(await reserva.reservaDe('https://d.ex/api/uploads/x.jpg')).toBe('http://10.20.30.40/api/uploads/x.jpg');
   });
 });

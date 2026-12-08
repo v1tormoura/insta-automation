@@ -21,6 +21,15 @@ router.get('/diagnostico-insights', async (req, res) => {
   }
 });
 
+/* Teste real: a Meta consegue baixar uma foto deste servidor, pelo domínio e pelo IP? (nada é publicado) */
+router.post('/diagnostico-insights/teste-meta', async (req, res) => {
+  try {
+    res.json(await require('../services/diagnosticoInsights').testeDaMeta(req.user.id));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 /* Mapa do Dashboard: audiência por estado (demografia oficial da Meta). */
 router.get('/audiencia-estados', async (req, res) => {
   try {

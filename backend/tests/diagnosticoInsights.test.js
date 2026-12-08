@@ -5,14 +5,15 @@
 process.env.ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || '0'.repeat(63) + '1';
 
 const mockGet = jest.fn();
-jest.mock('../src/services/instagramAPI', () => ({ get: (...a) => mockGet(...a) }));
+const mockPost = jest.fn();
+jest.mock('../src/services/instagramAPI', () => ({ get: (...a) => mockGet(...a), post: (...a) => mockPost(...a) }));
 
 const banco = require('./helpers/banco');
 const { sql } = banco;
 const { etiqueta } = require('../src/services/periodoDeMetricas');
 const diag = require('../src/services/diagnosticoInsights');
 
-beforeEach(async () => { await banco.limpar(); mockGet.mockReset(); });
+beforeEach(async () => { await banco.limpar(); mockGet.mockReset(); mockPost.mockReset(); });
 afterAll(() => sql.end());
 
 test('mostra o que a Meta diz agora, o que está guardado e o que foi calculado', async () => {
@@ -68,4 +69,55 @@ test('erro da Meta na lista de stories aparece no relatório, sem derrubar o res
   mockGet.mockImplementation(async () => { throw Object.assign(new Error('Application request limit reached'), { code: 4 }); });
   const r = await diag.gerar(banco.DONO_ID);
   expect(r.contas[0].stories.erroNaLista).toMatch(/^4 Application request limit/);
+});
+
+describe('teste real: a Meta baixa uma foto deste servidor?', () => {
+  const config = require('../src/config');
+  const reserva = require('../src/services/enderecoReserva');
+  let antes;
+  beforeEach(() => {
+    antes = { publicUrl: config.publicUrl, resolve4: reserva._deps.resolve4, fetch: global.fetch };
+    config.publicUrl = 'https://painel.exemplo/api';
+    reserva._cache.clear();
+    reserva._deps.resolve4 = async () => ['54.38.1.2'];
+    diag._espera.ms = 1;
+    // O próprio servidor baixa pelos dois endereços.
+    global.fetch = jest.fn(async () => ({ ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(2624) }));
+  });
+  afterEach(() => {
+    config.publicUrl = antes.publicUrl;
+    reserva._deps.resolve4 = antes.resolve4;
+    global.fetch = antes.fetch;
+  });
+
+  test('pelo domínio ERROR, pelo IP FINISHED — nada é publicado', async () => {
+    await banco.criarConta({ username: 'ana', igUserId: 'ig1', accessToken: 'tok', healthStatus: 'ativa' });
+    mockPost.mockImplementation(async (rota, campos) => ({ id: campos.image_url.startsWith('http://54.38.1.2/') ? 'CIP' : 'CDOM' }));
+    mockGet.mockImplementation(async rota => (rota === '/CIP' ? { status_code: 'FINISHED' } : { status_code: 'ERROR', status: 'Error: 2207052' }));
+
+    const r = await diag.testeDaMeta(banco.DONO_ID);
+    expect(r.conta).toBe('ana');
+    expect(r.dominio).toMatchObject({ estado: 'ERROR', status: 'Error: 2207052', servidorBaixa: { ok: true } });
+    expect(r.dominio.url).toMatch(/^https:\/\/painel\.exemplo\/api\/uploads\/diagnostico\/teste-meta\.jpg\?t=\d+$/);
+    expect(r.ip).toMatchObject({ estado: 'FINISHED' });
+    expect(r.ip.url).toMatch(/^http:\/\/54\.38\.1\.2\/api\/uploads\/diagnostico\/teste-meta\.jpg\?t=/);
+    expect(mockPost.mock.calls.map(c => c[0])).toEqual(['/ig1/media', '/ig1/media']);   // nenhum media_publish
+    expect(require('fs').existsSync(require('path').resolve(__dirname, '../uploads/diagnostico/teste-meta.jpg'))).toBe(true);
+  });
+
+  test('conta com token ruim: testa com a próxima', async () => {
+    await banco.criarConta({ username: 'aaa', igUserId: 'igA', accessToken: 'tok', healthStatus: 'ativa' });
+    await banco.criarConta({ username: 'bbb', igUserId: 'igB', accessToken: 'tok', healthStatus: 'ativa' });
+    mockPost.mockImplementation(async rota => {
+      if (rota === '/igA/media') throw Object.assign(new Error('Error validating access token: Session has expired'), { code: 190 });
+      return { id: 'C1' };
+    });
+    mockGet.mockImplementation(async () => ({ status_code: 'FINISHED' }));
+    const r = await diag.testeDaMeta(banco.DONO_ID);
+    expect(r).toMatchObject({ conta: 'bbb', dominio: { estado: 'FINISHED' }, ip: { estado: 'FINISHED' } });
+  });
+
+  test('sem conta conectada: diz isso', async () => {
+    expect(await diag.testeDaMeta(banco.DONO_ID)).toEqual({ erro: 'Nenhuma conta conectada para testar.' });
+  });
 });

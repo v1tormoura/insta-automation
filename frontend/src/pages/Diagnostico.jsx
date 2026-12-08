@@ -3,14 +3,19 @@
  * calculou, conta por conta (stories, melhor post, seguidores), e por que um
  * envio não publicou (fila, envios ativos, últimos erros, cota da Meta).
  *
+ * No topo, "Problemas encontrados": o que está errado e o que fazer, em
+ * português simples (services/diagnostico.js) — com o teste REAL de download
+ * da Meta (domínio × IP da VPS), que roda sozinho ao abrir a tela.
+ *
  * O botão "Copiar relatório" junta tudo num texto para mandar ao suporte.
  */
 
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Check, ClipboardCopy, Loader2, RefreshCw, Stethoscope } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ClipboardCopy, Loader2, RefreshCw, Stethoscope, XCircle } from 'lucide-react';
 import api from '../services/api';
 import { avisar } from '../services/avisos';
+import { problemas, testeEmTexto } from '../services/diagnostico';
 import { cn, formatNumber } from '../nexora/lib';
 import { Button, Card, ErrorState } from '../nexora/ui';
 
@@ -19,9 +24,17 @@ const n = v => (v === null || v === undefined ? '—' : typeof v === 'number' ? 
 const meta = m => (m?.meta ? Object.entries(m.meta).map(([k, v]) => `${k}=${n(v)}`).join(' ') : 'sem resposta');
 
 /** O relatório em texto puro (o que vai para o suporte). */
-function relatorio(d) {
+function relatorio(d, teste) {
   const L = [];
   L.push(`DIAGNÓSTICO ${hora(d.geradoEm)} · fuso ${d.fuso} · hoje ${d.hoje} · medição diária desde ${d.medicaoDiaria?.desde || '—'} (${d.medicaoDiaria?.linhas} linhas)`);
+  const lista = problemas(d, teste);
+  if (lista.length) {
+    L.push('');
+    L.push('PROBLEMAS');
+    for (const p of lista) L.push(`  [${p.nivel}] ${p.titulo}${p.detalhe ? ` — ${p.detalhe}` : ''}`);
+  }
+  L.push('');
+  L.push(testeEmTexto(teste));
   for (const c of d.contas || []) {
     L.push('');
     L.push(`@${c.username} · ${c.saude || ''}${c.conectada ? '' : ' · NÃO CONECTADA'}${c.erro ? ` · ERRO ${c.erro}` : ''}`);
@@ -64,11 +77,45 @@ function relatorio(d) {
   return L.join('\n');
 }
 
+const ICONE = {
+  erro: <XCircle className="mt-0.5 size-4.5 shrink-0 text-destructive" aria-hidden />,
+  aviso: <AlertTriangle className="mt-0.5 size-4.5 shrink-0 text-warning" aria-hidden />,
+  ok: <CheckCircle2 className="mt-0.5 size-4.5 shrink-0 text-success" aria-hidden />,
+};
+
 export default function Diagnostico() {
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState(null);
   const [lendo, setLendo] = useState(false);
   const [copiado, setCopiado] = useState(false);
+  const [teste, setTeste] = useState(null);
+  const [relendo, setRelendo] = useState(false);
+
+  /* O teste real de download: a Meta baixa uma foto daqui pelo domínio e pelo IP? */
+  const testar = useCallback(async () => {
+    setTeste({ carregando: true });
+    try {
+      const { data } = await api.post('/dashboard/diagnostico-insights/teste-meta', {}, { timeout: 180_000 });
+      setTeste(data);
+    } catch (e) {
+      setTeste({ erro: e?.response?.data?.error || e.message || 'falhou' });
+    }
+  }, []);
+  useEffect(() => { testar(); }, [testar]);
+
+  /* Lê todas as contas na Meta agora (o mesmo "Sincronizar" dos Insights) e relê o diagnóstico. */
+  const lerTudo = async () => {
+    setRelendo(true);
+    try {
+      // Posts e Reels em segundo plano; os stories no ar lidos na hora.
+      await Promise.all([api.post('/insights/sync'), api.post('/analytics/story-insights/sync', {}, { timeout: 120_000 })]);
+      avisar('info', 'Lendo todas as contas na Meta', 'O diagnóstico atualiza sozinho em 1 minuto.');
+      setTimeout(() => { ler(); setRelendo(false); }, 60_000);
+    } catch (e) {
+      setRelendo(false);
+      avisar('error', 'Não consegui pedir a leitura', e?.response?.data?.error || e.message);
+    }
+  };
 
   const ler = useCallback(async () => {
     setLendo(true);
@@ -84,7 +131,8 @@ export default function Diagnostico() {
   }, []);
   useEffect(() => { ler(); }, [ler]);
 
-  const texto = dados ? relatorio(dados) : '';
+  const texto = dados ? relatorio(dados, teste) : '';
+  const lista = dados ? problemas(dados, teste) : [];
   const copiar = async () => {
     try {
       await navigator.clipboard.writeText(texto);
@@ -125,6 +173,33 @@ export default function Diagnostico() {
 
       {dados && (
         <>
+          <Card className="space-y-3 p-4" data-testid="problemas">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-semibold">Problemas encontrados</p>
+              {teste?.carregando && (
+                <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Loader2 className="size-3.5 animate-spin text-primary" /> testando se a Meta baixa as fotos deste servidor… (até 40 s)
+                </span>
+              )}
+              <div className="ml-auto flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={testar} disabled={teste?.carregando}>Testar download de novo</Button>
+                <Button size="sm" variant="outline" onClick={lerTudo} disabled={relendo}>{relendo ? <Loader2 className="animate-spin" /> : <RefreshCw />} Ler tudo da Meta agora</Button>
+              </div>
+            </div>
+            <ul className="space-y-2">
+              {lista.map(p => (
+                <li key={p.titulo} className={cn('flex gap-2.5 rounded-xl border p-3', p.nivel === 'erro' ? 'border-destructive/40 bg-destructive/5' : p.nivel === 'aviso' ? 'border-warning/40 bg-warning/5' : 'bg-surface-2/40')}>
+                  {ICONE[p.nivel]}
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-semibold">{p.titulo}</p>
+                    {p.detalhe && <p className="mt-0.5 text-[12.5px] text-muted-foreground break-words">{p.detalhe}</p>}
+                  </div>
+                </li>
+              ))}
+              {!lista.length && <li className="text-sm text-muted-foreground">Esperando o teste com a Meta…</li>}
+            </ul>
+          </Card>
+
           <Card className="overflow-x-auto p-0">
             <table className="w-full min-w-[760px] text-left text-[13px]">
               <thead className="text-[10.5px] tracking-[0.1em] text-muted-foreground uppercase">
