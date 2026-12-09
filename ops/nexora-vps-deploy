@@ -46,10 +46,8 @@ verificar() {
   ' "$VERSAO"
 }
 
-# Keep retry state separately from HEAD; a build can fail after a fast-forward.
-git_dir=$(git rev-parse --absolute-git-dir)
-estado="$git_dir/nexora-production-deployed"
-if [[ ! -f "$estado" || "$(<"$estado")" != "$alvo" ]] || ! verificar; then
+# Use the running revision to detect a failed build after a fast-forward.
+if [[ "$atual" != "$alvo" ]] || ! verificar; then
   if [[ "$atual" != "$alvo" ]]; then
     bash ./backup.sh
     git merge --ff-only "$alvo"
@@ -58,7 +56,5 @@ if [[ ! -f "$estado" || "$(<"$estado")" != "$alvo" ]] || ! verificar; then
 fi
 
 verificar
-printf '%s\n' "$alvo" > "$estado.tmp"
-mv -- "$estado.tmp" "$estado"
 docker compose ps
 echo "Deploy validado na branch $branch, commit $alvo"

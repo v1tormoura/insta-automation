@@ -41,4 +41,4 @@ jobs:
             -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
             -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
-            -- "$VPS_USER@$VPS_HOST"
+            -- "$VPS_USER@$VPS_HOST" "exit 86"
