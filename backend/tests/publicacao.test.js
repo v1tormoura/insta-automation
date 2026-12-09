@@ -64,8 +64,8 @@ test('reel: video_url, espera FINISHED, publica e busca o permalink', async () =
   const r = await publicacao.publicarNoInstagram(conta, reel);
   expect(r).toEqual({ mediaId: 'MIDIA_NO_AR', permalink: 'https://instagram.com/reel/x' });
   const criar = chamadas[0];
-  expect(criar.json).toBe(true);
-  expect(criar.corpo).toMatchObject({ media_type: 'REELS', video_url: 'https://x/uploads/v.mp4', caption: 'oi', cover_url: 'https://x/uploads/capa.jpg', share_to_feed: true });
+  expect(criar.json).toBe(false);
+  expect(criar.corpo).toMatchObject({ media_type: 'REELS', video_url: 'https://x/uploads/v.mp4', caption: 'oi', cover_url: 'https://x/uploads/capa.jpg', share_to_feed: 'true' });
   expect(criar.corpo.upload_type).toBeUndefined();
   expect(chamadas.filter(c => /\/C1\?/.test(c.url))).toHaveLength(3);
   expect(chamadas.find(c => c.url.includes('media_publish')).corpo).toMatchObject({ creation_id: 'C1' });
@@ -73,7 +73,7 @@ test('reel: video_url, espera FINISHED, publica e busca o permalink', async () =
 
 test('reel sem capa usa o quadro (thumb_offset)', async () => {
   await publicacao.publicarNoInstagram(conta, { ...reel, capaUrl: null, thumbOffsetMs: 1500 });
-  expect(chamadas[0].corpo.thumb_offset).toBe(1500);
+  expect(chamadas[0].corpo.thumb_offset).toBe('1500');
   expect(chamadas[0].corpo.cover_url).toBeUndefined();
 });
 

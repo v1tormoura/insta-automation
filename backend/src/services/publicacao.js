@@ -151,7 +151,7 @@ async function criarContainer(conta, entrada, estado = {}) {
       caption: entrada.legenda || undefined,
       cover_url: end.capaUrl || undefined,
       thumb_offset: entrada.capaUrl ? undefined : entrada.thumbOffsetMs ?? undefined,
-      share_to_feed: entrada.noFeed !== false,
+      share_to_feed: entrada.noFeed === false ? 'false' : 'true',
     };
   } else {
     campos = {
@@ -159,11 +159,10 @@ async function criarContainer(conta, entrada, estado = {}) {
       ...(entrada.midia.kind === 'image' ? { image_url: end.url } : { video_url: end.url }),
     };
   }
-  const enviar = entrada.tipo === 'REEL' ? api.postJson : post;
   if (entrada.tipo === 'REEL') {
     console.log(`[Publicação] @${conta.username} — criando Reel por URL: ${[...String(campos.caption || '')].length} caracteres na legenda, capa ${campos.cover_url ? 'presente' : 'ausente'}`);
   }
-  const d = await enviar(`/${conta.igUserId}/media`, campos, conta.accessToken);
+  const d = await post(`/${conta.igUserId}/media`, campos, conta.accessToken);
   if (!d?.id) throw new ErroPassageiro('SEM_CONTAINER', 'A Meta não devolveu o id do container');
   return String(d.id);
 }
@@ -189,9 +188,8 @@ async function statusDoContainer(conta, id) {
   return { statusCode: d.status_code, status: d.status || null };
 }
 
-async function publicarContainer(conta, id, entrada) {
-  const enviar = entrada.tipo === 'REEL' ? api.postJson : post;
-  const d = await enviar(`/${conta.igUserId}/media_publish`, { creation_id: id }, conta.accessToken);
+async function publicarContainer(conta, id) {
+  const d = await post(`/${conta.igUserId}/media_publish`, { creation_id: id }, conta.accessToken);
   if (!d?.id) throw new ErroPassageiro('SEM_MIDIA', 'A Meta não devolveu o id da publicação');
   return { mediaId: String(d.id), problemaDaMeta: d.config_issue };
 }
@@ -305,7 +303,7 @@ async function uma(conta, entrada, estado) {
   estado.publishChamado = true;
   let publicada;
   try {
-    publicada = await publicarContainer(conta, estado.containerId, entrada);
+    publicada = await publicarContainer(conta, estado.containerId);
   } catch (err) {
     if (naoPronto(err)) {
       estado.publishChamado = false;
