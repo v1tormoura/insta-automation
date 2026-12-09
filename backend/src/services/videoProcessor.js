@@ -36,12 +36,10 @@ function probeVideo(inputPath) {
  * Converte o vídeo para o formato de Reel que a API aceita: 1080×1920,
  * H.264 High, AAC 44,1 kHz estéreo, yuv420p, +faststart.
  *
- * Só é chamado quando o original não serve como está (formato fora do que a
- * API aceita) ou quando há marca d'água a desenhar. Nada é sorteado: a mesma
- * entrada dá a mesma saída.
+ * Também pode gerar uma cópia de publicação sem os metadados de origem.
  *
  * @param {string} inputPath
- * @param {{ quality?: 'max'|'high'|'fast', sufixo?: string, marcaDagua?: string }} options
+ * @param {{ quality?: 'max'|'high'|'fast', sufixo?: string, marcaDagua?: string, limparMetadados?: boolean }} options
  *   `sufixo` separa o arquivo de cada conta; `marcaDagua` é o filtro drawtext
  *   já montado (marcaDagua.js) — este módulo não conhece contas.
  * @returns {Promise<string>} caminho do arquivo convertido
@@ -58,7 +56,9 @@ function convertToReelFormat(inputPath, options = {}) {
   /* Com marca, o texto entra na digital do nome: duas contas nunca dividem o
      arquivo — o @ de uma apareceria no vídeo da outra. */
   if (marca) suffix += `-m${require('crypto').createHash('sha256').update(marca).digest('hex').slice(0, 8)}`;
-  const outputPath = path.join(outputDir, `${filename}${suffix}.mp4`);
+  const limparMetadados = options.limparMetadados === true;
+  const nomeSaida = limparMetadados ? require('node:crypto').randomUUID() : `${filename}${suffix}`;
+  const outputPath = path.join(outputDir, `${nomeSaida}.mp4`);
 
   if (fs.existsSync(outputPath)) return Promise.resolve(outputPath);
   if (_inProgress.has(outputPath)) return _inProgress.get(outputPath);
@@ -79,12 +79,17 @@ function convertToReelFormat(inputPath, options = {}) {
 
     /* Já em 9:16: só redimensiona (borda preta se sobrar). Fora disso: corte
        centrado para 9:16, o enquadramento do Reels. Lanczos na reamostragem. */
-    let filtro = (h > w && Math.abs(w / h - 1080 / 1920) < 0.05)
+    let filtro = limparMetadados || (h > w && Math.abs(w / h - 1080 / 1920) < 0.05)
       ? 'scale=1080:1920:flags=lanczos:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black'
       : 'scale=1080:1920:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920';
     if (marca) filtro += `,${marca}`;
 
     const opcoes = (preset, crf, audio) => [
+      ...(limparMetadados ? [
+        '-map', '0:V:0', '-map', '0:a:0?',
+        '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1',
+        '-sn', '-dn',
+      ] : []),
       '-vf', filtro,
       '-c:v', 'libx264', '-profile:v', 'high', '-level', '4.1',
       '-preset', preset, '-crf', crf,
@@ -112,7 +117,11 @@ function convertToReelFormat(inputPath, options = {}) {
 
   _inProgress.set(outputPath, promise);
   promise.finally(() => _inProgress.delete(outputPath)).catch(() => {});
-  return promise;
+  if (!limparMetadados) return promise;
+  return promise.catch(async err => {
+    await fs.promises.rm(outputPath, { force: true });
+    throw err;
+  });
 }
 
 /**
