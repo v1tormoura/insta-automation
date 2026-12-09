@@ -61,7 +61,15 @@ describe('métricas globais (Contas conectadas)', () => {
     await post(c, 'story1', { mediaType: 'STORY', postedAt: new Date(), impressions: 40, reach: 40 });
     const { corpo: g } = await chamar(getMetricasGlobais, { period: 'hoje' });
     expect(g.storyViews).toBe(40);
-    expect(g.views).toBe(0);
+    expect(g.views).toBeNull();
+  });
+
+  test('alcance sem views não vira visualizações, mesmo com impressões legadas', async () => {
+    const c = await conta('parcial');
+    await post(c, 'parcial', { postedAt: new Date(), videoViews: 0, impressions: 900, reach: 60 });
+    await ganhos.registrar([{ accountId: c.id, igMediaId: 'parcial', usuarioId: banco.DONO_ID, views: null, reach: 60 }]);
+    const { corpo: g } = await chamar(getMetricasGlobais, { period: 'hoje' });
+    expect(g).toMatchObject({ views: null, reach: 60, bestPost: null, storyViews: null });
   });
 
   test('seguidores: ganho = agora − a última foto antes do período; sem foto, fica vazio', async () => {

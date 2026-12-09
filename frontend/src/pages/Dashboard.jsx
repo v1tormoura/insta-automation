@@ -337,9 +337,9 @@ function GlobalMetrics() {
   const [detail, setDetail] = useState(false);
   const [coletando, setColetando] = useState(false);
   // O que as contas GANHARAM no período, como no Nexora antigo (ver ganhosDiarios no backend).
-  const { data: d, isLoading, isFetching, error, refetch, updatedAt } = useApi('/dashboard/metricas-globais', { params: { period }, intervalo: 30_000 });
-  useServerEvents(['insights', 'accounts'], refetch);
-  useNow(30_000);
+  const { data, isFetching, error, refetch } = useApi('/dashboard/metricas-globais', { params: { period }, intervalo: 30_000 });
+  const d = data?.period === period ? data : null;
+  useServerEvents(['insights', 'accounts', 'stories'], refetch);
   const growth = d?.followersGrowth;
   const sign = growth == null ? '' : growth > 0 ? '+' : growth < 0 ? '−' : '';
   const inPeriod = period === 'hoje' ? 'hoje' : `nos últimos ${period.replace('d', '')} dias`;
@@ -348,11 +348,15 @@ function GlobalMetrics() {
   const collectStories = async () => {
     setColetando(true);
     try {
-      await api.post('/analytics/story-insights/sync');
-      avisar('sucesso', 'Coletando os stories', 'Os números chegam em instantes.');
-      for (const delay of [5_000, 15_000]) setTimeout(refetch, delay);
+      const { data: resultado } = await api.post('/analytics/story-insights/sync');
+      await refetch();
+      if (resultado.erros) {
+        avisar('warning', 'Coleta parcial de stories', `${resultado.erros} conta(s) com erro de leitura.`);
+      } else {
+        avisar('success', 'Coleta de stories concluída', `${resultado.stories ?? 0} story(s) com métricas.`);
+      }
     } catch (e) {
-      avisar('erro', 'Não foi possível coletar', e?.response?.data?.error || e.message);
+      avisar('error', 'Não foi possível coletar', e?.response?.data?.error || e.message);
     } finally {
       setColetando(false);
     }
@@ -366,14 +370,10 @@ function GlobalMetrics() {
           <h2 id="global-metrics-title" className="text-xs font-bold tracking-[0.08em] text-muted-foreground uppercase">
             Contas conectadas
           </h2>
-          <span className="rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-[11px] text-primary">{d?.label ?? 'Hoje'}</span>
-          {updatedAt > 0 && (
-            <span className="inline-flex items-center gap-1.5 text-[11px] whitespace-nowrap text-muted-foreground" title={`Atualizado às ${new Date(updatedAt).toLocaleTimeString('pt-BR')}`}>
-              <span className="relative flex size-1.5">
-                <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60" />
-                <span className="relative inline-flex size-1.5 rounded-full bg-success" />
-              </span>
-              ao vivo
+          <span className="rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-[11px] text-primary">{d?.label ?? PERIODS.find(([v]) => v === period)?.[1]}</span>
+          {d?.syncedAt && (
+            <span className="text-[11px] text-muted-foreground">
+              Última coleta da Meta: {new Date(d.syncedAt).toLocaleString('pt-BR')}
             </span>
           )}
         </div>
@@ -393,8 +393,8 @@ function GlobalMetrics() {
           <button
             type="button"
             onClick={() => void refetch()}
-            title="Atualizar métricas agora"
-            aria-label="Atualizar métricas agora"
+            title="Recarregar métricas registradas"
+            aria-label="Recarregar métricas registradas"
             className="grid size-8 place-items-center rounded-lg border bg-background text-muted-foreground transition-colors hover:text-foreground"
           >
             <RefreshCw className={cn('size-3.5', isFetching && 'animate-spin')} />
@@ -409,7 +409,7 @@ function GlobalMetrics() {
             Tentar novamente
           </button>
         </div>
-      ) : isLoading || !d ? (
+      ) : !d ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {[0, 1, 2, 3, 4].map(i => (
             <Skeleton key={i} className="h-[132px] rounded-2xl" />
@@ -423,15 +423,15 @@ function GlobalMetrics() {
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             <Tile label="Visualizações" icon={Eye} tone="var(--nx-primary)" foot={`Ganhas ${inPeriod}, somando todos os posts de todas as contas`}>
-              <p className={cn(big, 'text-primary')}>{formatNumber(d.views)}</p>
+              <p className={cn(big, 'text-primary')}>{d.views == null ? '—' : formatNumber(d.views)}</p>
             </Tile>
             <Tile
-              label="Alcance total"
+              label="Alcance somado"
               icon={Globe}
               tone="var(--nx-info)"
               foot={`Contas alcançadas ${inPeriod} (soma dos posts) · ${d.connectedAccounts} ${d.connectedAccounts === 1 ? 'conta conectada' : 'contas conectadas'}`}
             >
-              <p className={big}>{formatNumber(d.reach)}</p>
+              <p className={big}>{d.reach == null ? '—' : formatNumber(d.reach)}</p>
             </Tile>
             <Tile
               label={growth != null ? 'Novos seguidores' : 'Seguidores'}
@@ -449,6 +449,11 @@ function GlobalMetrics() {
             >
               <p className={cn(big, growth != null && growth < 0 ? 'text-destructive' : 'text-success')} data-followers-growth>
                 {growth != null ? `${sign}${formatNumber(Math.abs(growth))}` : formatNumber(d.followers)}
+                {growth != null && d.followersMeasuredAccounts < d.connectedAccounts && (
+                  <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                    Histórico de {d.followersMeasuredAccounts} de {d.connectedAccounts} contas
+                  </span>
+                )}
               </p>
             </Tile>
             <Tile label="Melhor post" icon={Flame} tone="var(--nx-warning)">
@@ -491,7 +496,7 @@ function GlobalMetrics() {
               foot={coletando ? 'Coletando…' : `Visualizações nos stories ${inPeriod}`}
             >
               <p className={big} style={{ color: 'oklch(0.72 0.15 300)' }}>
-                {formatNumber(d.storyViews)}
+                {d.storyViews == null ? '—' : formatNumber(d.storyViews)}
               </p>
             </Tile>
           </div>

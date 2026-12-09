@@ -100,8 +100,8 @@ exports.getNexora = async (req, res) => {
   const agora = new Date();
   const hoje = inicioDoDia();
   const d14 = inicioHa(13);
-  const d7 = diasAtras(7);
-  const d30 = diasAtras(30);
+  const d7 = inicioHa(6);
+  const d30 = inicioHa(29);
 
   const [
     contas, [contagem], jobs, avulsos, publicadas, falhas,
@@ -146,14 +146,15 @@ exports.getNexora = async (req, res) => {
         avg(greatest(i.total_interactions, i.like_count + i.comments_count + i.share_count + i.saved_count))::float8 as avg_inter,
         count(*)::int as posts
       from insights i join accounts a on a.id = i.account_id
-      where i.usuario_id = ${uid} and i.posted_at >= ${d30} and i.media_type <> 'STORY' and a.health_status <> 'banida'
+      where i.usuario_id = ${uid} and i.posted_at >= ${d30} and i.media_type <> 'STORY' and a.health_status <> all(${RUINS}) and a.usuario_id = ${uid}
       group by i.account_id`,
     sql`
-      select i.ig_media_id, i.permalink, coalesce(nullif(i.thumbnail_url, ''), i.media_url) as thumbnail_url,
+      select i.ig_media_id, i.permalink, coalesce(nullif(i.thumbnail_url, ''), case when i.media_type not in ('VIDEO', 'REEL', 'REELS') then nullif(i.media_url, '') end) as thumbnail_url,
         coalesce(nullif(i.username, ''), a.username) as username, (${VIEWS})::int as views
       from insights i join accounts a on a.id = i.account_id
-      where i.usuario_id = ${uid} and i.posted_at >= ${d30} and i.media_type <> 'STORY' and a.health_status <> 'banida'
-      order by views desc nulls last limit 6`,
+      where i.usuario_id = ${uid} and i.posted_at >= ${d30} and i.media_type <> 'STORY' and a.health_status <> all(${RUINS}) and a.usuario_id = ${uid}
+        and (${VIEWS}) > 0
+      order by views desc, i.posted_at desc, i.ig_media_id limit 6`,
   ]);
 
   /* Fila: avulsos + envios (Postar/Loop), na unidade publicação. */
@@ -166,13 +167,15 @@ exports.getNexora = async (req, res) => {
   anexarContas(avulsos, contas);
   const proximos = [...avulsos, ...enviosComoProximos(ativos)];
   const em24h = agora.getTime() + DIA;
-  const next24h = proximos.filter(p => !p.scheduledAt || new Date(p.scheduledAt).getTime() <= em24h).length;
+  const quantidade = p => p.accounts?.filter(a => a.healthStatus !== 'banida').length || 0;
+  const next24h = proximos.reduce((total, p) =>
+    total + (!p.scheduledAt || new Date(p.scheduledAt).getTime() <= em24h ? quantidade(p) : 0), 0);
 
   /* Previsão: o que está marcado para cada um dos próximos 7 dias. */
   const previsao = new Map();
   for (const p of proximos) {
     const k = etiqueta(p.scheduledAt && new Date(p.scheduledAt) > agora ? p.scheduledAt : agora);
-    previsao.set(k, (previsao.get(k) || 0) + 1);
+    previsao.set(k, (previsao.get(k) || 0) + quantidade(p));
   }
   const forecast = [];
   for (let i = 0; i < 7; i++) {
@@ -238,8 +241,8 @@ exports.getNexora = async (req, res) => {
       username: r.username || '',
       name: r.name || '',
       profilePictureUrl: r.avatar || null,
-      avgViews: Math.round(r.avgViews || 0),
-      avgLikes: Math.round(r.avgLikes || 0),
+      avgViews: r.avgViews || 0,
+      avgLikes: r.avgLikes || 0,
       engagementRate: r.followers > 0 ? Math.round(((r.avgInter || 0) / r.followers) * 1000) / 10 : null,
       posts: r.posts,
     })),
@@ -350,7 +353,7 @@ const PERIODOS = {
 
 exports.getMetricasGlobais = async (req, res) => {
   const uid = req.user.id;
-  const period = PERIODOS[req.query.period] ? req.query.period : 'hoje';
+  const period = Object.hasOwn(PERIODOS, req.query.period) ? req.query.period : 'hoje';
   const { dias, rotulo } = PERIODOS[period];
   const inicio = inicioHa(dias - 1);
   const diaInicio = etiqueta(inicio);
@@ -358,18 +361,18 @@ exports.getMetricasGlobais = async (req, res) => {
   // Conectadas: com token e não banidas/sem acesso.
   const contas = await sql`
     select id, username, avatar, followers from accounts
-    where usuario_id = ${uid} and health_status <> all(${RUINS}) and access_token <> '' and ig_user_id <> ''
+    where usuario_id = ${uid} and health_status <> all(${RUINS}) and access_token <> '' and ig_user_id <> '' and (token_expires_at is null or token_expires_at >= now())
     order by followers desc, username`;
   const ids = contas.map(c => c.id);
   const [lista, antes, [meta]] = await Promise.all([
     ganhos.ganhosDesde({ usuarioId: uid, inicio, contaIds: ids }),
     ids.length ? sql`
       select distinct on (account_id) account_id, seguidores from seguidores_do_dia
-      where account_id = any(${ids}::uuid[]) and dia < ${diaInicio}
+      where usuario_id = ${uid} and account_id = any(${ids}::uuid[]) and dia < ${diaInicio}
       order by account_id, dia desc` : [],
     sql`
-      select (select max(synced_at) from insights where account_id = any(${ids}::uuid[])) as synced_at,
-             (select min(dia) from insights_do_dia where usuario_id = ${uid}) as medido_desde`,
+      select max(atualizado_em) as synced_at, min(dia) as medido_desde
+      from insights_do_dia where usuario_id = ${uid} and account_id = any(${ids}::uuid[])`,
   ]);
 
   const porId = new Map(contas.map(c => [c.id, c]));
@@ -385,12 +388,15 @@ exports.getMetricasGlobais = async (req, res) => {
     gained: Math.round(g.ganhoViews),
   });
 
-  let views = 0, reach = 0, storyViews = 0;
+  let views = null, reach = null, storyViews = null;
   const melhor = new Map();
   for (const g of lista) {
-    if (g.mediaType === 'STORY') { storyViews += g.ganhoViews; continue; }
-    views += g.ganhoViews;
-    reach += g.ganhoAlcance;
+    if (g.mediaType === 'STORY') {
+      if (g.ganhoViews != null) storyViews = (storyViews ?? 0) + g.ganhoViews;
+      continue;
+    }
+    if (g.ganhoViews != null) views = (views ?? 0) + g.ganhoViews;
+    if (g.ganhoAlcance != null) reach = (reach ?? 0) + g.ganhoAlcance;
     const atual = melhor.get(g.accountId);
     if (g.ganhoViews > 0 && (!atual || g.ganhoViews > atual.ganhoViews || (g.ganhoViews === atual.ganhoViews && g.views > atual.views))) melhor.set(g.accountId, g);
   }
@@ -408,9 +414,10 @@ exports.getMetricasGlobais = async (req, res) => {
     connectedAccounts: contas.length,
     followers: contas.reduce((t, c) => t + (Number(c.followers) || 0), 0),
     followersGrowth: medidas.length ? medidas.reduce((t, c) => t + (Number(c.followers) || 0) - base.get(c.id), 0) : null,
-    views: Math.round(views),
-    reach: Math.round(reach),
-    storyViews: Math.round(storyViews),
+    followersMeasuredAccounts: medidas.length,
+    views,
+    reach,
+    storyViews,
     bestPost: topo,
     bestByAccount: contas
       .map(c => ({ accountId: c.id, username: c.username, profilePictureUrl: c.avatar || null, post: posts.get(c.id) || null }))

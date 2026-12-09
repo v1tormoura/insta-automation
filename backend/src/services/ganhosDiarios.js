@@ -29,17 +29,8 @@ const { etiqueta } = require('./periodoDeMetricas');
 const DIA = 86_400_000;
 const FUSO = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
 
-/* O que é "visualização" de um post, igual em todo o painel: views do post
-   (a métrica `views` da Meta, que vale para Reels, fotos e carrosséis); sem
-   ela, impressões ou alcance. Story: as visualizações gravadas em `impressions`. */
-const VIEWS = sql`case when i.media_type = 'STORY' then coalesce(i.impressions, 0)
-  else coalesce(nullif(i.video_views, 0), nullif(i.impressions, 0), i.reach, 0) end`;
-
-/** A mesma regra de `VIEWS`, para uma linha antes de ir ao banco. */
-function viewsDaLinha({ mediaType, videoViews, impressions, reach }) {
-  if (mediaType === 'STORY') return Number(impressions) || 0;
-  return Number(videoViews) || Number(impressions) || Number(reach) || 0;
-}
+/* Alcance conta contas únicas por mídia e não é uma medida de views. */
+const VIEWS = sql`case when i.media_type = 'STORY' then i.impressions else i.video_views end`;
 
 /**
  * Guarda o número de hoje de cada post lido. `views`/`reach` nulos (métrica
@@ -74,35 +65,38 @@ async function registrar(linhas, quando = new Date()) {
 function ganhosDesde({ usuarioId, inicio, contaIds }) {
   if (!contaIds?.length) return Promise.resolve([]);
   const dia = etiqueta(inicio);
-  const piso = etiqueta(new Date(inicio.getTime() - 14 * DIA));
+  const hoje = etiqueta(new Date());
   return sql`
-    with cur as (
-      select i.account_id, i.ig_media_id, i.media_type, i.username, i.permalink, i.posted_at,
-             coalesce(nullif(i.thumbnail_url, ''), nullif(i.media_url, '')) as thumbnail_url,
-             (${VIEWS})::float8 as views, coalesce(i.reach, 0)::float8 as reach
-      from insights i
-      where i.account_id = any(${contaIds}::uuid[]) and i.synced_at >= ${inicio}
-    ),
-    base as (
-      select account_id, ig_media_id, max(views) as views, max(reach) as reach
+    with medidas as (
+      select account_id, ig_media_id,
+        max(views) filter (where dia < ${dia}) as base_views,
+        max(reach) filter (where dia < ${dia}) as base_reach,
+        max(views) filter (where dia >= ${dia}) as views,
+        max(reach) filter (where dia >= ${dia}) as reach,
+        (array_agg(primeiras_views order by dia) filter (where dia >= ${dia} and primeiras_views is not null))[1] as primeiras_views,
+        (array_agg(primeiro_alcance order by dia) filter (where dia >= ${dia} and primeiro_alcance is not null))[1] as primeiro_alcance,
+        bool_or(dia >= ${dia}) as medido
       from insights_do_dia
-      where usuario_id = ${usuarioId} and dia < ${dia} and dia >= ${piso}
+      where usuario_id = ${usuarioId} and account_id = any(${contaIds}::uuid[]) and dia <= ${hoje}
       group by account_id, ig_media_id
-    ),
-    primeira as (
-      select distinct on (account_id, ig_media_id) account_id, ig_media_id, primeiras_views, primeiro_alcance
-      from insights_do_dia
-      where usuario_id = ${usuarioId} and dia >= ${dia}
-      order by account_id, ig_media_id, dia asc
+    ), cur as (
+      select i.account_id, i.ig_media_id, i.media_type, i.username, i.permalink, i.posted_at,
+        coalesce(nullif(i.thumbnail_url, ''), case when i.media_type not in ('VIDEO', 'REEL', 'REELS') then nullif(i.media_url, '') end) as thumbnail_url,
+        (${VIEWS})::float8 as views, i.reach::float8 as reach,
+        (case when m.medido then m.views else nullif(${VIEWS}, 0) end)::float8 as views_medidas,
+        (case when m.medido then m.reach else nullif(i.reach, 0) end)::float8 as alcance_medido,
+        m.base_views, m.base_reach, m.primeiras_views, m.primeiro_alcance
+      from insights i
+      left join medidas m on m.account_id = i.account_id and m.ig_media_id = i.ig_media_id
+      where i.usuario_id = ${usuarioId} and i.account_id = any(${contaIds}::uuid[])
+        and (m.medido or i.synced_at >= ${inicio})
     )
     select c.*,
-      greatest(0, c.views - case when c.posted_at >= ${inicio} then 0
-        else coalesce(b.views, p.primeiras_views, c.views) end)::float8 as ganho_views,
-      greatest(0, c.reach - case when c.posted_at >= ${inicio} then 0
-        else coalesce(b.reach, p.primeiro_alcance, c.reach) end)::float8 as ganho_alcance
-    from cur c
-    left join base b on b.account_id = c.account_id and b.ig_media_id = c.ig_media_id
-    left join primeira p on p.account_id = c.account_id and p.ig_media_id = c.ig_media_id`;
+      case when views_medidas is not null then greatest(0, views_medidas -
+        case when posted_at >= ${inicio} then 0 else coalesce(base_views, primeiras_views, views_medidas) end) end as ganho_views,
+      case when alcance_medido is not null then greatest(0, alcance_medido -
+        case when posted_at >= ${inicio} then 0 else coalesce(base_reach, primeiro_alcance, alcance_medido) end) end as ganho_alcance
+    from cur c`;
 }
 
 /**
@@ -147,4 +141,4 @@ function limparAntigos(quando = new Date()) {
   return sql`delete from insights_do_dia where dia < ${etiqueta(new Date(quando.getTime() - 120 * DIA))}`;
 }
 
-module.exports = { VIEWS, viewsDaLinha, registrar, ganhosDesde, ganhoPorUsuario, medidoDesde, limparAntigos };
+module.exports = { VIEWS, registrar, ganhosDesde, ganhoPorUsuario, medidoDesde, limparAntigos };

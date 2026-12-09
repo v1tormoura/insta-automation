@@ -55,7 +55,10 @@ function porDia(uid, status, desde) {
     group by 1`;
 }
 
-const jobsAtivos = uid => sql`select * from jobs where usuario_id = ${uid} and status = any(${ATIVOS})`;
+const jobsAtivos = uid => sql`
+  select j.*, (select min(q.run_at) from queue_jobs q where q.name = 'job_round'
+    and q.status = 'queued' and q.data->>'jobId' = j.id::text) as proxima
+  from jobs j where j.usuario_id = ${uid} and j.status = any(${ATIVOS})`;
 
 /** Envios ativos cujas contas não estão todas banidas ou apagadas (`contas`: as do usuário, já lidas). */
 function enviosAtivos(lista, contas) {
@@ -76,7 +79,8 @@ function enviosComoProximos(lista) {
     const limite = Math.max(1, job.simultaneousLimit || 1);
     const rodadas = Math.ceil(total / limite);
     const intervalo = (job.intervalMinutes || 0) * 60_000;
-    const base = job.status === 'waiting_interval' && job.nextRoundAt ? new Date(job.nextRoundAt).getTime() : agora;
+    const quando = job.status === 'running' ? null : job.proxima || job.nextRoundAt;
+    const base = Math.max(agora, quando ? new Date(quando).getTime() : agora);
     const inicio = job.currentRound || 0;
     const fim = job.type === 'loop' ? inicio + Math.min(5, rodadas) : rodadas;
 
@@ -85,7 +89,7 @@ function enviosComoProximos(lista) {
       if (de >= total) break;
       const atual = rodada === inicio;
       const status = atual && job.status === 'running' ? 'processando'
-        : atual && job.status === 'queued' ? 'pendente' : 'agendado';
+        : atual && job.status === 'queued' && base <= agora ? 'pendente' : 'agendado';
       for (const media of job.mediaFiles.slice(de, Math.min(de + limite, total))) {
         itens.push({
           id: `job-${job.id}-r${rodada}-${media}`,

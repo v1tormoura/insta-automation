@@ -59,7 +59,7 @@ async function baixarMiniatura(cdnUrl, igMediaId) {
 
 function lerMetricas(resposta) {
   const m = {};
-  for (const item of resposta?.data || []) m[item.name] = item.values?.[0]?.value ?? item.total_value?.value ?? item.value ?? 0;
+  for (const item of resposta?.data || []) m[item.name] = item.values?.[0]?.value ?? item.total_value?.value ?? item.value;
   return m;
 }
 
@@ -204,7 +204,7 @@ async function syncAccountInsights(conta, { forcar = false } = {}) {
         const engagementScore = likeCount + commentsCount * 3 + shareCount * 5 + savedCount * 4
           + Math.floor((videoViews || impressions) * 0.1);
 
-        const cdnThumb = media.thumbnail_url || media.media_url || '';
+        const cdnThumb = media.thumbnail_url || (tipo === 'VIDEO' ? '' : media.media_url) || '';
         const temLocal = fs.existsSync(path.join(INSIGHTS_DIR, `${media.id}.jpg`));
 
         linhas.push({

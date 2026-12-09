@@ -63,6 +63,18 @@ describe('GET /dashboard/nexora', () => {
     expect(saude[a.id].level).toBe('good');
   });
 
+  test('previsão usa o horário real da fila e conta cada conta do envio', async () => {
+    const a = await banco.criarConta({ username: 'a' });
+    const b = await banco.criarConta({ username: 'b' });
+    const job = await banco.criarJob({ accountIds: [a.id, b.id], mediaFiles: ['a.mp4'], status: 'queued' });
+    await banco.sql`insert into queue_jobs (name, data, run_at)
+      values ('job_round', ${banco.sql.json({ jobId: job.id })}, ${new Date(Date.now() + 2 * DIA)})`;
+
+    const { body: d } = await chamar(getNexora);
+    expect(d.jobs.next24h).toBe(0);
+    expect(d.forecast.daily.slice(0, 3).map(dia => dia.count)).toEqual([0, 0, 2]);
+  });
+
   test('token vencendo e falhas seguidas viram "atenção"', async () => {
     const c = await banco.criarConta({ username: 'vence', healthStatus: 'ativa', accessToken: 't', igUserId: '1', tokenExpiresAt: new Date(Date.now() + 2 * DIA) });
     for (let i = 0; i < 3; i++) await banco.criarPost({ status: 'erro', accountIds: [c.id] });

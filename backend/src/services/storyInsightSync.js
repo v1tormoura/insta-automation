@@ -25,7 +25,10 @@ async function _metricasGraph(storyId, token) {
     try {
       const d = await graph.get(`/${storyId}/insights`, { metric }, token);
       const m = {};
-      for (const item of d.data || []) m[item.name] = item.values?.[0]?.value ?? item.total_value?.value ?? item.value ?? 0;
+      for (const item of d.data || []) {
+        const valor = item.values?.[0]?.value ?? item.total_value?.value ?? item.value;
+        if (typeof valor === 'number' && Number.isFinite(valor)) m[item.name] = valor;
+      }
       if (Object.keys(m).length) return m;
     } catch {
       // tenta o próximo conjunto
@@ -41,13 +44,14 @@ async function _coletar(conta) {
   // Vários stories ao mesmo tempo; a ordem da lista é mantida.
   await emParalelo(itens, 6, async (item, i) => {
     const m = await _metricasGraph(item.id, conta.accessToken);
-    const vistos = m.views ?? m.impressions ?? m.reach ?? null;
+    const vistos = m.views ?? m.impressions ?? null;
     stories[i] = {
       story_id: String(item.id),
       taken_at: item.timestamp ? Math.floor(new Date(item.timestamp).getTime() / 1000) : null,
       thumbnail_url: item.thumbnail_url || item.media_url || '',
       permalink: item.permalink || '',
       viewers: typeof vistos === 'number' ? vistos : null,
+      reach: m.reach,
     };
   });
   return stories;
@@ -56,26 +60,30 @@ async function _coletar(conta) {
 /** Grava um story como insight. `greatest` faz o "só sobe" de forma atômica. */
 async function _gravar(conta, story) {
   // Number(null) e Number('') valem 0: sem esta checagem, audiência desconhecida viraria zero.
-  const bruto = story.viewers;
-  if (!(typeof bruto === 'number' || (typeof bruto === 'string' && bruto.trim() !== ''))) return false;
-  const vistos = Number(bruto);
-  if (!Number.isFinite(vistos) || vistos < 0) return false;
+  const numero = valor => {
+    if (typeof valor !== 'number' && !(typeof valor === 'string' && valor.trim())) return null;
+    const n = Number(valor);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  };
+  const vistos = numero(story.viewers);
+  const alcance = numero(story.reach);
+  if (vistos === null && alcance === null) return false;
 
-  const postedAt = story.taken_at ? new Date(Number(story.taken_at) * 1000) : new Date();
+  const postedAt = story.taken_at ? new Date(Number(story.taken_at) * 1000) : null;
   await sql`
     insert into insights ${sql({
       accountId: conta.id, username: conta.username, igMediaId: String(story.story_id), mediaType: 'STORY',
       thumbnailUrl: story.thumbnail_url || '', permalink: story.permalink || '', postedAt,
-      impressions: vistos, reach: vistos, syncedAt: new Date(),
+      impressions: vistos ?? 0, reach: alcance ?? 0, syncedAt: new Date(),
     })}
     on conflict (ig_media_id) do update set
       account_id = excluded.account_id, username = excluded.username, media_type = 'STORY',
-      thumbnail_url = excluded.thumbnail_url, permalink = excluded.permalink, posted_at = excluded.posted_at,
+      thumbnail_url = excluded.thumbnail_url, permalink = excluded.permalink, posted_at = coalesce(excluded.posted_at, insights.posted_at),
       impressions = greatest(insights.impressions, excluded.impressions),
       reach = greatest(insights.reach, excluded.reach),
       synced_at = excluded.synced_at`;
   // O número de hoje do story, para "visualizações nos stories hoje" (ver ganhosDiarios).
-  await require('./ganhosDiarios').registrar([{ accountId: conta.id, igMediaId: String(story.story_id), usuarioId: conta.usuarioId, views: vistos, reach: vistos }])
+  await require('./ganhosDiarios').registrar([{ accountId: conta.id, igMediaId: String(story.story_id), usuarioId: conta.usuarioId, views: vistos, reach: alcance }])
     .catch(err => console.warn(`[StorySync] ganhos do dia: ${err.message}`));
   return true;
 }

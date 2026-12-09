@@ -29,7 +29,7 @@ describe('_gravar — a contagem só sobe', () => {
     await _gravar(conta, { story_id: 's1', viewers: 55 });
     const s = await gravado('s1');
     expect(s.impressions).toBe(55);
-    expect(s.reach).toBe(55);
+    expect(s.reach).toBe(0);
     await _gravar(conta, { story_id: 's1', viewers: 3 });
     expect((await gravado('s1')).impressions).toBe(55);
   });
@@ -44,9 +44,9 @@ describe('_gravar — a contagem só sobe', () => {
     expect((await gravado('s1')).postedAt.getTime()).toBe(1787000000 * 1000);
   });
 
-  test('sem taken_at, usa agora em vez de data inválida', async () => {
+  test('sem taken_at, mantém desconhecida a data de publicação', async () => {
     await _gravar(conta, { story_id: 's1', viewers: 5 });
-    expect(Number.isNaN((await gravado('s1')).postedAt.getTime())).toBe(false);
+    expect((await gravado('s1')).postedAt).toBeNull();
   });
 
   test('audiência ausente não vira zero gravado', async () => {
