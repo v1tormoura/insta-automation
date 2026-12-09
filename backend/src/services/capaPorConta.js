@@ -123,6 +123,7 @@ function aplicar(post, account, { existe = _existe } = {}) {
   const capa = capaDaConta(post.capasPorConta, account.id);
   if (!capa) return post;
   if (!existe(capa)) {
+    if (post.postType === 'reel') throw new Error('A capa selecionada para esta conta não está disponível. Escolha o arquivo novamente.');
     console.log(`[Capa] @${account.username || account.id}: capa própria "${capa}" não está mais em uploads/ — usando a capa geral`);
     return post;
   }

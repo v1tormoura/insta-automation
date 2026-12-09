@@ -90,10 +90,23 @@ async function videoParaAConta(post, conta, gerados) {
   return midia.caminho;
 }
 
-const recusada = err => /não conseguiu processar a mídia/i.test(String(err?.message || ''));
-
 /** Reel: o vídeo limpo, com capa (imagem própria ou quadro) e legenda. */
 async function reel(conta, post, legenda, gerados) {
+  if (legenda.length > 2200) {
+    throw new Error('A legenda do Reel ultrapassa o limite de 2.200 caracteres. Reduza o texto ou o sufixo antes de enviar.');
+  }
+  let capaUrl = null;
+  if (post.cover) {
+    if (!fs.existsSync(absoluto(post.cover))) throw new Error('A capa selecionada não está disponível. Escolha o arquivo novamente.');
+    try {
+      const capa = await jpegParaInstagram(absoluto(post.cover), 'story', { limparMetadados: true });
+      gerados.push(capa);
+      capaUrl = urlPublica(capa);
+    } catch (err) {
+      throw new Error('Não foi possível preparar a capa selecionada. Envie uma imagem válida.', { cause: err });
+    }
+  }
+
   let video;
   try {
     video = await convertToReelFormat(absoluto(post.media), { limparMetadados: true });
@@ -101,21 +114,14 @@ async function reel(conta, post, legenda, gerados) {
     throw new Error('Não foi possível gerar o Reel com os metadados limpos.', { cause: err });
   }
   gerados.push(video);
-  const enviar = (arquivo, { semCapa = false } = {}) => publicacao.publicarNoInstagram(conta, {
+  return publicacao.publicarNoInstagram(conta, {
     tipo: 'REEL',
-    midia: { kind: 'video', url: urlPublica(arquivo), arquivo: absoluto(arquivo) },
+    midia: { kind: 'video', url: urlPublica(video), arquivo: absoluto(video) },
     legenda,
-    capaUrl: post.cover && !semCapa ? urlPublica(post.cover) : null,
+    capaUrl,
     thumbOffsetMs: Number.isFinite(post.thumbOffsetMs) ? post.thumbOffsetMs : undefined,
     noFeed: post.shareToFeed !== false,
   });
-  try {
-    return await enviar(video);
-  } catch (err) {
-    if (!post.cover || !recusada(err)) throw err;
-    console.log(`🔁 [Publicar] @${conta.username} — Meta recusou com a capa; tentando sem a capa`);
-    return enviar(video, { semCapa: true });
-  }
 }
 
 /** Foto no feed: JPEG na proporção do feed (a API só aceita JPEG). */

@@ -81,7 +81,7 @@ const memoria = { ipFuncionou: 0 };
 const temLegenda = entrada => !!String(entrada.legenda || '').trim();
 
 const cabeEnvioDireto = entrada => UPLOAD_DIRETO && entrada.midia.kind === 'video'
-  && !!entrada.midia.arquivo && (entrada.tipo === 'STORY' || (entrada.tipo === 'REEL' && !temLegenda(entrada)));
+  && !!entrada.midia.arquivo && (entrada.tipo === 'STORY' || (entrada.tipo === 'REEL' && !temLegenda(entrada) && !entrada.capaUrl && entrada.thumbOffsetMs == null));
 const podeEnviarDireto = (entrada, estado = {}) => cabeEnvioDireto(entrada) && !estado.porUrl;
 
 /**

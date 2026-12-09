@@ -140,7 +140,7 @@ describe('envio direto do vídeo', () => {
   });
   const reelDireto = () => ({ ...reel, midia: { ...reel.midia, arquivo } });
   // Sem legenda o vídeo vai direto primeiro (com legenda, vai pela URL — ver abaixo).
-  const reelDiretoSemLegenda = () => ({ ...reelDireto(), legenda: '' });
+  const reelDiretoSemLegenda = () => ({ ...reelDireto(), legenda: '', capaUrl: null });
   const uploads = () => chamadas.filter(c => c.url.includes('rupload.facebook.com'));
 
   function comUpload(resposta) {
@@ -248,6 +248,14 @@ describe('envio direto do vídeo', () => {
     await publicacao.publicarNoInstagram(conta, reelDiretoSemLegenda());
     expect(pedido.headers).toMatchObject({ 'Content-Type': 'application/json', Authorization: 'Bearer TOKEN' });
     expect(JSON.parse(pedido.body)).toMatchObject({ media_type: 'REELS', upload_type: 'resumable' });
+  });
+
+  test('reel com capa e sem legenda continua pela URL com a capa', async () => {
+    comUpload(responder({ success: true }));
+    await publicacao.publicarNoInstagram(conta, { ...reelDireto(), legenda: '' });
+    const criados = chamadas.filter(c => /\/1784\/media$/.test(c.url) && c.metodo === 'POST');
+    expect(criados[0].corpo).toMatchObject({ cover_url: reel.capaUrl, video_url: reel.midia.url });
+    expect(uploads()).toHaveLength(0);
   });
 
   test('reel COM legenda vai pela URL (como o Nexora antigo), não pelo envio direto', async () => {

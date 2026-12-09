@@ -350,7 +350,7 @@ async function processarRodada({ jobId }) {
       try {
         const r = await publicarNaConta(conta, preparada.post);
         preparada.sucessos++; sucessos++;
-        if (r?.legendaNaoVerificada) preparada.avisos.push(`@${conta.username}: publicado, mas a Meta não respondeu à conferência da legenda.`);
+        if (r?.legendaNaoVerificada) preparada.avisos.push(`@${conta.username}: publicado, mas a legenda não pôde ser confirmada na Meta. Confira o Reel no Instagram.`);
         if (r?.semLegenda) preparada.avisos.push(`@${conta.username}: publicado sem legenda confirmada pela Meta. Confira o Reel no Instagram.`);
         if (r?.hashtagsCortadas && !preparada.avisos.some(x => x.startsWith('hashtags:'))) {
           preparada.avisos.push(`hashtags: ${r.hashtagsCortadas} retirada(s) da legenda — o Instagram aceita até 5 por post`);
