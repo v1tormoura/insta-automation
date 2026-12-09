@@ -438,6 +438,8 @@ export default function Login() {
           <span style={{ color:'var(--mf-text-3)', margin:'0 6px' }}>·</span>
           <a href="/privacidade" style={{ color:'var(--indigo)', textDecoration:'none' }}>Política de Privacidade</a>
           <span style={{ color:'var(--mf-text-3)', margin:'0 6px' }}>·</span>
+          <a href="/" style={{ color:'var(--indigo)', textDecoration:'none' }}>Conheça o Nexora</a>
+          {' · '}
           <a href="mailto:contato@instaflow.pro" style={{ color:'var(--indigo)', textDecoration:'none' }}>Contato</a>
         </div>
       </motion.div>

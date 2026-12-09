@@ -14,6 +14,8 @@ const graph = require('./instagramAPI');
 const { emParalelo } = require('../utils/emParalelo');
 
 let _rodando = false;
+const contasEmColeta = new Set();
+const usuariosEmColeta = new Set();
 
 /**
  * `views` primeiro — o número que o app do Instagram mostra no story e o que o
@@ -21,25 +23,31 @@ let _rodando = false;
  * descontinuado pela Meta e fica só de último recurso, antes de `reach`.
  */
 async function _metricasGraph(storyId, token) {
+  const m = {};
   for (const metric of ['views,reach,replies', 'views,reach', 'views', 'impressions,reach', 'reach']) {
     try {
       const d = await graph.get(`/${storyId}/insights`, { metric }, token);
-      const m = {};
       for (const item of d.data || []) {
         const valor = item.values?.[0]?.value ?? item.total_value?.value ?? item.value;
         if (typeof valor === 'number' && Number.isFinite(valor)) m[item.name] = valor;
       }
-      if (Object.keys(m).length) return m;
+      if (m.views != null || (m.impressions != null && metric.startsWith('impressions'))) return m;
     } catch {
       // tenta o próximo conjunto
     }
   }
-  return {};
+  return m;
 }
 
 async function _coletar(conta) {
-  const lista = await graph.get(`/${conta.igUserId}/stories`, { fields: 'id,media_type,media_url,thumbnail_url,permalink,timestamp' }, conta.accessToken);
-  const itens = lista.data || [];
+  let pagina = await graph.get(`/${conta.igUserId}/stories`, { fields: 'id,media_type,media_url,thumbnail_url,permalink,timestamp' }, conta.accessToken);
+  const porId = new Map();
+  for (let n = 0; n < 4; n++) {
+    for (const item of pagina.data || []) porId.set(item.id, item);
+    if (!pagina.paging?.next || n === 3) break;
+    pagina = await graph.get(pagina.paging.next, {}, conta.accessToken);
+  }
+  const itens = [...porId.values()];
   const stories = new Array(itens.length);
   // Vários stories ao mesmo tempo; a ordem da lista é mantida.
   await emParalelo(itens, 6, async (item, i) => {
@@ -92,34 +100,44 @@ async function syncAccountStoryInsights(conta) {
   if (conta.healthStatus === 'banida') return { skipped: 'banned' };
   if (!conta.accessToken || !conta.igUserId) return { skipped: 'sem_via_de_leitura' };
 
+  if (conta.tokenExpiresAt && new Date(conta.tokenExpiresAt) < new Date()) return { skipped: 'token_expired' };
+  if (contasEmColeta.has(conta.id)) return { skipped: 'already_running' };
+  contasEmColeta.add(conta.id);
+
   try {
     const stories = await _coletar(conta);
-    let gravados = 0, viewers = 0;
+    let gravados = 0, viewers = 0, medidos = 0;
     await Promise.all(stories.map(async story => {
       if (await _gravar(conta, story)) {
         gravados++;
+        if (story.viewers != null) medidos++;
         viewers += Number(story.viewers) || 0;
       }
     }));
     if (stories.length) {
       console.log(`[StoryInsights] @${conta.username} — ${gravados}/${stories.length} story(s) com audiência, ${viewers} visualizações`);
     }
-    return { stories: stories.length, gravados, viewers };
+    return { stories: stories.length, gravados, medidos, viewers };
   } catch (err) {
     console.warn(`[StoryInsights] @${conta.username}: ${err.message}`);
     return { error: err.message };
+  } finally {
+    contasEmColeta.delete(conta.id);
   }
 }
 
 async function syncAllStoryInsights(usuarioId = null) {
-  if (_rodando && !usuarioId) return { skipped: 'already_running' };
-  if (!usuarioId) _rodando = true;
+  if (usuarioId ? usuariosEmColeta.has(usuarioId) : _rodando) return { skipped: 'already_running' };
+  if (usuarioId) usuariosEmColeta.add(usuarioId);
+  else _rodando = true;
   try {
     const contas = (await accounts.findMany(usuarioId ? { usuarioId } : {})).filter(c => c.accessToken && c.igUserId);
-    let gravados = 0, viewers = 0, ativos = 0, erros = 0;
+    let gravados = 0, viewers = 0, ativos = 0, erros = 0, medidos = 0, emAndamento = 0;
     await emParalelo(contas, 3, async conta => {
       const r = await syncAccountStoryInsights(conta);
       gravados += r.gravados || 0;
+      medidos += r.medidos || 0;
+      if (r.skipped === 'already_running') emAndamento++;
       viewers += r.viewers || 0;
       ativos += r.stories || 0;
       if (r.error) erros++;
@@ -134,9 +152,13 @@ async function syncAllStoryInsights(usuarioId = null) {
     }
 
     console.log(`[StoryInsights] ciclo — ${contas.length} conta(s), ${ativos} story(s) ativo(s), ${gravados} com audiência, ${viewers} visualizações${erros ? `, ${erros} com erro` : ''}`);
-    return { contas: contas.length, ativos, stories: gravados, viewers, erros };
+    for (const uid of new Set(contas.map(c => c.usuarioId).filter(Boolean))) {
+      require('../events/broadcaster').broadcast('stories', { action: 'synced' }, uid);
+    }
+    return { contas: contas.length, ativos, stories: gravados, medidos, viewers, erros, emAndamento };
   } finally {
-    if (!usuarioId) _rodando = false;
+    if (usuarioId) usuariosEmColeta.delete(usuarioId);
+    else _rodando = false;
   }
 }
 

@@ -31,12 +31,12 @@ beforeEach(() => {
     const u = String(url);
     const corpo = opcoes.body instanceof URLSearchParams ? Object.fromEntries(opcoes.body)
       : typeof opcoes.body === 'string' ? JSON.parse(opcoes.body) : null;
-    chamadas.push({ url: u, metodo: opcoes.method || 'GET', corpo });
+    chamadas.push({ url: u, metodo: opcoes.method || 'GET', corpo, json: opcoes.headers?.['Content-Type'] === 'application/json' });
     if (u.includes('/media_publish')) {
       const r = roteiro.publicar.shift();
       if (r === 'rede') throw new TypeError('fetch failed');
       if (r) return responder({ error: r }, 400);
-      return responder({ id: 'MIDIA_NO_AR' });
+      return responder({ id: 'MIDIA_NO_AR', config_issue: roteiro.problemaDaMeta });
     }
     if (/\/1784\/media\?/.test(u)) return responder({ data: [{ id: 'ACHADA', caption: 'oi', timestamp: new Date().toISOString() }] });
     if (u.includes('/1784/media')) {
@@ -64,7 +64,8 @@ test('reel: video_url, espera FINISHED, publica e busca o permalink', async () =
   const r = await publicacao.publicarNoInstagram(conta, reel);
   expect(r).toEqual({ mediaId: 'MIDIA_NO_AR', permalink: 'https://instagram.com/reel/x' });
   const criar = chamadas[0];
-  expect(criar.corpo).toMatchObject({ media_type: 'REELS', video_url: 'https://x/uploads/v.mp4', caption: 'oi', cover_url: 'https://x/uploads/capa.jpg', share_to_feed: 'true' });
+  expect(criar.json).toBe(true);
+  expect(criar.corpo).toMatchObject({ media_type: 'REELS', video_url: 'https://x/uploads/v.mp4', caption: 'oi', cover_url: 'https://x/uploads/capa.jpg', share_to_feed: true });
   expect(criar.corpo.upload_type).toBeUndefined();
   expect(chamadas.filter(c => /\/C1\?/.test(c.url))).toHaveLength(3);
   expect(chamadas.find(c => c.url.includes('media_publish')).corpo).toMatchObject({ creation_id: 'C1' });
@@ -72,7 +73,7 @@ test('reel: video_url, espera FINISHED, publica e busca o permalink', async () =
 
 test('reel sem capa usa o quadro (thumb_offset)', async () => {
   await publicacao.publicarNoInstagram(conta, { ...reel, capaUrl: null, thumbOffsetMs: 1500 });
-  expect(chamadas[0].corpo.thumb_offset).toBe('1500');
+  expect(chamadas[0].corpo.thumb_offset).toBe(1500);
   expect(chamadas[0].corpo.cover_url).toBeUndefined();
 });
 
@@ -204,6 +205,13 @@ describe('envio direto do vídeo', () => {
     const criados = chamadas.filter(c => /\/1784\/media$/.test(c.url) && c.metodo === 'POST').map(c => c.corpo);
     expect(criados[0]).toMatchObject({ video_url: 'https://x/uploads/v.mp4', caption: 'oi' });
     expect(uploads()).toHaveLength(0);
+  });
+
+  test('CAPTION_NOT_ATTACHED prevalece sobre leitura inconsistente e não republica', async () => {
+    roteiro.problemaDaMeta = 'CAPTION_NOT_ATTACHED';
+    const r = await publicacao.publicarNoInstagram(conta, reelDireto());
+    expect(r).toMatchObject({ mediaId: 'MIDIA_NO_AR', semLegenda: true });
+    expect(chamadas.filter(c => c.url.includes('/media_publish'))).toHaveLength(1);
   });
 
   test('legenda aparece na releitura sem uma segunda publicação', async () => {

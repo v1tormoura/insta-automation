@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Users, TrendingUp, Heart, Eye, Clock, BarChart3, List } from 'lucide-react';
 import api from '../services/api';
@@ -39,10 +40,12 @@ const PERIODOS = [
 const fmt = n => Number(n || 0).toLocaleString('pt-BR');
 
 export default function MetricasDosPerfis() {
+  const [busca] = useSearchParams();
+  const conta = busca.get('conta');
   const [dados, setDados] = useState(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
-  const [periodo, setPeriodo] = useState('hoje');
+  const [periodo, setPeriodo] = useState(() => busca.get('periodo') === '30d' ? '30d' : 'hoje');
   /* A faixa só entra na consulta quando o botão Filtrar é apertado. Digitar
      uma data não deve disparar dez requisições enquanto se escolhe a outra. */
   const [de, setDe] = useState('');
@@ -54,7 +57,7 @@ export default function MetricasDosPerfis() {
     (async () => {
       try {
         const { data } = await api.get('/analytics/metricas-dos-perfis', {
-          params: faixa ? { de: faixa.de, ate: faixa.ate } : { periodo },
+          params: { ...(faixa ? { de: faixa.de, ate: faixa.ate } : { periodo }), ...(conta ? { conta } : {}) },
         });
         if (ignorar) return;
         setDados(data);
@@ -67,7 +70,7 @@ export default function MetricasDosPerfis() {
       }
     })();
     return () => { ignorar = true; };
-  }, [periodo, faixa]);
+  }, [periodo, faixa, conta]);
 
   const d = dados || {};
 
@@ -76,7 +79,7 @@ export default function MetricasDosPerfis() {
       rotulo: 'Seguidores totais', valor: fmt(d.seguidores), Icone: Users,
       cor: 'var(--mf-mod-contas)',
       /* Não diz o período de propósito: seguidores é estoque. */
-      nota: 'Somado de todas as contas conectadas — agora',
+      nota: conta ? 'Total do perfil — agora' : 'Somado de todas as contas conectadas — agora',
     },
     {
       rotulo: 'Novos seguidores', Icone: TrendingUp, cor: 'var(--mf-success-500)',
@@ -106,9 +109,10 @@ export default function MetricasDosPerfis() {
     <PageShell
       icon={<BarChart3 size={18} />}
       title="Métricas dos Perfis"
-      subtitle="Seguidores, novos seguidores e curtidas — somados de todas as suas contas conectadas"
+      subtitle={conta ? (d.contas?.[0] ? `@${d.contas[0].username} · métricas do perfil` : 'Métricas do perfil selecionado') : 'Seguidores, novos seguidores e curtidas — somados de todas as suas contas conectadas'}
       accent="green"
     >
+      {conta && <Link to="/metricas-perfis" className="text-sm font-semibold text-primary hover:underline">Ver todas as contas</Link>}
       {/* ── Filtros ──────────────────────────────────────────────────────────
           Sem seletor de REDE: o sistema publica só no Instagram, e um controle
           com uma opção não filtra nada. A coluna "Rede" da tabela fica, porque

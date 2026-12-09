@@ -33,9 +33,14 @@ const ORDENS = {
 };
 const TIPOS = { reel: 'VIDEO', foto: 'IMAGE', carrossel: 'CAROUSEL_ALBUM' };
 
+const sincronizandoUsuarios = new Set();
+
 exports.syncInsights = (req, res) => {
-  res.json({ status: 'running', message: 'Sincronizando insights em background...' });
-  syncAllInsights(req.user.id).catch(console.error);
+  const uid = req.user.id;
+  if (sincronizandoUsuarios.has(uid)) return res.json({ status: 'already_running' });
+  sincronizandoUsuarios.add(uid);
+  res.json({ status: 'running', message: 'Sincronizando insights em segundo plano.' });
+  syncAllInsights(uid).catch(console.error).finally(() => sincronizandoUsuarios.delete(uid));
 };
 
 exports.syncAccount = async (req, res) => {

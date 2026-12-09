@@ -151,7 +151,7 @@ async function criarContainer(conta, entrada, estado = {}) {
       caption: entrada.legenda || undefined,
       cover_url: end.capaUrl || undefined,
       thumb_offset: entrada.capaUrl ? undefined : entrada.thumbOffsetMs ?? undefined,
-      share_to_feed: entrada.noFeed === false ? 'false' : 'true',
+      share_to_feed: entrada.noFeed !== false,
     };
   } else {
     campos = {
@@ -159,7 +159,11 @@ async function criarContainer(conta, entrada, estado = {}) {
       ...(entrada.midia.kind === 'image' ? { image_url: end.url } : { video_url: end.url }),
     };
   }
-  const d = await post(`/${conta.igUserId}/media`, campos, conta.accessToken);
+  const enviar = entrada.tipo === 'REEL' ? api.postJson : post;
+  if (entrada.tipo === 'REEL') {
+    console.log(`[Publicação] @${conta.username} — criando Reel por URL: ${[...String(campos.caption || '')].length} caracteres na legenda, capa ${campos.cover_url ? 'presente' : 'ausente'}`);
+  }
+  const d = await enviar(`/${conta.igUserId}/media`, campos, conta.accessToken);
   if (!d?.id) throw new ErroPassageiro('SEM_CONTAINER', 'A Meta não devolveu o id do container');
   return String(d.id);
 }
@@ -185,10 +189,11 @@ async function statusDoContainer(conta, id) {
   return { statusCode: d.status_code, status: d.status || null };
 }
 
-async function publicarContainer(conta, id) {
-  const d = await post(`/${conta.igUserId}/media_publish`, { creation_id: id }, conta.accessToken);
+async function publicarContainer(conta, id, entrada) {
+  const enviar = entrada.tipo === 'REEL' ? api.postJson : post;
+  const d = await enviar(`/${conta.igUserId}/media_publish`, { creation_id: id }, conta.accessToken);
   if (!d?.id) throw new ErroPassageiro('SEM_MIDIA', 'A Meta não devolveu o id da publicação');
-  return String(d.id);
+  return { mediaId: String(d.id), problemaDaMeta: d.config_issue };
 }
 
 /** Resposta do media_publish perdida: acha a mídia pela data e pela legenda. */
@@ -298,9 +303,9 @@ async function uma(conta, entrada, estado) {
     }
   }
   estado.publishChamado = true;
-  let mediaId;
+  let publicada;
   try {
-    mediaId = await publicarContainer(conta, estado.containerId);
+    publicada = await publicarContainer(conta, estado.containerId, entrada);
   } catch (err) {
     if (naoPronto(err)) {
       estado.publishChamado = false;
@@ -316,7 +321,7 @@ async function uma(conta, entrada, estado) {
     }
     throw err;
   }
-  return conferirPublicada(conta, entrada, estado, mediaId);
+  return conferirPublicada(conta, entrada, estado, publicada.mediaId, publicada.problemaDaMeta);
 }
 
 /**
@@ -324,23 +329,27 @@ async function uma(conta, entrada, estado) {
  * do envio direto sem a legenda mandada. Sem legenda lá, o resultado avisa e
  * os próximos Reels com legenda vão primeiro pela URL.
  */
-async function conferirPublicada(conta, entrada, estado, mediaId) {
+async function conferirPublicada(conta, entrada, estado, mediaId, problemaDaMeta) {
   let info = null;
   const legendaEsperada = entrada.tipo !== 'STORY' && temLegenda(entrada);
-  const pausas = legendaEsperada ? [0, 2 * SEGUNDO, 5 * SEGUNDO] : [0];
+  const recusouLegenda = legendaEsperada && problemaDaMeta === 'CAPTION_NOT_ATTACHED';
+  const normalizarLegenda = texto => String(texto || '').replace(/\r\n/g, '\n').normalize('NFC').trim();
+  const bate = publicada => normalizarLegenda(publicada?.caption) === normalizarLegenda(entrada.legenda);
+  const pausas = legendaEsperada && !recusouLegenda ? [0, 2 * SEGUNDO, 5 * SEGUNDO] : [0];
   for (const pausa of pausas) {
     if (pausa) await tempo.esperar(pausa);
     try {
       info = await get(`/${mediaId}`, { fields: 'permalink,caption' }, conta.accessToken);
-      if (!legendaEsperada || String(info.caption || '').trim()) break;
+      if (!legendaEsperada || bate(info)) break;
     } catch { /* mantém a última resposta válida */ }
   }
-  const semLegenda = legendaEsperada && !!info && !String(info.caption || '').trim();
+  const semLegenda = recusouLegenda || (legendaEsperada && !!info && !normalizarLegenda(info.caption));
   if (semLegenda) {
     console.log(`⚠️ [Publicação] @${conta.username} — legenda ausente após a conferência (${estado.direto ? 'envio direto' : 'pela URL'})`);
   }
+  if (recusouLegenda) console.warn(`[Publicação] @${conta.username} — Meta respondeu CAPTION_NOT_ATTACHED para ${mediaId}`);
   return { mediaId, permalink: info?.permalink || null, ...(semLegenda ? { semLegenda: true } : {}),
-    ...(legendaEsperada && !info ? { legendaNaoVerificada: true } : {}) };
+    ...(legendaEsperada && !semLegenda && !bate(info) ? { legendaNaoVerificada: true } : {}) };
 }
 
 /**

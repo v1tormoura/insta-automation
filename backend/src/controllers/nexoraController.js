@@ -143,7 +143,7 @@ exports.getNexora = async (req, res) => {
         max(a.followers)::int as followers,
         avg(${VIEWS})::float8 as avg_views,
         avg(i.like_count)::float8 as avg_likes,
-        avg(greatest(i.total_interactions, i.like_count + i.comments_count + i.share_count + i.saved_count))::float8 as avg_inter,
+        avg(i.like_count + i.comments_count + i.share_count + i.saved_count)::float8 as avg_inter,
         count(*)::int as posts
       from insights i join accounts a on a.id = i.account_id
       where i.usuario_id = ${uid} and i.posted_at >= ${d30} and i.media_type <> 'STORY' and a.health_status <> all(${RUINS}) and a.usuario_id = ${uid}

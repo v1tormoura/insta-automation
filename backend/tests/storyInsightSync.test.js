@@ -84,6 +84,13 @@ describe('_metricasGraph — cadeia de fallback', () => {
     expect(mockGet.mock.calls[0][1].metric).toBe('views,reach,replies');
   });
 
+  test('alcance parcial não interrompe a procura de views', async () => {
+    mockGet
+      .mockResolvedValueOnce({ data: [{ name: 'reach', values: [{ value: 60 }] }] })
+      .mockResolvedValueOnce({ data: [{ name: 'views', values: [{ value: 112 }] }] });
+    expect(await _metricasGraph('s1', 'tok')).toEqual({ reach: 60, views: 112 });
+  });
+
   test('métrica recusada cai para o conjunto seguinte, não devolve vazio', async () => {
     // `replies` às vezes derruba a chamada inteira.
     mockGet

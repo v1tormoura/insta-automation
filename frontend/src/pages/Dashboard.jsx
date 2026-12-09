@@ -12,6 +12,9 @@
  */
 
 import { useState } from 'react';
+import { QueryClient, QueryClientProvider, useMutation, useQueryClient } from '@tanstack/react-query';
+import * as Select from '@radix-ui/react-select';
+import * as Tabs from '@radix-ui/react-tabs';
 import { Link } from 'react-router-dom';
 import {
   Activity, AlertTriangle, ArrowRight, CalendarClock, CalendarDays, CalendarRange, Camera as Instagram,
@@ -24,6 +27,7 @@ import { avisar } from '../services/avisos';
 import { getUsuario } from '../services/auth';
 import { useServerEvents } from '../services/useServerEvents';
 import MapaDeAudiencia from '../components/MapaDeAudiencia';
+import { useDashboardQuery } from '../nexora/useDashboardQuery';
 import { useApi, useNow } from '../nexora/useApi';
 import {
   cn, displayName, fmtBRL, formatCompact, formatNumber, formatPercent, formatRelative, formatShortDay, imageUrl,
@@ -335,32 +339,37 @@ const big = 'font-mono text-[30px] leading-none font-semibold tracking-tight tab
 function GlobalMetrics() {
   const [period, setPeriod] = useState('hoje');
   const [detail, setDetail] = useState(false);
-  const [coletando, setColetando] = useState(false);
-  // O que as contas GANHARAM no período, como no Nexora antigo (ver ganhosDiarios no backend).
-  const { data, isFetching, error, refetch } = useApi('/dashboard/metricas-globais', { params: { period }, intervalo: 30_000 });
-  const d = data?.period === period ? data : null;
-  useServerEvents(['insights', 'accounts', 'stories'], refetch);
+  const client = useQueryClient();
+  const { data: d, isFetching, error, refetch } = useDashboardQuery('/dashboard/metricas-globais', {
+    params: { period }, intervalo: 30_000, eventos: ['insights', 'accounts', 'stories'],
+  });
   const growth = d?.followersGrowth;
   const sign = growth == null ? '' : growth > 0 ? '+' : growth < 0 ? '−' : '';
   const inPeriod = period === 'hoje' ? 'hoje' : `nos últimos ${period.replace('d', '')} dias`;
   const since = d?.measuredSince ? d.measuredSince.split('-').reverse().slice(0, 2).join('/') : null;
-
-  const collectStories = async () => {
-    setColetando(true);
-    try {
-      const { data: resultado } = await api.post('/analytics/story-insights/sync');
-      await refetch();
-      if (resultado.erros) {
-        avisar('warning', 'Coleta parcial de stories', `${resultado.erros} conta(s) com erro de leitura.`);
-      } else {
-        avisar('success', 'Coleta de stories concluída', `${resultado.stories ?? 0} story(s) com métricas.`);
-      }
-    } catch (e) {
-      avisar('error', 'Não foi possível coletar', e?.response?.data?.error || e.message);
-    } finally {
-      setColetando(false);
-    }
-  };
+  const recarregar = () => client.invalidateQueries({ queryKey: ['/dashboard/metricas-globais'] });
+  const atualizar = useMutation({
+    mutationFn: () => api.post('/insights/sync').then(r => r.data),
+    onSuccess: r => {
+      avisar('info', r.status === 'already_running' ? 'Coleta já em andamento' : 'Coleta solicitada à Meta',
+        'O painel atualiza quando os dados forem gravados.');
+      return recarregar();
+    },
+    onError: e => avisar('error', 'Não foi possível iniciar a coleta', e?.response?.data?.error || e.message),
+  });
+  const stories = useMutation({
+    mutationFn: () => api.post('/analytics/story-insights/sync').then(r => r.data),
+    onSuccess: async resultado => {
+      await recarregar();
+      if (resultado.skipped || (resultado.emAndamento && !resultado.ativos)) avisar('info', 'Coleta de stories já em andamento');
+      else if (resultado.erros) avisar('warning', 'Coleta parcial de stories', `${resultado.erros} conta(s) com erro de leitura.`);
+      else if (!resultado.ativos) avisar('info', 'Nenhum story ativo retornado pela Meta');
+      else if (!resultado.medidos) avisar('warning', 'A Meta ainda não retornou views para os stories ativos');
+      else avisar('success', 'Coleta de stories concluída', `${resultado.medidos} story(s) com visualizações medidas.`);
+    },
+    onError: e => avisar('error', 'Não foi possível coletar stories', e?.response?.data?.error || e.message),
+  });
+  const coletando = stories.isPending;
 
   return (
     <section aria-labelledby="global-metrics-title" className="space-y-3" data-global-metrics>
@@ -378,26 +387,32 @@ function GlobalMetrics() {
           )}
         </div>
         <div className="flex items-center gap-1.5">
-          <select
-            aria-label="Período das métricas globais"
-            value={period}
-            onChange={e => setPeriod(e.target.value)}
-            className="h-8 rounded-lg border bg-background px-2 text-xs font-medium text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            {PERIODS.map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            ))}
-          </select>
+          <Select.Root value={period} onValueChange={setPeriod}>
+            <Select.Trigger aria-label="Período das métricas globais"
+              className="flex h-8 items-center gap-2 rounded-lg border bg-background px-2 text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring">
+              <Select.Value /><Select.Icon><ChevronDown className="size-3" /></Select.Icon>
+            </Select.Trigger>
+            <Select.Portal>
+              <Select.Content position="popper" sideOffset={4} className="z-[100] min-w-[var(--radix-select-trigger-width)] rounded-lg border bg-popover p-1 text-xs text-popover-foreground shadow-lg">
+                <Select.Viewport>
+                  {PERIODS.map(([v, l]) => (
+                    <Select.Item key={v} value={v} className="cursor-pointer rounded px-2 py-1.5 outline-none data-[highlighted]:bg-muted data-[state=checked]:font-bold">
+                      <Select.ItemText>{l}</Select.ItemText>
+                    </Select.Item>
+                  ))}
+                </Select.Viewport>
+              </Select.Content>
+            </Select.Portal>
+          </Select.Root>
           <button
             type="button"
-            onClick={() => void refetch()}
-            title="Recarregar métricas registradas"
-            aria-label="Recarregar métricas registradas"
+            onClick={() => atualizar.mutate()}
+            disabled={atualizar.isPending || d?.connectedAccounts === 0}
+            title="Solicitar atualização dos insights à Meta"
+            aria-label="Atualizar insights da Meta"
             className="grid size-8 place-items-center rounded-lg border bg-background text-muted-foreground transition-colors hover:text-foreground"
           >
-            <RefreshCw className={cn('size-3.5', isFetching && 'animate-spin')} />
+            <RefreshCw className={cn('size-3.5', (isFetching || atualizar.isPending) && 'animate-spin')} />
           </button>
         </div>
       </div>
@@ -472,7 +487,7 @@ function GlobalMetrics() {
                 ) : (
                   <p className="text-sm text-muted-foreground">Nenhum post ganhou visualizações {inPeriod}</p>
                 )}
-                <button type="button" onClick={() => setDetail(v => !v)} aria-expanded={detail} className="inline-flex w-fit items-center gap-1 text-xs font-semibold text-primary hover:underline">
+                <button type="button" onClick={() => setDetail(v => !v)} aria-expanded={detail} aria-controls="dashboard-melhor-por-conta" className="inline-flex w-fit items-center gap-1 text-xs font-semibold text-primary hover:underline">
                   {detail ? 'Ocultar detalhes' : 'Ver por conta'} {detail ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
                 </button>
               </div>
@@ -484,7 +499,7 @@ function GlobalMetrics() {
               extra={
                 <button
                   type="button"
-                  onClick={collectStories}
+                  onClick={() => stories.mutate()}
                   disabled={coletando}
                   title="Coletar as visualizações dos stories ativos agora"
                   aria-label="Coletar as visualizações dos stories agora"
@@ -493,7 +508,7 @@ function GlobalMetrics() {
                   <RefreshCw className={cn('size-3.5', coletando && 'animate-spin')} />
                 </button>
               }
-              foot={coletando ? 'Coletando…' : `Visualizações nos stories ${inPeriod}`}
+              foot={coletando ? 'Coletando…' : d.storyViews == null ? 'A Meta ainda não retornou visualizações neste período' : `Visualizações nos stories ${inPeriod}`}
             >
               <p className={big} style={{ color: 'oklch(0.72 0.15 300)' }}>
                 {d.storyViews == null ? '—' : formatNumber(d.storyViews)}
@@ -506,7 +521,7 @@ function GlobalMetrics() {
           )}
 
           {detail && (
-            <Card className="nx-rise-in p-4">
+            <Card id="dashboard-melhor-por-conta" className="nx-rise-in p-4">
               <div className="mb-3 flex items-center justify-between text-xs">
                 <span className="font-semibold">Melhor post de cada conta conectada</span>
                 <span className="text-muted-foreground">{d.bestByAccount.length} contas</span>
@@ -540,8 +555,8 @@ function GlobalMetrics() {
 /* ── Ranking das contas (30 dias) ──────────────────────────────────────── */
 
 const SORTS = {
-  views: { tab: 'Views', unit: 'views por post', short: 'views/post', value: r => r.avgViews, fmt: r => formatCompact(r.avgViews) },
-  likes: { tab: 'Curtidas', unit: 'curtidas por post', short: 'curtidas/post', value: r => r.avgLikes, fmt: r => formatCompact(r.avgLikes) },
+  views: { tab: 'Views', unit: 'views por post', short: 'views/post', value: r => r.avgViews, fmt: r => formatCompact(Math.round(r.avgViews)) },
+  likes: { tab: 'Curtidas', unit: 'curtidas por post', short: 'curtidas/post', value: r => r.avgLikes, fmt: r => formatCompact(Math.round(r.avgLikes)) },
   engagement: { tab: 'Engajamento', unit: 'engajamento', short: 'engaj.', value: r => r.engagementRate, fmt: r => formatPercent(r.engagementRate) },
   posts: { tab: 'Posts', unit: 'posts em 30 dias', short: 'posts', value: r => r.posts, fmt: r => formatNumber(r.posts) },
 };
@@ -553,8 +568,8 @@ const accountName = r => r.name?.trim() || r.username;
 /** Os outros números da conta (o do critério escolhido já aparece em destaque). */
 function otherStats(r, sort) {
   const parts = [];
-  if (sort !== 'views') parts.push(`${formatCompact(r.avgViews)} views`);
-  if (sort !== 'likes') parts.push(`${formatCompact(r.avgLikes)} curtidas`);
+  if (sort !== 'views') parts.push(`${formatCompact(Math.round(r.avgViews))} views`);
+  if (sort !== 'likes') parts.push(`${formatCompact(Math.round(r.avgLikes))} curtidas`);
   if (sort !== 'engagement' && r.engagementRate != null) parts.push(`${formatPercent(r.engagementRate)} eng.`);
   if (sort !== 'posts') parts.push(`${r.posts} ${r.posts === 1 ? 'post' : 'posts'}`);
   return parts.join(' · ');
@@ -567,7 +582,7 @@ function PodiumSpot({ r, pos, sort }) {
   const first = pos === 1;
   return (
     <Link
-      to={CONTA_HREF}
+      to={`${CONTA_HREF}?conta=${encodeURIComponent(r.accountId)}&periodo=30d`}
       className={cn(
         'group relative flex min-w-0 flex-col items-center rounded-2xl border px-2 pb-3 text-center transition-all hover:-translate-y-0.5 hover:border-primary/45',
         first ? 'order-2 border-primary/50 bg-gradient-to-b from-primary/[0.2] via-primary/[0.07] to-transparent pt-5 shadow-[var(--nx-glow-primary)]' : 'mt-5 bg-surface-2/45 pt-4',
@@ -606,7 +621,7 @@ function ListRow({ r, pos, sort, best }) {
   const v = SORTS[sort].value(r) ?? 0;
   return (
     <li>
-      <Link to={CONTA_HREF} className="group flex items-center gap-3 rounded-xl border bg-surface-2/30 px-3 py-2 transition-colors hover:border-primary/35 hover:bg-primary/[0.04]" data-testid="ranking-linha-conta">
+      <Link to={`${CONTA_HREF}?conta=${encodeURIComponent(r.accountId)}&periodo=30d`} className="group flex items-center gap-3 rounded-xl border bg-surface-2/30 px-3 py-2 transition-colors hover:border-primary/35 hover:bg-primary/[0.04]" data-testid="ranking-linha-conta">
         <span className="w-5 shrink-0 text-center font-mono text-[12px] font-bold text-muted-foreground">{pos}</span>
         <AccountAvatar username={r.username} src={r.profilePictureUrl} className="size-8 shrink-0" />
         <span className="min-w-0 flex-1">
@@ -637,7 +652,7 @@ function RankingPanel({ data }) {
   const rows = data?.ranking ?? [];
   const value = SORTS[sort].value;
   // Sem o número (engajamento de conta sem seguidores lidos) vai para o fim; empate: mais views.
-  const sorted = [...rows].sort((a, b) => (value(b) ?? -1) - (value(a) ?? -1) || b.avgViews - a.avgViews);
+  const sorted = [...rows].sort((a, b) => (value(b) ?? -1) - (value(a) ?? -1) || b.avgViews - a.avgViews || a.username.localeCompare(b.username));
   const podium = sorted.slice(0, 3);
   const rest = sorted.slice(3, SHOWN);
   const lead = sorted[0];
@@ -650,8 +665,16 @@ function RankingPanel({ data }) {
       {!rows.length ? (
         <div className="relative grid min-h-48 place-items-center px-5 pb-5 text-sm text-muted-foreground">Sem métricas nos últimos 30 dias.</div>
       ) : (
-        <div className="relative flex flex-1 flex-col gap-4 px-5 pt-4 pb-5">
-          <Segmented value={sort} onChange={setSort} options={SORT_OPTIONS} label="Ordenar o ranking por" size="sm" className="w-full [&>button]:flex-1" />
+        <Tabs.Root value={sort} onValueChange={setSort} className="relative flex flex-1 flex-col gap-4 px-5 pt-4 pb-5">
+          <Tabs.List aria-label="Ordenar o ranking por" className="grid grid-cols-2 gap-1 rounded-2xl border p-1 sm:grid-cols-4">
+            {SORT_OPTIONS.map(([value, label]) => (
+              <Tabs.Trigger key={value} value={value}
+                className="rounded-xl px-2 py-1 text-xs font-semibold text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+                {label}
+              </Tabs.Trigger>
+            ))}
+          </Tabs.List>
+          <Tabs.Content value={sort} className="flex flex-1 flex-col gap-4 outline-none">
           <div className={cn('grid gap-2 pt-2', podium.length === 1 ? 'grid-cols-1' : podium.length === 2 ? 'grid-cols-2' : 'grid-cols-3')}>
             {podium.map((r, i) => (
               <PodiumSpot key={r.accountId} r={r} pos={i + 1} sort={sort} />
@@ -672,7 +695,8 @@ function RankingPanel({ data }) {
               </Link>
             )}
           </div>
-        </div>
+          </Tabs.Content>
+        </Tabs.Root>
       )}
     </Card>
   );
@@ -1043,8 +1067,14 @@ function TopUsersSection() {
 /* ── Página ────────────────────────────────────────────────────────────── */
 
 export default function Dashboard() {
-  const { data, isLoading, error, refetch } = useApi('/dashboard/nexora', { intervalo: 15_000 });
-  useServerEvents(['posts', 'accounts', 'stories', 'insights'], refetch);
+  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  return <QueryClientProvider client={client}><DashboardContent /></QueryClientProvider>;
+}
+
+function DashboardContent() {
+  const { data, isLoading, error, refetch } = useDashboardQuery('/dashboard/nexora', {
+    intervalo: 15_000, eventos: ['posts', 'accounts', 'stories', 'insights', 'jobs'],
+  });
   const daily = data?.daily ?? [];
   const published = daily.map(d => d.published);
   const yesterday = daily.at(-2)?.published ?? 0;

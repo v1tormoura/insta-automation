@@ -1,7 +1,7 @@
 import './App.css';
 
 import { lazy, Suspense, useEffect } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import './design/avisos.css';
 import MainLayout from './layouts/MainLayout';
@@ -55,6 +55,7 @@ const Webhook = lazy(telas.Webhook);
 const Presell = lazy(telas.Presell);
 const Atividade = lazy(telas.Atividade);
 import Login from './pages/Login';
+const Apresentacao = lazy(() => import('./pages/Apresentacao'));
 import Termos from './pages/Termos';
 import Privacidade from './pages/Privacidade';
 const ApiMeta = lazy(telas.ApiMeta);
@@ -94,7 +95,9 @@ function CarregandoTela() {
 }
 
 function PrivateRoute({ children }) {
-  return isAuthenticated() ? children : <Navigate to="/login" replace />;
+  const { pathname } = useLocation();
+  if (isAuthenticated()) return children;
+  return pathname === '/' ? <Apresentacao /> : <Navigate to="/login" replace />;
 }
 
 /** Telas só do admin: para os outros, o painel inicial. */

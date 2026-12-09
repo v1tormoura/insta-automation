@@ -2,7 +2,7 @@
 
 /** Métricas: alcance por envio, público, métricas dos perfis e métricas globais. */
 
-const { sql } = require('../db');
+const { sql, ehUuid } = require('../db');
 const { agrupar: agruparPorEnvio } = require('../services/alcancePorEnvio');
 const publicoDaConta = require('../services/publicoDaConta');
 const periodo = require('../services/periodoDeMetricas');
@@ -52,17 +52,20 @@ exports.getMetricasDosPerfis = async (req, res) => {
   const p = periodo.resolver(req.query);
   /* Uma leva só: as métricas e a série vêm das contas boas por subconsulta,
      em vez de esperar a lista de contas para depois pedir o resto. */
-  const boas = sql`select id from accounts where usuario_id = ${req.user.id} and health_status <> all(${RUINS})`;
+  const contaId = req.query.conta;
+  if (contaId !== undefined && !ehUuid(contaId)) return res.status(400).json({ error: 'Conta inválida.' });
+  const alvo = contaId ? sql`and id = ${contaId}` : sql``;
+  const boas = sql`select id from accounts where usuario_id = ${req.user.id} and health_status <> all(${RUINS}) ${alvo}`;
   const noPeriodo = p.desde && p.ate ? sql`and posted_at >= ${p.desde} and posted_at < ${p.ate}` : sql``;
   const [contas, porConta, linhasDaSerie] = await Promise.all([
     sql`
       select id, username, avatar, followers, last_sync from accounts
-      where usuario_id = ${req.user.id} and health_status <> all(${RUINS})`,
+      where id in (${boas})`,
     sql`
       select account_id,
         coalesce(sum(like_count) filter (where media_type <> 'STORY'), 0) as curtidas,
         coalesce(sum(video_views) filter (where media_type <> 'STORY'), 0) as views_posts,
-        coalesce(sum(video_views) filter (where media_type = 'STORY'), 0) as views_stories,
+        coalesce(sum(coalesce(nullif(impressions, 0), video_views)) filter (where media_type = 'STORY'), 0) as views_stories,
         max(synced_at) as sincronizado
       from insights where account_id in (${boas}) ${noPeriodo}
       group by account_id`,

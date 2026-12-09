@@ -206,6 +206,15 @@ describe('getMetricasDosPerfis', () => {
     expect(corpo.contas[0].viewsStories).toBe(250);
   });
 
+  test('o perfil selecionado só soma a conta do usuário e lê a métrica gravada para Stories', async () => {
+    const a = await banco.criarConta({ username: 'primeiro', followers: 10 });
+    const b = await banco.criarConta({ username: 'segundo', followers: 80 });
+    await insight({ accountId: a.id, mediaType: 'STORY', impressions: 55, reach: 40 });
+    await insight({ accountId: b.id, mediaType: 'STORY', impressions: 100 });
+    const corpo = await pedir({ conta: a.id, periodo: '30d' });
+    expect(corpo).toMatchObject({ seguidores: 10, viewsStories: 55, contas: [{ id: a.id }] });
+  });
+
   test('o período filtra pela data da publicação', async () => {
     const a = await banco.criarConta({ username: 'um', followers: 10 });
     await insight({ accountId: a.id, mediaType: 'VIDEO', videoViews: 5, postedAt: new Date() });
