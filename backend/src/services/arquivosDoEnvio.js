@@ -48,6 +48,17 @@ async function apagarDoEnvio(job) {
   }
 }
 
+async function apagarSeConcluido(job) {
+  if (job?.status !== 'completed' || !nomesDoEnvio(job).length) return;
+  const [resultado] = await sql`
+    select count(*) filter (where status <> 'concluido')::int as faltam,
+      coalesce(sum(jsonb_array_length(midias_publicadas)), 0)::int as publicadas
+    from posts where job_id = ${job.id}`;
+  if (!resultado.faltam && resultado.publicadas > 0 && resultado.publicadas >= (job.postsTotal || 0)) {
+    await apagarDoEnvio(job);
+  }
+}
+
 /** Upload abandonado, cancelado ou concluído sem referência ativa. */
 async function limparOrfaos(agora = Date.now()) {
   const nomes = await fs.readdir(UPLOADS).catch(err => {
@@ -67,4 +78,4 @@ async function limparOrfaos(agora = Date.now()) {
   }
 }
 
-module.exports = { nomeTemporario, pertenceAoEnvio, apagarDoEnvio, limparOrfaos };
+module.exports = { nomeTemporario, pertenceAoEnvio, apagarDoEnvio, apagarSeConcluido, limparOrfaos };

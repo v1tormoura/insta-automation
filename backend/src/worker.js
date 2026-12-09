@@ -195,11 +195,8 @@ async function concluirEnvio(job) {
     where id = ${job.id} and status <> 'completed' returning *`;
   broadcast('jobs', { action: 'job_updated', jobId: job.id }, job.usuarioId);
   if (!fim) return;
-  const [falha] = await sql`select 1 from posts where job_id = ${fim.id} and status <> 'concluido' limit 1`;
-  if (!falha && fim.postsPublished > 0 && fim.postsPublished >= (fim.postsTotal || 0) && !fim.postsErrors) {
-    await require('./services/arquivosDoEnvio').apagarDoEnvio(fim)
-      .catch(err => console.warn('[Envio] limpeza de arquivos temporários:', err.message));
-  }
+  await require('./services/arquivosDoEnvio').apagarSeConcluido(fim)
+    .catch(err => console.warn('[Envio] limpeza de arquivos temporários:', err.message));
   await avisos.notificarEnvioConcluido({
     usuarioId: fim.usuarioId, origem: 'Postar', nome: fim.name,
     contas: (fim.accountIds || []).length, publicadas: fim.postsPublished, falhas: fim.postsErrors, postType: fim.postType,
@@ -444,6 +441,10 @@ async function processarPost({ postId }) {
   });
   const status = ok && !erros.length ? 'concluido' : ok ? 'parcial' : 'erro';
   await posts.update(post.id, { status, error: [...erros, ...avisosDaLegenda].join(' | ') });
+  if (status === 'concluido' && post.jobId) {
+    await require('./services/arquivosDoEnvio').apagarSeConcluido(await jobs.findById(post.jobId))
+      .catch(err => console.warn('[Envio] limpeza de arquivos temporários:', err.message));
+  }
   broadcast('posts', { action: 'created' }, post.usuarioId);
 }
 
