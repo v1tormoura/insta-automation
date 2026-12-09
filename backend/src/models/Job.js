@@ -9,6 +9,7 @@ const logEntrySchema = new mongoose.Schema({
 }, { _id: false });
 
 const jobSchema = new mongoose.Schema({
+  etiquetaDoConteudo: { type: String, trim: true, maxlength: 60, default: '' },
   name:          { type: String, default: '' },
   type:          { type: String, enum: ['post', 'loop'], default: 'post' },
   status:        {

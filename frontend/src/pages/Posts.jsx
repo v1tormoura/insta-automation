@@ -105,7 +105,7 @@ function Atalhos({ opcoes, atual, onEscolher }) {
       {opcoes.map(([valor, rotulo]) => {
         const ativo = valor === atual;
         return (
-          <button key={String(valor)} type="button" onClick={() => onEscolher(valor)}
+          <button key={String(valor)} type="button" aria-pressed={ativo} onClick={() => onEscolher(valor)}
             style={{
               padding: '4px 10px', borderRadius: 'var(--mf-r-xl)', cursor: 'pointer',
               fontSize: 'var(--mf-t-nano)', fontWeight: 700, whiteSpace: 'nowrap',
@@ -406,6 +406,7 @@ export default function Posts() {
      que é o campo que o planejador e a verificação de publicação já obedecem.
      Um segundo número no job criaria duas respostas para "quantas esta conta
      pode hoje". */
+  const [etiquetaDoConteudo, setEtiquetaDoConteudo] = useState('');
   const [nomeDoEnvio,     setNomeDoEnvio]     = useState('');
   const [aquecimento,     setAquecimento]     = useState(false);
   const [postsPor24h,     setPostsPor24h]     = useState(10);
@@ -451,6 +452,7 @@ export default function Posts() {
         if (d.rodizioDeMidias !== undefined) setRodizioDeMidias(!!d.rodizioDeMidias);
         if (d.loopInfinito !== undefined) setLoopInfinito(!!d.loopInfinito);
         if (d.marcaDagua) setMarcaDagua({ ...MARCA_PADRAO, ...d.marcaDagua });
+        if (typeof d.etiquetaDoConteudo === 'string') setEtiquetaDoConteudo(d.etiquetaDoConteudo.slice(0, 60));
         if (d.nomeDoEnvio !== undefined) setNomeDoEnvio(d.nomeDoEnvio);
         if (d.postsPor24h !== undefined) setPostsPor24h(d.postsPor24h);
         if (d.aquecimento !== undefined) setAquecimento(!!d.aquecimento);
@@ -473,13 +475,13 @@ export default function Posts() {
         caption, postType, intervalMins, simultaneousLimit, processMode,
         location, ctaComment, selectedAccounts, mediaSource,
         ordemDasMidias, midiasAleatorias, rodizioDeMidias, loopInfinito, marcaDagua,
-        nomeDoEnvio, postsPor24h, aquecimento, trilha, legendaAleatoria, capaPorPerfil,
+        nomeDoEnvio, etiquetaDoConteudo, postsPor24h, aquecimento, trilha, legendaAleatoria, capaPorPerfil,
         /* Só o que veio da biblioteca: um File escolhido do computador não
            sobrevive ao refresh, e guardar só o nome enganaria. */
         capasPorConta: Object.fromEntries(Object.entries(capasPorConta).filter(([, c]) => c?.arquivo).map(([id, c]) => [id, { arquivo: c.arquivo, url: c.url, rotulo: c.rotulo }])),
       }));
     } catch {}
-  }, [caption, postType, intervalMins, simultaneousLimit, processMode, location, ctaComment, selectedAccounts, mediaSource, ordemDasMidias, midiasAleatorias, rodizioDeMidias, loopInfinito, marcaDagua, nomeDoEnvio, postsPor24h, aquecimento, trilha, legendaAleatoria, capaPorPerfil, capasPorConta]);
+  }, [caption, postType, intervalMins, simultaneousLimit, processMode, location, ctaComment, selectedAccounts, mediaSource, ordemDasMidias, midiasAleatorias, rodizioDeMidias, loopInfinito, marcaDagua, nomeDoEnvio, etiquetaDoConteudo, postsPor24h, aquecimento, trilha, legendaAleatoria, capaPorPerfil, capasPorConta]);
 
   /* A biblioteca, do jeito que o sorteio a vê: só ativas, agrupadas por
      categoria. É o que o bloco "sortear a cada post" mostra — o mesmo filtro
@@ -496,6 +498,8 @@ export default function Posts() {
 
   const selectedCount  = selectedAccounts.length;
   const activeMediaCount = mediaSource === 'library' ? libraryMedia.length : media.length;
+  const maxMidiasPorRodada = Math.max(1, activeMediaCount);
+  const midiasPorRodada = Math.min(maxMidiasPorRodada, Math.max(1, Math.trunc(Number(simultaneousLimit)) || 1));
   const totalEstimated = activeMediaCount * selectedCount;
 
   /* Cota da API por conta, para o seletor e para a estimativa de duração.
@@ -506,7 +510,7 @@ export default function Posts() {
   const restanteMinimo = restantes.length ? Math.min(...restantes) : null;
   const diasCota = diasPelaCota({ midias: activeMediaCount, restanteMinimo, limite: limiteDaCota });
   const horasIntervalo = activeMediaCount > 0
-    ? (Math.ceil(activeMediaCount / Math.max(1, simultaneousLimit)) * Math.max(1, intervalMins || 1)) / 60
+    ? (Math.ceil(activeMediaCount / midiasPorRodada) * Math.max(1, intervalMins || 1)) / 60
     : 0;
 
   function showToast(type, title, message) {
@@ -617,7 +621,7 @@ export default function Posts() {
     form.append('postType', postType);
     form.append('accounts', JSON.stringify(selectedAccounts));
     form.append('intervalMinutes', intervalMins);
-    form.append('simultaneousLimit', simultaneousLimit);
+    form.append('simultaneousLimit', midiasPorRodada);
     form.append('processMode', processMode);
     /* Ordem, loop e marca. `multipart/form-data` só carrega texto — por isso a
        marca vai como JSON e os booleanos como 'true'/'false'. O backend aceita
@@ -626,6 +630,7 @@ export default function Posts() {
     form.append('midiasAleatorias', String(midiasAleatorias));
     form.append('rodizioDeMidias', String(rodizioDeMidias));
     form.append('loopInfinito', String(loopInfinito));
+    if (etiquetaDoConteudo.trim()) form.append('etiquetaDoConteudo', etiquetaDoConteudo.trim());
     if (nomeDoEnvio.trim()) form.append('name', nomeDoEnvio.trim());
     /* `postsPor24h` não vai mais: o teto diário saiu deste painel a pedido do
        usuário. Sem o campo, o backend (`normalizarTeto` → null) não mexe no
@@ -1422,9 +1427,25 @@ export default function Posts() {
               </div>
               <div style={cardBodyStyle}>
 
-                <label style={rotuloForm}>Nome deste envio</label>
-                <input className="inp" value={nomeDoEnvio} onChange={e => setNomeDoEnvio(e.target.value)}
-                  placeholder="Ex: Aquecimento — Contas Novas" />
+                <label htmlFor="nome-do-envio" style={rotuloForm}>Nome do envio</label>
+                <input id="nome-do-envio" className="inp" value={nomeDoEnvio} onChange={e => setNomeDoEnvio(e.target.value)}
+                  placeholder="Ex.: Reels da semana" />
+                <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', marginTop: 6 }}>
+                  Aparece em Jobs e nas notificações.
+                </div>
+
+                <label htmlFor="etiqueta-do-conteudo" style={{ ...rotuloForm, marginTop: 18 }}>Etiqueta do conteúdo</label>
+                <Atalhos
+                  opcoes={['Original', 'Repost', 'Licenciado', 'Teste'].map(etiqueta => [etiqueta, etiqueta])}
+                  atual={etiquetaDoConteudo}
+                  onEscolher={etiqueta => setEtiquetaDoConteudo(etiqueta === etiquetaDoConteudo ? '' : etiqueta)}
+                />
+                <input id="etiqueta-do-conteudo" className="inp" value={etiquetaDoConteudo}
+                  maxLength={60} onChange={e => setEtiquetaDoConteudo(e.target.value)}
+                  placeholder="Ou digite um tema" style={{ marginTop: 8 }} />
+                <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', marginTop: 6 }}>
+                  Em Performance, selecione Por etiqueta para comparar o alcance.
+                </div>
 
                 {/* Aquecimento é um preset, não um módulo à parte: ele só move
                     intervalo e teto para valores de conta nova. Dizer os
@@ -1439,7 +1460,7 @@ export default function Posts() {
                   }}
                 />
 
-                <label style={{ ...rotuloForm, marginTop: 18 }}>Intervalo entre posts</label>
+                <label style={{ ...rotuloForm, marginTop: 18 }}>Intervalo entre rodadas</label>
                 {/* Arrastar OU digitar: a barra vai até 360 min, mas o campo
                     aceita qualquer valor de 1 a 1440 (24h). Os dois se espelham,
                     e os atalhos abaixo continuam como toque rápido. */}
@@ -1455,7 +1476,7 @@ export default function Posts() {
                   </div>
                 </div>
                 <Atalhos
-                  opcoes={[[10, '10 min'], [30, '30 min'], [60, '1 hora'], [240, '4 horas']]}
+                  opcoes={[[3, '3 min'], [10, '10 min'], [30, '30 min'], [60, '1 hora'], [240, '4 horas']]}
                   atual={intervalMins}
                   onEscolher={setIntervalMins}
                 />
@@ -1503,7 +1524,7 @@ export default function Posts() {
                     num lugar só. */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '18px 0 12px' }}>
                   <span style={{ flex: 1, height: 1, background: 'var(--mf-border)' }} />
-                  <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 800, letterSpacing: '.09em', textTransform: 'uppercase', color: 'var(--mf-text-3)' }}>Lote por rodada</span>
+                  <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 800, letterSpacing: '.09em', textTransform: 'uppercase', color: 'var(--mf-text-3)' }}>Mídias por rodada</span>
                   <span style={{ flex: 1, height: 1, background: 'var(--mf-border)' }} />
                 </div>
                 <p style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-2)', marginBottom: 12 }}>
@@ -1511,20 +1532,20 @@ export default function Posts() {
                   uma a uma, com 2 a 5 min entre elas e ordem de contas sorteada.
                 </p>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-                  <span style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', fontFamily: 'var(--mf-mono)' }}>LOTE</span>
-                  <span style={{ fontSize: 'var(--mf-t-h1)', fontWeight: 900, color: 'var(--mf-info-500)', letterSpacing: -1, fontVariantNumeric: 'tabular-nums' }}>{simultaneousLimit}</span>
-                  <span style={{ fontSize: 'var(--mf-t-body)', color: 'var(--mf-text-3)' }}>/{Math.max(activeMediaCount, 1)} reels</span>
+                  <input className="inp" type="number" aria-label="Mídias por rodada" min="1"
+                    max={maxMidiasPorRodada} value={midiasPorRodada}
+                    onChange={e => setSimultaneousLimit(Math.min(maxMidiasPorRodada, Math.max(1, Math.trunc(Number(e.target.value)) || 1)))}
+                    style={{ width: 74, textAlign: 'center', fontFamily: 'var(--mf-mono)' }} />
+                  <span style={{ fontSize: 'var(--mf-t-body)', color: 'var(--mf-text-3)' }}>de {maxMidiasPorRodada} mídias</span>
                 </div>
-                <input type="range" min="1" max={Math.max(activeMediaCount, 1)} value={Math.min(simultaneousLimit, Math.max(activeMediaCount, 1))}
+                <input type="range" aria-label="Ajustar mídias por rodada" min="1"
+                  max={maxMidiasPorRodada} value={midiasPorRodada}
                   onChange={e => setSimultaneousLimit(Number(e.target.value))}
                   style={{ width: '100%', accentColor: 'var(--mf-info-500)', cursor: 'pointer' }} />
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', marginTop: 4, fontFamily: 'var(--mf-mono)' }}>
-                  <span>1</span><span>{Math.max(activeMediaCount, 1)}</span>
-                </div>
                 <div style={{ marginTop: 10, padding: '8px 12px', background: 'color-mix(in oklch, var(--mf-info-500) 6%, transparent)', borderRadius: 'var(--mf-r-sm)', border: '1px solid color-mix(in oklch, var(--mf-info-500) 15%, transparent)', fontSize: 'var(--mf-t-micro)', color: 'var(--mf-info-500)', lineHeight: 1.5 }}>
-                  {simultaneousLimit === 1
+                  {midiasPorRodada === 1
                     ? 'Sequencial — 1 reel por rodada, enviado conta a conta com intervalo humano entre cada publicação.'
-                    : `Lotes de ${simultaneousLimit} — reels 1–${simultaneousLimit} entram na mesma rodada, mas as publicações saem uma de cada vez: nenhuma conta recebe dois posts seguidos.`
+                    : `Lotes de ${midiasPorRodada} — reels 1–${midiasPorRodada} entram na mesma rodada, mas as publicações saem uma de cada vez: nenhuma conta recebe dois posts seguidos.`
                   }
                 </div>
 

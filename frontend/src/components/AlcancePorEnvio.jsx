@@ -65,15 +65,16 @@ export default function AlcancePorEnvio({ period = '30d' }) {
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState('');
   const [aberto, setAberto] = useState(null);
+  const [agrupamento, setAgrupamento] = useState('envio');
 
   useEffect(() => {
     let vivo = true;
     setDados(null); setErro('');
-    api.get(`/analytics/alcance-por-envio?dias=${DIAS[period] || 30}`)
+    api.get(`/analytics/alcance-por-envio?dias=${DIAS[period] || 30}&agrupar=${agrupamento}`)
       .then(r => { if (vivo) setDados(r.data); })
       .catch(e => { if (vivo) setErro(e?.response?.data?.error || e.message); });
     return () => { vivo = false; };
-  }, [period]);
+  }, [period, agrupamento]);
 
   const envios = dados?.envios || [];
   const maxMedio = Math.max(0, ...envios.map(e => e.reachMedio));
@@ -82,7 +83,11 @@ export default function AlcancePorEnvio({ period = '30d' }) {
     <div className="mf-card">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', borderBottom: '1px solid var(--mf-border)' }}>
         <TituloDeCartao icone="midia" mod="auto">O que está subindo</TituloDeCartao>
-        <span style={mono}>alcance médio por envio · clique para ver os reels</span>
+        <select aria-label="Agrupar alcance médio" className="inp" style={{ width: 'auto' }}
+          value={agrupamento} onChange={e => { setAberto(null); setAgrupamento(e.target.value); }}>
+          <option value="envio">Por envio</option>
+          <option value="etiqueta">Por etiqueta</option>
+        </select>
       </div>
 
       {erro ? (
@@ -95,9 +100,9 @@ export default function AlcancePorEnvio({ period = '30d' }) {
         </div>
       ) : (
         <div>
-          <p className="mf-prosa" style={{ margin: 0, padding: '10px 16px 4px', fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', lineHeight: 1.55 }}>
+          {agrupamento === 'envio' && <p className="mf-prosa" style={{ margin: 0, padding: '10px 16px 4px', fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', lineHeight: 1.55 }}>
             Cada envio do Postar é um lote do mesmo tipo de vídeo. Se um envio alcança 10× outro nas <strong style={{ color: 'var(--mf-text-2)' }}>mesmas contas</strong>, a diferença é o vídeo — não a conta, não o IP. <strong style={{ color: 'var(--mf-text-2)' }}>Assistido</strong> é o tempo médio que a pessoa fica: é a retenção, o número que decide se o Instagram continua distribuindo.
-          </p>
+          </p>}
 
           {envios.map((e, i) => {
             const nome = e.jobName || (e.jobId === 'sem-envio' ? 'Fora de um envio' : `Envio ${e.jobId.slice(-6)}`);

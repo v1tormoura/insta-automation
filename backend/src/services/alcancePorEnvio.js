@@ -50,7 +50,7 @@ function _num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
 function indiceDeEnvios(posts) {
   const m = new Map();
   for (const p of posts || []) {
-    const envio = { jobId: p.jobId ? String(p.jobId) : SEM_ENVIO, jobName: p.jobName || '' };
+    const envio = { jobId: p.jobId ? String(p.jobId) : SEM_ENVIO, jobName: p.jobName || '', etiquetaDoConteudo: p.etiquetaDoConteudo || '' };
     if (p.igMediaId) m.set(String(p.igMediaId), envio);
     for (const mp of p.midiasPublicadas || []) {
       if (mp?.igMediaId) m.set(String(mp.igMediaId), envio);
@@ -67,11 +67,12 @@ function indiceDeEnvios(posts) {
  *   contas: ordenadas por alcance total
  *   reels:  todos, ordenados por alcance (desc), com o envio já colado
  */
-function agrupar(insights, posts, { topReelsPorEnvio = 3 } = {}) {
+function agrupar(insights, posts, { topReelsPorEnvio = 3, porEtiqueta = false } = {}) {
   const idx = indiceDeEnvios(posts);
 
   const reels = (insights || []).map(i => {
     const envio = idx.get(String(i.igMediaId)) || { jobId: SEM_ENVIO, jobName: '' };
+    const etiqueta = envio.etiquetaDoConteudo || '';
     const views = _num(i.videoViews);
     const likes = _num(i.likeCount);
     const saves = _num(i.savedCount);
@@ -95,8 +96,8 @@ function agrupar(insights, posts, { topReelsPorEnvio = 3 } = {}) {
       /* Segundos assistidos em média. É a retenção: o que decide se o
          Instagram continua distribuindo depois do público-teste. */
       assistidoS: i.avgWatchTimeMs != null ? Number((Number(i.avgWatchTimeMs) / 1000).toFixed(1)) : null,
-      jobId: envio.jobId,
-      jobName: envio.jobName,
+      jobId: porEtiqueta ? (etiqueta ? `etiqueta:${etiqueta.toLocaleLowerCase('pt-BR')}` : 'sem-etiqueta') : envio.jobId,
+      jobName: porEtiqueta ? (etiqueta || 'Sem etiqueta') : envio.jobName,
     };
   }).sort((a, b) => b.reach - a.reach);
 

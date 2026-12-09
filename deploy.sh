@@ -3,41 +3,34 @@
 set -e
 cd /root/insta-automation
 
+ANTES=$(git rev-parse HEAD)
 echo "📥 Baixando alterações..."
-git pull origin main
+git pull --ff-only origin main
 
-# Detecta o que mudou desde o commit anterior
-CHANGED=$(git diff HEAD~1 --name-only 2>/dev/null || echo "all")
+# Compare todos os commits recebidos. Se já estava atualizado, permita
+# reaplicar o último commit após um build que falhou ou um pull manual.
+if [ "$ANTES" = "$(git rev-parse HEAD)" ]; then
+  ANTES=$(git rev-parse --verify HEAD^ 2>/dev/null || git hash-object -t tree /dev/null)
+fi
+CHANGED=$(git diff --name-only "$ANTES" HEAD)
 
-BACKEND_CHANGED=false
-FRONTEND_CHANGED=false
-PKG_CHANGED=false
-
-echo "$CHANGED" | grep -q "^backend/src/\|^instagrapi-service/"      && BACKEND_CHANGED=true
-echo "$CHANGED" | grep -q "^frontend/src/"     && FRONTEND_CHANGED=true
-echo "$CHANGED" | grep -q "package.*\.json"    && PKG_CHANGED=true
-echo "$CHANGED" | grep -q "^backend/Dockerfile\|^docker-compose" && PKG_CHANGED=true
-
-if [ "$PKG_CHANGED" = true ]; then
-  echo "📦 Dependências ou Dockerfile mudaram — rebuild completo..."
+if grep -Eq '(^|/)package(-lock)?\.json$|^backend/Dockerfile$|^docker-compose' <<< "$CHANGED"; then
+  echo "📦 Reconstruindo os serviços..."
   docker compose up --build -d
-elif [ "$BACKEND_CHANGED" = true ] && [ "$FRONTEND_CHANGED" = true ]; then
-  echo "?? Backend + Frontend mudaram"
-  docker compose restart backend worker instagrapi-svc
-  docker compose up --build -d frontend
-elif [ "$BACKEND_CHANGED" = true ]; then
-  echo "?? S� backend mudou � reiniciando (sem rebuild)..."
-  docker compose restart backend worker instagrapi-svc
-elif [ "$FRONTEND_CHANGED" = true ]; then
-  echo "🎨 Só frontend mudou — rebuild frontend..."
-  docker compose up --build -d frontend
 else
-  echo "⚡ Sem mudanças de código — reiniciando backend..."
-  docker compose restart backend worker
+  if grep -Eq '^instagrapi-service/(app/|Dockerfile$|requirements\.txt$)' <<< "$CHANGED"; then
+    echo "🐍 Reconstruindo o serviço Instagrapi..."
+    docker compose up --build -d instagrapi-svc
+  fi
+  if grep -Eq '^backend/src/' <<< "$CHANGED" || [ -z "$CHANGED" ]; then
+    echo "⚡ Reiniciando a API e o worker..."
+    docker compose restart backend worker
+  fi
+  if grep -Eq '^frontend/' <<< "$CHANGED"; then
+    echo "🎨 Reconstruindo o frontend..."
+    docker compose up --build -d --no-deps frontend
+  fi
 fi
 
-echo ""
 echo "✅ Deploy concluído!"
 docker compose ps
-
-

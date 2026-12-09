@@ -270,6 +270,9 @@ async function publishViaInstagrapi(account, post) {
         : await provider.publishPost(account, postParaPublicar);
       await sm.recordSuccess(String(account._id));
       writeAccountLog(account.username, 'Publicado com sucesso via instagrapi');
+      if (r?.caption_status === 'unconfirmed') {
+        writeAccountLog(account.username, 'Reel publicado, mas não foi possível confirmar a legenda no Instagram.');
+      }
       // Devolve o id da mídia recém-criada. A campanha o guarda para comentar
       // exatamente nesta publicação, em vez de procurar a mais recente da conta.
       // Prefere a forma "pk_userid": com o pk puro, media_comment() gasta uma
@@ -939,6 +942,7 @@ async function processJobRound(jobId) {
          ("would create a conflict"). O upsert grava os campos do filtro
          sozinho. */
       jobName:       jobDoc.name || '',
+      etiquetaDoConteudo: jobDoc.etiquetaDoConteudo || '',
       /* A marca desce do job para o post porque é o post que a mídia por conta
          recebe. Sem esta linha o campo existiria nos dois schemas e nunca
          chegaria a quem desenha — o defeito mais barato de cometer aqui. */

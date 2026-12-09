@@ -24,9 +24,9 @@ exports.getAlcancePorEnvio = async (req, res) => {
     const ids = insights.map(i => i.igMediaId).filter(Boolean);
     const posts = ids.length
       ? await Post.find({ $or: [{ igMediaId: { $in: ids } }, { 'midiasPublicadas.igMediaId': { $in: ids } }] })
-          .select('igMediaId midiasPublicadas jobId jobName').lean()
+          .select('igMediaId midiasPublicadas jobId jobName etiquetaDoConteudo').lean()
       : [];
-    res.json({ dias, ...agruparPorEnvio(insights, posts) });
+    res.json({ dias, ...agruparPorEnvio(insights, posts, { porEtiqueta: req.query.agrupar === 'etiqueta' }) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

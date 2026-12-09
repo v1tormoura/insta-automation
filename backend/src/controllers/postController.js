@@ -124,6 +124,9 @@ exports.createPost = async (req, res) => {
     const totalRounds    = Math.ceil(mediaFilenames.length / simultaneousLimit);
 
     const job = await Job.create({
+      etiquetaDoConteudo: typeof req.body.etiquetaDoConteudo === 'string'
+        ? req.body.etiquetaDoConteudo.trim().slice(0, 60)
+        : '',
       name:              req.body.name || `Post ${new Date().toLocaleString('pt-BR')}`,
       type:              loopInfinito ? 'loop' : 'post',
       status:            'queued',

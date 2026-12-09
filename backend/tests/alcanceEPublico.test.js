@@ -39,6 +39,21 @@ describe('alcance por envio — o elo', () => {
     expect(r.envios[0].reach).toBe(40);
   });
 
+  test('compara a mesma etiqueta entre envios e mantém dados sem etiqueta', () => {
+    const insights = [ins('a', { reach: 100 }), ins('b', { reach: 300 }), ins('c', { reach: 50 })];
+    const posts = [
+      { midiasPublicadas: [{ igMediaId: 'a' }], jobId: 'A', etiquetaDoConteudo: 'Original' },
+      { igMediaId: 'b', jobId: 'B', etiquetaDoConteudo: 'original' },
+      { igMediaId: 'c', jobId: 'C' },
+    ];
+
+    expect(agrupar(insights, posts, { porEtiqueta: true }).envios).toMatchObject([
+      { jobId: 'etiqueta:original', reels: 2, reachMedio: 200 },
+      { jobId: 'sem-etiqueta', reels: 1, reachMedio: 50 },
+    ]);
+    expect(agrupar(insights, posts).envios.map(e => e.jobId)).toEqual(['B', 'A', 'C']);
+  });
+
   test('envios ordenados por alcance MÉDIO — é o que diz qual tipo sobe', () => {
     /* O envio "corpo" tem mais reels e mais alcance TOTAL; o "tema" tem
        alcance médio maior. Total premiaria volume; médio premia o vídeo. */

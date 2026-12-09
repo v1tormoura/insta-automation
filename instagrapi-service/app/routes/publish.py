@@ -44,6 +44,29 @@ def _identificacao(media) -> dict:
     }
 
 
+def _confirmar_legenda_do_reel(client, media, caption: str) -> str:
+    if not caption.strip():
+        return "not_requested"
+    if (media.caption_text or "").strip() == caption.strip():
+        return "confirmed"
+
+    media_id = str(media.id or media.pk)
+    try:
+        atual = client.media_info(media_id, use_cache=False)
+        legenda_atual = (atual.caption_text or "").strip()
+        if legenda_atual == caption.strip():
+            return "confirmed"
+        if not legenda_atual:
+            client.media_edit(media_id, caption, usertags=atual.usertags, location=atual.location)
+            atualizado = client.media_info(media_id, use_cache=False)
+            if (atualizado.caption_text or "").strip() == caption.strip():
+                return "confirmed"
+        logger.warning("publish_reel: legenda não confirmada para mídia %s", media_id)
+    except Exception:
+        logger.warning("publish_reel: falha ao conferir ou atualizar legenda da mídia %s", media_id)
+    return "unconfirmed"
+
+
 @router.post("/reel")
 async def publish_reel(body: PublishReelRequest):
     """
@@ -80,9 +103,17 @@ async def publish_reel(body: PublishReelRequest):
             logger.exception("publish_reel: failed for account %s", body.account_id)
             code = session_pool.classify_error(e)
             raise HTTPException(status_code=422, detail={"code": code, "message": str(e)})
+        # O upload já criou o Reel. Uma falha de legenda não pode disparar
+        # outra tentativa de upload e criar uma publicação duplicada.
+        caption_status = await asyncio.get_running_loop().run_in_executor(
+            None, _confirmar_legenda_do_reel, client, media, body.caption or ""
+        )
         settings = client.get_settings()
 
-    return {**_identificacao(media), "settings": settings, "ip_de_saida": ip}
+    return {
+        **_identificacao(media), "settings": settings,
+        "ip_de_saida": ip, "caption_status": caption_status,
+    }
 
 
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v", ".webm"}

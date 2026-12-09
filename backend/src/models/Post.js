@@ -80,6 +80,7 @@ const postSchema = new mongoose.Schema(
       default: undefined,
     },
 
+    etiquetaDoConteudo: { type: String, trim: true, maxlength: 60, default: '' },
     jobName: { type: String, default: '' },
 
     /* ── O id da mídia no Instagram ───────────────────────────────────────
