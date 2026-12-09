@@ -91,6 +91,16 @@ describe('_metricasGraph — cadeia de fallback', () => {
     expect(await _metricasGraph('s1', 'tok')).toEqual({ reach: 60, views: 112 });
   });
 
+  test('prefere total de views e trata permissão negada como erro da coleta', async () => {
+    mockGet.mockResolvedValueOnce({ data: [
+      { name: 'views', values: [{ value: 0 }], total_value: { value: 97 } },
+    ] });
+    expect(await _metricasGraph('s1', 'tok')).toEqual({ views: 97 });
+    mockGet.mockRejectedValueOnce(Object.assign(new Error('Permissão recusada'), { code: 200 }));
+    await expect(_metricasGraph('s2', 'tok')).rejects.toThrow('Permissão recusada');
+    expect(mockGet).toHaveBeenCalledTimes(2);
+  });
+
   test('métrica recusada cai para o conjunto seguinte, não devolve vazio', async () => {
     // `replies` às vezes derruba a chamada inteira.
     mockGet

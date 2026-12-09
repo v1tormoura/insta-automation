@@ -388,11 +388,12 @@ exports.getMetricasGlobais = async (req, res) => {
     gained: Math.round(g.ganhoViews),
   });
 
-  let views = null, reach = null, storyViews = null;
+  let views = null, reach = null, storyViews = null, storyViewsObservadas = null;
   const melhor = new Map();
   for (const g of lista) {
     if (g.mediaType === 'STORY') {
       if (g.ganhoViews != null) storyViews = (storyViews ?? 0) + g.ganhoViews;
+      if (g.viewsMedidas != null) storyViewsObservadas = (storyViewsObservadas ?? 0) + g.viewsMedidas;
       continue;
     }
     if (g.ganhoViews != null) views = (views ?? 0) + g.ganhoViews;
@@ -418,6 +419,7 @@ exports.getMetricasGlobais = async (req, res) => {
     views,
     reach,
     storyViews,
+    storyViewsObservadas,
     bestPost: topo,
     bestByAccount: contas
       .map(c => ({ accountId: c.id, username: c.username, profilePictureUrl: c.avatar || null, post: posts.get(c.id) || null }))

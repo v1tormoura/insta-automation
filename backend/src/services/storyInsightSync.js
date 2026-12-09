@@ -28,12 +28,14 @@ async function _metricasGraph(storyId, token) {
     try {
       const d = await graph.get(`/${storyId}/insights`, { metric }, token);
       for (const item of d.data || []) {
-        const valor = item.values?.[0]?.value ?? item.total_value?.value ?? item.value;
+        const valor = item.total_value?.value ?? item.values?.[0]?.value ?? item.value;
         if (typeof valor === 'number' && Number.isFinite(valor)) m[item.name] = valor;
       }
       if (m.views != null || (m.impressions != null && metric.startsWith('impressions'))) return m;
-    } catch {
-      // tenta o próximo conjunto
+    } catch (err) {
+      // Permissão, token e limite valem para a conta, não para uma métrica.
+      if ([4, 10, 17, 32, 190, 200, 294, 613, 80001, 80002, 80006].includes(Number(err?.code)) ||
+          [401, 403, 429].includes(err?.status)) throw err;
     }
   }
   return m;

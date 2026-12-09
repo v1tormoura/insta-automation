@@ -137,3 +137,23 @@ describe('GET /dashboard/ranking-usuarios', () => {
     expect(r.totals).toEqual({ today: 150, week: 150, month: 150, total: 1150 });
   });
 });
+
+test('Top Posts do Dashboard e a lista usam views e excluem stories', async () => {
+  const c = await banco.criarConta({ username: 'medida' });
+  const coletaMaisRecente = new Date('2026-01-02T13:00:00Z');
+  for (const midia of [
+    { igMediaId: 'reel', mediaType: 'VIDEO', videoViews: 200, syncedAt: new Date('2026-01-01T13:00:00Z') },
+    { igMediaId: 'foto', mediaType: 'IMAGE', videoViews: 0, impressions: 999, syncedAt: coletaMaisRecente },
+    { igMediaId: 'story', mediaType: 'STORY', videoViews: 500, impressions: 500, syncedAt: new Date() },
+  ]) {
+    await banco.sql`insert into insights ${banco.sql({ accountId: c.id, postedAt: new Date(), ...midia })}`;
+  }
+  const req = await banco.req({ query: { metric: 'views', period: '30d' } });
+  const res = resposta();
+  await require('../src/controllers/insightController').getInsights(req, res);
+  expect(res.body.insights.map(i => i.igMediaId)).toEqual(['reel', 'foto']);
+  expect(res.body.totals).toMatchObject({ views: 200, posts: 2 });
+  expect(res.body.lastSync).toEqual(coletaMaisRecente);
+  const { body } = await chamar(getNexora);
+  expect(body.topPosts.map(p => p.igMediaId)).toEqual(['reel']);
+});

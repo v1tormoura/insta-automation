@@ -18,7 +18,7 @@ const proxyImg = url => {
 const RANK_COLORS = ['var(--mf-mod-publicar)','var(--mf-info-500)','var(--mf-mod-contas)','var(--mf-success-500)','var(--mf-warning-500)','var(--mf-danger-500)'];
 
 function insightViews(ins) {
-  return ins.videoViews || ins.impressions || 0;
+  return ins.videoViews ?? 0;
 }
 function mediaLabel(type) {
   if (!type) return 'POST';

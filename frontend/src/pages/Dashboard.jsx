@@ -513,6 +513,11 @@ function GlobalMetrics() {
               <p className={big} style={{ color: 'oklch(0.72 0.15 300)' }}>
                 {d.storyViews == null ? '—' : formatNumber(d.storyViews)}
               </p>
+              {d.storyViewsObservadas != null && d.storyViewsObservadas !== d.storyViews && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {formatNumber(d.storyViewsObservadas)} acumuladas nos stories medidos
+                </p>
+              )}
             </Tile>
           </div>
 

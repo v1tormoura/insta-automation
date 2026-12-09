@@ -64,6 +64,14 @@ describe('métricas globais (Contas conectadas)', () => {
     expect(g.views).toBeNull();
   });
 
+  test('Stories separa views acumuladas do crescimento observado no período', async () => {
+    const c = await conta('story-anterior');
+    await post(c, 'story-antigo', { mediaType: 'STORY', postedAt: diasAtras(1), impressions: 120 });
+    await doDia(c, 'story-antigo', hoje(), 120, 120);
+    const { corpo: g } = await chamar(getMetricasGlobais, { period: 'hoje' });
+    expect(g).toMatchObject({ storyViews: 0, storyViewsObservadas: 120 });
+  });
+
   test('alcance sem views não vira visualizações, mesmo com impressões legadas', async () => {
     const c = await conta('parcial');
     await post(c, 'parcial', { postedAt: new Date(), videoViews: 0, impressions: 900, reach: 60 });

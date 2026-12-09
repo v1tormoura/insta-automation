@@ -22,7 +22,7 @@ function urlDaMeta(url) {
 
 // Métrica principal zerada (antes do primeiro sync) cai para as seguintes.
 const ORDENS = {
-  views:           'video_views desc, impressions desc, engagement_score desc',
+  views:           'video_views desc, posted_at desc, ig_media_id',
   alcance:         'reach desc, impressions desc, engagement_score desc',
   likes:           'like_count desc, engagement_score desc',
   coments:         'comments_count desc, engagement_score desc',
@@ -53,31 +53,36 @@ exports.syncAccount = async (req, res) => {
 // GET /insights?metric=views&period=30d&mediaType=all&accountId=&accountIds=&limit=50
 exports.getInsights = async (req, res) => {
   const { metric = 'engagementScore', period = '30d', mediaType, accountId, accountIds, limit = 50 } = req.query;
-  const days = { '7d': 7, '30d': 30, '90d': 90, '1a': 365 }[period] || 30;
-  const since = new Date(Date.now() - days * 86_400_000);
+  const periodos = { '7d': 7, '30d': 30, '90d': 90, '1a': 365 };
+  const days = Object.hasOwn(periodos, period) ? periodos[period] : 30;
+  const since = new Date();
+  since.setHours(0, 0, 0, 0);
+  since.setDate(since.getDate() - days + 1);
 
   const ids = accountId ? [accountId] : String(accountIds || '').split(',').filter(Boolean);
-  const porConta = ids.length
-    ? sql`and account_id = any(${ids.filter(ehUuid)}::uuid[])`
-    // Sem filtro explícito, contas banidas ficam de fora.
-    : sql`and account_id not in (select id from accounts where health_status = 'banida' and usuario_id = ${req.user.id})`;
-  const porTipo = TIPOS[mediaType] ? sql`and media_type = ${TIPOS[mediaType]}` : sql``;
+  const porConta = ids.length ? sql`and account_id = any(${ids.filter(ehUuid)}::uuid[])` : sql``;
+  const porTipo = Object.hasOwn(TIPOS, mediaType) ? sql`and media_type = ${TIPOS[mediaType]}` : sql``;
+  const filtro = sql`usuario_id = ${req.user.id} and posted_at >= ${since} and media_type <> 'STORY'
+    and account_id in (select id from accounts where usuario_id = ${req.user.id}
+      and health_status not in ('banida', 'token_invalido')) ${porConta} ${porTipo}`;
+  const ordenacao = Object.hasOwn(ORDENS, metric) ? ORDENS[metric] : ORDENS.engagementScore;
 
   /* Totais do PERÍODO inteiro (mesmos filtros), não só dos `limit` listados:
      os cartões dizem "últimos 30 dias" e precisam somar todos. As duas
      consultas saem juntas. */
   const [insights, [t]] = await Promise.all([sql`
-    select * from insights where usuario_id = ${req.user.id} and posted_at >= ${since} ${porConta} ${porTipo}
-    order by ${sql.unsafe(ORDENS[metric] || ORDENS.engagementScore)}
+    select * from insights where ${filtro}
+    order by ${sql.unsafe(ordenacao)}
     limit ${Math.min(200, Math.max(1, Number(limit) || 50))}`, sql`
     select coalesce(sum(video_views), 0)::bigint as views, coalesce(sum(reach), 0)::bigint as alcance,
            coalesce(sum(like_count), 0)::bigint as likes, coalesce(sum(comments_count), 0)::bigint as coments,
            coalesce(sum(saved_count), 0)::bigint as saves, coalesce(sum(share_count), 0)::bigint as shares,
-           count(*)::int as posts
-    from insights where usuario_id = ${req.user.id} and posted_at >= ${since} ${porConta} ${porTipo}`]);
-  const totals = Object.fromEntries(Object.entries(t).map(([k, v]) => [k, Number(v)]));
+           count(*)::int as posts, max(synced_at) as ultima_coleta
+    from insights where ${filtro}`]);
+  const { ultimaColeta, ...contagens } = t;
+  const totals = Object.fromEntries(Object.entries(contagens).map(([k, v]) => [k, Number(v)]));
 
-  res.json({ insights, totals, lastSync: insights[0]?.syncedAt || null, total: insights.length });
+  res.json({ insights, totals, lastSync: ultimaColeta || null, total: insights.length });
 };
 
 /**
