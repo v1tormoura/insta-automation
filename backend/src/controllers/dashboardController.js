@@ -5,6 +5,8 @@
 const { sql } = require('../db');
 const { accounts, anexarContas } = require('../repos');
 const { somarFilas, contarJobs } = require('./contagemDaFila');
+const { totalDeRodadas } = require('../services/distribuicao');
+const { midiasDaRodada } = require('../services/rodizioDeMidias');
 
 const FUSO = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
 const ATIVOS = ['queued', 'running', 'waiting_interval'];
@@ -75,28 +77,29 @@ function enviosComoProximos(lista) {
   const agora = Date.now();
   for (const job of lista) {
     if (!job.mediaFiles?.length || !job.accounts?.length) continue;
-    const total = job.mediaFiles.length;
-    const limite = Math.max(1, job.simultaneousLimit || 1);
-    const rodadas = Math.ceil(total / limite);
-    const intervalo = (job.intervalMinutes || 0) * 60_000;
+    const plano = {
+      midias: job.mediaFiles, contas: job.accounts.filter(a => a.healthStatus !== 'banida'),
+      porRodada: job.simultaneousLimit, rodizio: !!job.rodizioDeMidias, contasPorMidia: job.contasPorMidia,
+    };
+    const rodadas = totalDeRodadas(plano);
+    const intervalo = Math.max(1, job.intervalMinutes || 0) * 60_000;
     const quando = job.status === 'running' ? null : job.proxima || job.nextRoundAt;
     const base = Math.max(agora, quando ? new Date(quando).getTime() : agora);
     const inicio = job.currentRound || 0;
     const fim = job.type === 'loop' ? inicio + Math.min(5, rodadas) : rodadas;
 
     for (let rodada = inicio; rodada < fim; rodada++) {
-      const de = (rodada % rodadas) * limite;
-      if (de >= total) break;
+      const { distintas, porConta } = midiasDaRodada({ ...plano, rodada: rodada % rodadas });
       const atual = rodada === inicio;
       const status = atual && job.status === 'running' ? 'processando'
         : atual && job.status === 'queued' && base <= agora ? 'pendente' : 'agendado';
-      for (const media of job.mediaFiles.slice(de, Math.min(de + limite, total))) {
+      for (const media of distintas) {
         itens.push({
           id: `job-${job.id}-r${rodada}-${media}`,
           media,
           postType: job.postType || 'reel',
           caption: job.caption || '',
-          accounts: job.accounts,
+          accounts: plano.contas.filter(a => porConta.get(String(a.id))?.includes(media)),
           scheduledAt: new Date(base + (rodada - inicio) * intervalo),
           status,
           _isJob: true,
