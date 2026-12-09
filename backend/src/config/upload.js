@@ -21,3 +21,13 @@ const storage = multer.diskStorage({
 });
 
 module.exports = multer({ storage });
+
+// Arquivos recebidos por Postar são do envio e não criam itens na Biblioteca.
+module.exports.temporario = multer({ storage: multer.diskStorage({
+  destination: uploadDir,
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const sufixo = /^\.[a-z0-9]{1,8}$/.test(ext) ? ext : '';
+    cb(null, require('../services/arquivosDoEnvio').nomeTemporario(req.user.id, sufixo));
+  },
+}) });

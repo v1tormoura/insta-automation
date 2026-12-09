@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { sql, ehUuid } = require('../db');
 const { jobs, posts, comContas, anexarContas, accounts } = require('../repos');
 const fila = require('../queue');
+const arquivosDoEnvio = require('../services/arquivosDoEnvio');
 const filaDePostagens = require('../services/filaDePostagens');
 const { agendarRodada } = require('../worker');
 const { broadcast } = require('../events/broadcaster');
@@ -31,6 +32,13 @@ exports.createPost = async (req, res) => {
   const uid = req.user.id;
   const arquivos = req.files || [];
   const enviados = arquivos.filter(f => f.fieldname === 'media');
+  const temporarios = lerJson(req.body.arquivosTemporarios, []);
+  if (!Array.isArray(temporarios) || temporarios.some(nome =>
+    !arquivosDoEnvio.pertenceAoEnvio(uid, nome) || !fs.existsSync(path.join(UPLOADS, nome)))) {
+    return res.status(400).json({ error: 'Arquivo temporário inválido ou expirado. Envie novamente.' });
+  }
+  const midiasEmLotes = [...new Set(temporarios)].map(filename => ({ filename }));
+
   const capa = arquivos.find(f => f.fieldname === 'cover') || null;
 
   // Mídias da biblioteca, na ordem em que foram escolhidas.
@@ -42,7 +50,7 @@ exports.createPost = async (req, res) => {
   }
 
   // A posição de cada mídia na tela (a distribuição personalizada vem nessa ordem).
-  const midias = [...enviados, ...daBiblioteca].map((m, i) => Object.assign(m, { _naTela: i }));
+  const midias = [...enviados, ...midiasEmLotes, ...daBiblioteca].map((m, i) => Object.assign(m, { _naTela: i }));
   if (!midias.length) return res.status(400).json({ error: 'Nenhuma mídia enviada' });
 
   const pedidas = [...new Set(lerJson(req.body.accounts, []).map(String).filter(ehUuid))];

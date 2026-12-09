@@ -512,9 +512,7 @@ export default function Posts() {
     const hasMedia = mediaSource === 'library' ? libraryMedia.length > 0 : media.length > 0;
     if (!hasMedia) return showToast('warning', 'Atenção', 'Selecione pelo menos uma mídia');
     if (!selectedAccounts.length) return showToast('warning', 'Atenção', 'Selecione uma conta');
-    /* Envio grande: as mídias sobem antes para a biblioteca, em lotes, e o
-       envio segue pelos ids — uma requisição só com tudo leva minutos e, se
-       cair, perde tudo. */
+    /* Envio grande: sobe em lotes temporários e associa os arquivos ao envio. */
     const passaDoLimite = mediaSource !== 'library'
       && media.reduce((s, f) => s + f.size, 0) + (cover?.size || 0) > LIMITE_POR_ENVIO;
     const form = new FormData();
@@ -592,9 +590,10 @@ export default function Posts() {
     rodar('postar', { rotulo, rota: '/posts', etapa: 'Subindo os arquivos', dados: { local: true } }, async progresso => {
       if (passaDoLimite) {
         const subidas = await enviarMidias(media, {
+          temporario: true,
           aoProgredir: (env, tot) => progresso({ pct: tot ? Math.min(99, Math.round((env / tot) * 95)) : null, etapa: 'Subindo os arquivos' }),
         });
-        form.append('mediaIds', JSON.stringify(subidas.map(m => m.id)));
+        form.append('arquivosTemporarios', JSON.stringify(subidas.map(m => m.filename)));
       }
       await api.post('/posts', form, {
         onUploadProgress: e => { if (!passaDoLimite && e.total) progresso({ pct: Math.min(99, Math.round((e.loaded / e.total) * 100)), etapa: 'Subindo os arquivos' }); },

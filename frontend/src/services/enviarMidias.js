@@ -28,7 +28,7 @@ export function montarLotes(arquivos, limite = LIMITE_POR_ENVIO) {
 /**
  * @param {(enviados: number, total: number) => void} [opts.aoProgredir] bytes enviados até agora, de todos os lotes
  */
-export async function enviarMidias(arquivos, { folder, aoProgredir } = {}) {
+export async function enviarMidias(arquivos, { folder, aoProgredir, temporario = false } = {}) {
   const media = [];
   const lista = Array.from(arquivos || []);
   const total = lista.reduce((s, f) => s + (f.size || 0), 0);
@@ -37,7 +37,7 @@ export async function enviarMidias(arquivos, { folder, aoProgredir } = {}) {
     const form = new FormData();
     lote.forEach(f => form.append('media', f));
     if (folder) form.append('folder', folder);
-    const { data } = await api.post('/media/upload', form, {
+    const { data } = await api.post(temporario ? '/posts/arquivos-temporarios' : '/media/upload', form, {
       onUploadProgress: e => aoProgredir?.(jaFoi + Math.min(e.loaded, e.total || e.loaded), total),
     });
     jaFoi += lote.reduce((s, f) => s + (f.size || 0), 0);

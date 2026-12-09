@@ -134,11 +134,12 @@ function convertToReelFormat(inputPath, options = {}) {
  * @param {'feed'|'story'} tipo
  * @returns {Promise<string>} caminho do JPEG em uploads/processed
  */
-function jpegParaInstagram(inputPath, tipo = 'feed') {
+function jpegParaInstagram(inputPath, tipo = 'feed', { limparMetadados = false } = {}) {
   const outputDir = path.resolve(__dirname, '../../uploads/processed');
   ensureDir(outputDir);
   const base = path.basename(inputPath, path.extname(inputPath));
-  const outputPath = path.join(outputDir, `${base}-ig-${tipo}.jpg`);
+  const nome = limparMetadados ? require('node:crypto').randomUUID() : `${base}-ig-${tipo}`;
+  const outputPath = path.join(outputDir, `${nome}.jpg`);
 
   const filtro = tipo === 'story'
     ? 'scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black'
@@ -148,9 +149,14 @@ function jpegParaInstagram(inputPath, tipo = 'feed') {
 
   return new Promise((resolve, reject) => {
     ffmpeg(inputPath)
-      .outputOptions(['-vf', filtro, '-q:v', '2', '-frames:v', '1'])
+      .outputOptions(['-vf', filtro, '-q:v', '2', '-frames:v', '1',
+        ...(limparMetadados ? ['-map', '0:V:0', '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1', '-an', '-sn', '-dn'] : []),
+      ])
       .on('end', () => resolve(outputPath))
-      .on('error', reject)
+      .on('error', err => {
+        if (limparMetadados) fs.rmSync(outputPath, { force: true });
+        reject(err);
+      })
       .save(outputPath);
   });
 }

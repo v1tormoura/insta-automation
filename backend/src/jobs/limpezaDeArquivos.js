@@ -59,6 +59,7 @@ async function executar({ agora = Date.now(), log = console.log } = {}) {
     log(`🧹 [Limpeza] tmp: ${resumo.tmp.n} arquivo(s), ${mb(resumo.tmp.bytes)} MB` +
         ` · processed >${RETENCAO_PROCESSED_DIAS}d: ${resumo.processed.n} arquivo(s), ${mb(resumo.processed.bytes)} MB`);
   }
+  await require('../services/arquivosDoEnvio').limparOrfaos(agora);
   return resumo;
 }
 

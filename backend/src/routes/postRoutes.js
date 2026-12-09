@@ -6,7 +6,10 @@ const {
   fimDaFila, listarIntervalos, salvarIntervalo, ativarIntervalo, apagarIntervalo,
 } = require('../controllers/postController');
 
-router.post('/', upload.any(), createPost);
+router.post('/arquivos-temporarios', upload.temporario.array('media'), (req, res) => {
+  res.json({ files: req.files.map(({ filename }) => ({ filename })) });
+});
+router.post('/', upload.temporario.any(), createPost);
 router.post('/retry-errors', retryAllErrors);
 
 /* A fila fica ANTES de `/:id` — senão o Express casaria 'fila' como um id e a

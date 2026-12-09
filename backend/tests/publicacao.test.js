@@ -23,7 +23,6 @@ function responder(corpo, status = 200) {
 }
 
 beforeEach(() => {
-  publicacao._memoria.diretoSemLegenda = 0;
   publicacao._memoria.ipFuncionou = 0;
   chamadas = [];
   roteiro = { status: ['FINISHED'], publicar: [], containers: 0 };
@@ -49,7 +48,11 @@ beforeEach(() => {
       const s = roteiro.status.length > 1 ? roteiro.status.shift() : roteiro.status[0];
       return responder({ status_code: s });
     }
-    if (u.includes('/MIDIA_NO_AR?') || u.includes('/ACHADA?')) return responder({ permalink: 'https://instagram.com/reel/x', ...(roteiro.semLegenda ? {} : { caption: 'oi' }) });
+    if (u.includes('/MIDIA_NO_AR?') || u.includes('/ACHADA?')) {
+      if (roteiro.erroNaConferencia) throw new TypeError('fetch failed');
+      const caption = roteiro.legendasLidas ? roteiro.legendasLidas.shift() : roteiro.semLegenda ? undefined : 'oi';
+      return responder({ permalink: 'https://instagram.com/reel/x', caption });
+    }
     return responder({ error: { message: 'rota inesperada ' + u } }, 404);
   });
 });
@@ -203,16 +206,27 @@ describe('envio direto do vídeo', () => {
     expect(uploads()).toHaveLength(0);
   });
 
-  test('pela URL a Meta não baixa (ERROR): tenta na hora o envio direto', async () => {
-    comUpload(responder({ success: true }));
-    publicacao._memoria.diretoSemLegenda = Date.now();   // começa pela URL
-    roteiro.status = ['ERROR', 'FINISHED'];
+  test('legenda aparece na releitura sem uma segunda publicação', async () => {
+    roteiro.legendasLidas = ['', 'oi'];
     const r = await publicacao.publicarNoInstagram(conta, reelDireto());
-    expect(r.mediaId).toBe('MIDIA_NO_AR');
-    const criados = chamadas.filter(c => /\/1784\/media$/.test(c.url) && c.metodo === 'POST').map(c => c.corpo);
-    expect(criados[0].video_url).toBe('https://x/uploads/v.mp4');
-    expect(criados[1]).toMatchObject({ upload_type: 'resumable', caption: 'oi' });
-    expect(uploads()).toHaveLength(1);
+    expect(r.semLegenda).toBeUndefined();
+    expect(chamadas.filter(c => c.url.includes('/MIDIA_NO_AR?'))).toHaveLength(2);
+    expect(chamadas.filter(c => c.url.includes('/media_publish'))).toHaveLength(1);
+  });
+
+  test('erro nas leituras pós-publicação gera aviso de conferência, sem republicar', async () => {
+    roteiro.erroNaConferencia = true;
+    const r = await publicacao.publicarNoInstagram(conta, reelDireto());
+    expect(r).toMatchObject({ mediaId: 'MIDIA_NO_AR', legendaNaoVerificada: true });
+    expect(chamadas.filter(c => c.url.includes('/media_publish'))).toHaveLength(1);
+  });
+
+  test('Reel com legenda: erro da URL não dispara upload direto nem publicação', async () => {
+    comUpload(responder({ success: true }));
+    roteiro.status = ['ERROR'];
+    await expect(publicacao.publicarNoInstagram(conta, reelDireto())).rejects.toThrow('processar a mídia');
+    expect(uploads()).toHaveLength(0);
+    expect(chamadas.filter(c => c.url.includes('/media_publish'))).toHaveLength(0);
   });
 
   test('o container do envio direto vai em JSON, com o token no cabeçalho', async () => {
@@ -237,21 +251,21 @@ describe('envio direto do vídeo', () => {
     expect(uploads()).toHaveLength(0);
   });
 
-  test('reel com legenda: domínio e IP recusam → só então o envio direto, com a legenda', async () => {
+  test('reel com legenda: domínio e IP recusam → encerra sem upload direto', async () => {
     const reserva = require('../src/services/enderecoReserva');
     const antes = reserva._deps.resolve4;
     reserva._cache.clear();
     reserva._deps.resolve4 = async () => ['54.38.1.2'];
     try {
       comUpload(responder({ success: true }));
-      roteiro.status = ['ERROR', 'ERROR', 'FINISHED'];
+      roteiro.status = ['ERROR', 'ERROR'];
       const dom = 'https://painel.exemplo/api/uploads/v.mp4';
-      await publicacao.publicarNoInstagram(conta, { ...reelDireto(), midia: { kind: 'video', url: dom, arquivo }, capaUrl: null });
+      await expect(publicacao.publicarNoInstagram(conta, { ...reelDireto(), midia: { kind: 'video', url: dom, arquivo }, capaUrl: null })).rejects.toThrow('processar a mídia');
       const criados = chamadas.filter(c => /\/1784\/media$/.test(c.url) && c.metodo === 'POST').map(c => c.corpo);
       expect(criados[0]).toMatchObject({ video_url: dom, caption: 'oi' });
       expect(criados[1]).toMatchObject({ video_url: 'http://54.38.1.2/api/uploads/v.mp4', caption: 'oi' });
-      expect(criados[2]).toMatchObject({ upload_type: 'resumable', caption: 'oi' });
-      expect(uploads()).toHaveLength(1);
+      expect(criados).toHaveLength(2);
+      expect(uploads()).toHaveLength(0);
     } finally {
       reserva._deps.resolve4 = antes;
     }

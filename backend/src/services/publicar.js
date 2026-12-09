@@ -92,7 +92,7 @@ async function videoParaAConta(post, conta, gerados) {
 
 const recusada = err => /não conseguiu processar a mídia/i.test(String(err?.message || ''));
 
-/** Reel: o vídeo, com capa (imagem própria ou quadro) e legenda. */
+/** Reel: o vídeo limpo, com capa (imagem própria ou quadro) e legenda. */
 async function reel(conta, post, legenda, gerados) {
   let video;
   try {
@@ -120,7 +120,7 @@ async function reel(conta, post, legenda, gerados) {
 
 /** Foto no feed: JPEG na proporção do feed (a API só aceita JPEG). */
 async function imagem(conta, post, legenda, gerados) {
-  const jpeg = await jpegParaInstagram(absoluto(post.media), 'feed');
+  const jpeg = await jpegParaInstagram(absoluto(post.media), 'feed', { limparMetadados: true });
   gerados.push(jpeg);
   return publicacao.publicarNoInstagram(conta, { tipo: 'IMAGE', midia: { kind: 'image', url: urlPublica(jpeg) }, legenda });
 }
@@ -128,6 +128,7 @@ async function imagem(conta, post, legenda, gerados) {
 /** Story de imagem ou vídeo, com o texto livre da tela de Stories queimado. */
 async function story(conta, s, gerados) {
   const origem = await midiaLocal(s.media);
+  const limparMetadados = require('./arquivosDoEnvio').pertenceAoEnvio(conta.usuarioId, origem.caminho);
   if (origem.temporario) gerados.push(origem.caminho);
 
   let arquivo = origem.caminho;
@@ -138,10 +139,13 @@ async function story(conta, s, gerados) {
   }
 
   if (isVideo(arquivo)) {
-    const video = await videoParaAConta({ id: s.id || arquivo, media: arquivo }, conta, gerados);
+    const video = limparMetadados
+      ? await convertToReelFormat(absoluto(arquivo), { limparMetadados: true })
+      : await videoParaAConta({ id: s.id || arquivo, media: arquivo }, conta, gerados);
+    if (limparMetadados) gerados.push(video);
     return publicacao.publicarNoInstagram(conta, { tipo: 'STORY', midia: { kind: 'video', url: urlPublica(video), arquivo: absoluto(video) } });
   }
-  const jpeg = await jpegParaInstagram(absoluto(arquivo), 'story');
+  const jpeg = await jpegParaInstagram(absoluto(arquivo), 'story', { limparMetadados });
   gerados.push(jpeg);
   return publicacao.publicarNoInstagram(conta, { tipo: 'STORY', midia: { kind: 'image', url: urlPublica(jpeg) } });
 }

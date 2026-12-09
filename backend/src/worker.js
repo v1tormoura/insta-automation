@@ -143,7 +143,7 @@ async function publicarNaConta(contaAlvo, post, { respeitarRitmo = true } = {}) 
   try {
     const postDaConta = tipo === 'story' ? post : require('./services/capaPorConta').aplicar(post, conta);
     console.log(`[Publicar] @${conta.username} — ${tipo} ${post.media}`);
-    const { mediaId, permalink, semLegenda, hashtagsCortadas } = await publicar(conta, postDaConta);
+    const { mediaId, permalink, semLegenda, legendaNaoVerificada, hashtagsCortadas } = await publicar(conta, postDaConta);
 
     await accounts.update(conta.id, {
       postsToday: (conta.postsToday || 0) + 1, lastPostDate: new Date(), lastPostAt: new Date(),
@@ -159,7 +159,7 @@ async function publicarNaConta(contaAlvo, post, { respeitarRitmo = true } = {}) 
     broadcast('accounts', { action: 'synced' }, conta.usuarioId);
     avisos.notificarPublicado({ conta, contentType: tipo }).catch(e => console.log('[Aviso]', e.message));
     await agendarComentarioFixado(conta, post, mediaId);
-    return { ok: true, mediaId, ...(semLegenda ? { semLegenda: true } : {}), ...(hashtagsCortadas ? { hashtagsCortadas } : {}) };
+    return { ok: true, mediaId, ...(semLegenda ? { semLegenda: true } : {}), ...(legendaNaoVerificada ? { legendaNaoVerificada: true } : {}), ...(hashtagsCortadas ? { hashtagsCortadas } : {}) };
   } catch (err) {
     console.log(`❌ [Publicar] @${conta.username}: ${err.message}`);
     const update = { isBusy: false, busySince: null, busyReason: '' };
@@ -195,6 +195,11 @@ async function concluirEnvio(job) {
     where id = ${job.id} and status <> 'completed' returning *`;
   broadcast('jobs', { action: 'job_updated', jobId: job.id }, job.usuarioId);
   if (!fim) return;
+  const [falha] = await sql`select 1 from posts where job_id = ${fim.id} and status <> 'concluido' limit 1`;
+  if (!falha && fim.postsPublished > 0 && fim.postsPublished >= (fim.postsTotal || 0) && !fim.postsErrors) {
+    await require('./services/arquivosDoEnvio').apagarDoEnvio(fim)
+      .catch(err => console.warn('[Envio] limpeza de arquivos temporários:', err.message));
+  }
   await avisos.notificarEnvioConcluido({
     usuarioId: fim.usuarioId, origem: 'Postar', nome: fim.name,
     contas: (fim.accountIds || []).length, publicadas: fim.postsPublished, falhas: fim.postsErrors, postType: fim.postType,
@@ -348,7 +353,8 @@ async function processarRodada({ jobId }) {
       try {
         const r = await publicarNaConta(conta, preparada.post);
         preparada.sucessos++; sucessos++;
-        if (r?.semLegenda) preparada.avisos.push(`@${conta.username}: publicado, mas a Meta tirou a legenda`);
+        if (r?.legendaNaoVerificada) preparada.avisos.push(`@${conta.username}: publicado, mas a Meta não respondeu à conferência da legenda.`);
+        if (r?.semLegenda) preparada.avisos.push(`@${conta.username}: publicado sem legenda confirmada pela Meta. Confira o Reel no Instagram.`);
         if (r?.hashtagsCortadas && !preparada.avisos.some(x => x.startsWith('hashtags:'))) {
           preparada.avisos.push(`hashtags: ${r.hashtagsCortadas} retirada(s) da legenda — o Instagram aceita até 5 por post`);
         }
@@ -425,12 +431,19 @@ async function processarPost({ postId }) {
   const pendentes = (await accounts.porIds(post.accountIds)).filter(c => !jaSaiu.has(c.id) && c.usuarioId === post.usuarioId);
   let ok = jaSaiu.size;
   const erros = [];
+  const avisosDaLegenda = [];
   await emParalelo(pendentes, PUBLICACOES_SIMULTANEAS, async conta => {
-    try { await publicarNaConta(conta, post); ok++; }
+    try {
+      const resultado = await publicarNaConta(conta, post);
+      ok++;
+      if (resultado.semLegenda || resultado.legendaNaoVerificada) {
+        avisosDaLegenda.push(`@${conta.username}: publicado sem legenda confirmada pela Meta. Confira no Instagram.`);
+      }
+    }
     catch (err) { erros.push(`@${conta.username}: ${traduzirErro(err)}`); }
   });
   const status = ok && !erros.length ? 'concluido' : ok ? 'parcial' : 'erro';
-  await posts.update(post.id, { status, error: erros.join(' | ') });
+  await posts.update(post.id, { status, error: [...erros, ...avisosDaLegenda].join(' | ') });
   broadcast('posts', { action: 'created' }, post.usuarioId);
 }
 

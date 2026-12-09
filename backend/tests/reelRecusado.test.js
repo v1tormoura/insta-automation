@@ -47,7 +47,10 @@ test('ERROR com capa → tenta sem a capa e reutiliza a cópia limpa', async () 
   expect(urls).toHaveLength(2);
   expect(urls[0]).not.toContain(nome);
   expect(urls[0]).toBe(urls[1]);
-  expect(fs.existsSync(path.join(UPLOADS, nome))).toBe(true);
+  const biblioteca = JSON.parse(execFileSync('ffprobe', [
+    '-v', 'error', '-show_format', '-of', 'json', path.join(UPLOADS, nome),
+  ], { encoding: 'utf8' }));
+  expect(biblioteca.format.tags.comment).toBe('metadado-da-origem');
   expect(urls[1]).toMatch(/processed\/.+\.mp4$/);
   const refeito = path.join(UPLOADS, urls[1].slice(urls[1].indexOf('processed/')));
   expect(fs.existsSync(refeito)).toBe(false);
@@ -69,6 +72,7 @@ test('falha na limpeza impede envio do original', async () => {
   try {
     await expect(publicar(conta, { id: 'p3', postType: 'reel', media: invalido })).rejects.toThrow('metadados limpos');
     expect(espiao).not.toHaveBeenCalled();
+    expect(fs.readFileSync(path.join(UPLOADS, invalido), 'utf8')).toBe('arquivo inválido');
   } finally {
     espiao.mockRestore();
     fs.rmSync(path.join(UPLOADS, invalido), { force: true });

@@ -75,22 +75,14 @@ function exigirConexao(conta) {
 
 /* ── Chamadas da Content Publishing API (publishing.ts) ─────────────────── */
 
-/* `diretoSemLegenda`: quando o envio direto publicou sem a legenda (fica no
-   log e nos testes; Reel com legenda já não vai direto primeiro). */
 /* A Meta baixou pelo IP depois de falhar pelo domínio: por 6 h, IP primeiro. */
 const PREFERIR_IP_MS = 6 * 60 * MINUTO;
-const memoria = { diretoSemLegenda: 0, ipFuncionou: 0 };
+const memoria = { ipFuncionou: 0 };
 const temLegenda = entrada => !!String(entrada.legenda || '').trim();
 
-/** Envio direto vale para vídeo com o arquivo local em mãos (Reel e story em vídeo). */
-const cabeEnvioDireto = entrada => UPLOAD_DIRETO
-  && entrada.midia.kind === 'video' && !!entrada.midia.arquivo && (entrada.tipo === 'REEL' || entrada.tipo === 'STORY');
-/* Reel COM legenda vai pela URL, como no Nexora antigo: pelo envio direto a
-   Meta publicou Reels sem a legenda mandada. O direto fica para quando a URL
-   falhar pelo domínio E pelo IP (estado.forcarDireto). Sem legenda (ou story),
-   o direto vai primeiro: não há legenda a perder. */
-const podeEnviarDireto = (entrada, estado = {}) => cabeEnvioDireto(entrada) && !estado.porUrl
-  && (estado.forcarDireto || !(entrada.tipo === 'REEL' && temLegenda(entrada)));
+const cabeEnvioDireto = entrada => UPLOAD_DIRETO && entrada.midia.kind === 'video'
+  && !!entrada.midia.arquivo && (entrada.tipo === 'STORY' || (entrada.tipo === 'REEL' && !temLegenda(entrada)));
+const podeEnviarDireto = (entrada, estado = {}) => cabeEnvioDireto(entrada) && !estado.porUrl;
 
 /**
  * As URLs que a Meta vai baixar nesta tentativa: as do domínio, ou as de
@@ -199,14 +191,6 @@ async function publicarContainer(conta, id) {
   return String(d.id);
 }
 
-async function linkDaMidia(conta, mediaId) {
-  try {
-    return (await get(`/${mediaId}`, { fields: 'permalink' }, conta.accessToken)).permalink || null;
-  } catch {
-    return null; // opcional; stories às vezes não têm
-  }
-}
-
 /** Resposta do media_publish perdida: acha a mídia pela data e pela legenda. */
 async function acharPublicada(conta, entrada, desde) {
   try {
@@ -263,7 +247,7 @@ async function uma(conta, entrada, estado) {
     if (st.statusCode === 'FINISHED') { lembrarEndereco(entrada, estado); break; }
     if (st.statusCode === 'PUBLISHED') {
       const id = await acharPublicada(conta, entrada, estado.inicio);
-      return { mediaId: id, permalink: id ? await linkDaMidia(conta, id) : null };
+      return id ? conferirPublicada(conta, entrada, estado, id) : { mediaId: null, permalink: null, ...(temLegenda(entrada) ? { legendaNaoVerificada: true } : {}) };
     }
     if (st.statusCode === 'EXPIRED') {
       estado.containerId = null;
@@ -291,8 +275,7 @@ async function uma(conta, entrada, estado) {
       }
       if (!estado.tentouDireto && cabeEnvioDireto(entrada)) {
         // A URL falhou pelos dois endereços: último recurso, o vídeo vai direto para a Meta.
-        console.log(`↪️ [Publicação] @${conta.username} — URL recusada; enviando o vídeo direto${temLegenda(entrada) ? ' (a legenda será conferida)' : ''}`);
-        estado.forcarDireto = true;
+        console.log(`↪️ [Publicação] @${conta.username} — URL recusada; enviando o vídeo direto`);
         estado.porUrl = false;
         return uma(conta, entrada, estado);
       }
@@ -311,7 +294,7 @@ async function uma(conta, entrada, estado) {
     const st = await statusDoContainer(conta, estado.containerId).catch(() => null);
     if (st?.statusCode === 'PUBLISHED') {
       const id = await acharPublicada(conta, entrada, estado.inicio);
-      return { mediaId: id, permalink: id ? await linkDaMidia(conta, id) : null };
+      return id ? conferirPublicada(conta, entrada, estado, id) : { mediaId: null, permalink: null, ...(temLegenda(entrada) ? { legendaNaoVerificada: true } : {}) };
     }
   }
   estado.publishChamado = true;
@@ -328,7 +311,7 @@ async function uma(conta, entrada, estado) {
       const st = await statusDoContainer(conta, estado.containerId).catch(() => null);
       if (st?.statusCode === 'PUBLISHED') {
         const id = await acharPublicada(conta, entrada, estado.inicio);
-        return { mediaId: id, permalink: id ? await linkDaMidia(conta, id) : null };
+        return id ? conferirPublicada(conta, entrada, estado, id) : { mediaId: null, permalink: null, ...(temLegenda(entrada) ? { legendaNaoVerificada: true } : {}) };
       }
     }
     throw err;
@@ -343,13 +326,21 @@ async function uma(conta, entrada, estado) {
  */
 async function conferirPublicada(conta, entrada, estado, mediaId) {
   let info = null;
-  try { info = await get(`/${mediaId}`, { fields: 'permalink,caption' }, conta.accessToken); } catch { /* opcional */ }
-  const semLegenda = !!info && entrada.tipo !== 'STORY' && temLegenda(entrada) && !String(info.caption || '').trim();
-  if (semLegenda) {
-    console.log(`⚠️ [Publicação] @${conta.username} — a Meta publicou SEM a legenda (${estado.direto ? 'envio direto' : 'pela URL'})`);
-    if (estado.direto) memoria.diretoSemLegenda = tempo.agora();
+  const legendaEsperada = entrada.tipo !== 'STORY' && temLegenda(entrada);
+  const pausas = legendaEsperada ? [0, 2 * SEGUNDO, 5 * SEGUNDO] : [0];
+  for (const pausa of pausas) {
+    if (pausa) await tempo.esperar(pausa);
+    try {
+      info = await get(`/${mediaId}`, { fields: 'permalink,caption' }, conta.accessToken);
+      if (!legendaEsperada || String(info.caption || '').trim()) break;
+    } catch { /* mantém a última resposta válida */ }
   }
-  return { mediaId, permalink: info?.permalink || null, ...(semLegenda ? { semLegenda: true } : {}) };
+  const semLegenda = legendaEsperada && !!info && !String(info.caption || '').trim();
+  if (semLegenda) {
+    console.log(`⚠️ [Publicação] @${conta.username} — legenda ausente após a conferência (${estado.direto ? 'envio direto' : 'pela URL'})`);
+  }
+  return { mediaId, permalink: info?.permalink || null, ...(semLegenda ? { semLegenda: true } : {}),
+    ...(legendaEsperada && !info ? { legendaNaoVerificada: true } : {}) };
 }
 
 /**

@@ -81,6 +81,11 @@ exports.rerun = async (req, res) => {
   if (!['completed', 'cancelled', 'failed'].includes(job.status)) {
     return res.status(400).json({ error: 'Só é possível reexecutar um envio finalizado ou cancelado' });
   }
+  const arquivos = require('../services/arquivosDoEnvio');
+  if ((job.mediaFiles || []).some(nome => arquivos.pertenceAoEnvio(job.usuarioId, nome) &&
+    !require('node:fs').existsSync(require('node:path').resolve(__dirname, '../../uploads', nome)))) {
+    return res.status(409).json({ error: 'Os arquivos temporários deste envio foram excluídos. Faça um novo upload na aba Postar.' });
+  }
   const atualizado = await jobs.update(job.id, {
     status: 'queued', currentRound: 0, roundsCompleted: 0, postsPublished: 0, postsErrors: 0,
     startedAt: null, completedAt: null, nextRoundAt: null, lastError: '',
