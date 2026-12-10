@@ -1125,8 +1125,8 @@ export default function Accounts() {
               Cadastre seu App Meta primeiro
             </h3>
             <p style={{ fontSize:'var(--mf-t-sm)', color:'var(--mf-text-2)', lineHeight:1.7, margin:'0 0 14px' }}>
-              No Meta Developers, abra Configuração da API com login do Instagram.
-              Copie o ID e a chave secreta do app do Instagram para cadastrar seu app no Nexora.
+              No Meta Developers, abra as configurações básicas do app para copiar o Meta App ID e a chave secreta.
+              Se o Instagram tiver credenciais próprias, cadastre esse par também.
             </p>
             <div style={{ display:'flex', gap:10 }}>
               <button className="btn-ghost" style={{ flex:1, justifyContent:'center' }}

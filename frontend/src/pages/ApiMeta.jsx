@@ -8,7 +8,7 @@ import { EsqueletoLista } from '../components/Estados';
 
 
 /* Só o app do Instagram (Meta Developers → Instagram → "Configuração da API com login do Instagram"). */
-const EMPTY_FORM = { name: '', instagramAppId: '', instagramAppSecret: '' };
+const EMPTY_FORM = { name: '', appId: '', appSecret: '', instagramAppId: '', instagramAppSecret: '', loginConfigId: '' };
 
 function IcoPlus()  { return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>; }
 function IcoKey()   { return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="M21 2l-9.6 9.6M15.5 7.5l3 3M17 6l3 3"/></svg>; }
@@ -183,14 +183,27 @@ export default function ApiMeta() {
   function openNew() { setEditId(null); setForm(EMPTY_FORM); setShowForm(true); }
   function openEdit(app) {
     setEditId(app.id);
-    setForm({ name: app.name, instagramAppId: app.instagramAppId || app.appId || '', instagramAppSecret: '' });
+    setForm({
+      ...EMPTY_FORM, name: app.name, appId: app.appId || '',
+      instagramAppId: app.instagramAppId || '', loginConfigId: app.loginConfigId || '',
+    });
     setShowForm(true);
   }
   function closeForm() { setShowForm(false); setEditId(null); setForm(EMPTY_FORM); }
 
   async function saveForm() {
-    if (!form.name.trim() || !form.instagramAppId.trim()) return toast.error('Nome e ID do app do Instagram são obrigatórios');
-    if (!editId && !form.instagramAppSecret.trim()) return toast.error('A chave secreta do app do Instagram é obrigatória');
+    if (!form.name.trim() || !form.appId.trim()) return toast.error('Nome e Meta App ID são obrigatórios');
+    const app = apps.find(a => a.id === editId);
+    if (!form.appSecret.trim() && (form.appId.trim() !== app?.appId || !app?.appSecret)) {
+      return toast.error('Informe o Meta App Secret');
+    }
+    if (form.instagramAppSecret.trim() && !form.instagramAppId.trim()) {
+      return toast.error('Informe o ID do app do Instagram para usar essa chave');
+    }
+    if (form.instagramAppId.trim() && !form.instagramAppSecret.trim()
+      && (form.instagramAppId.trim() !== app?.instagramAppId || !app?.instagramAppSecret)) {
+      return toast.error('Informe a chave secreta do app do Instagram');
+    }
     setSaving(true);
     try {
       if (editId) {
@@ -305,7 +318,10 @@ export default function ApiMeta() {
                     </div>
                     <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
                       <span style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)' }}>
-                        ID do app do Instagram: <code style={{ fontFamily: 'var(--mf-mono)', color: 'var(--mf-mod, var(--mf-accent-500))' }}>{app.clientIdDoLogin || app.instagramAppId || app.appId}</code>
+                        Meta App ID: <code style={{ fontFamily: 'var(--mf-mono)' }}>{app.appId}</code>
+                      </span>
+                      <span style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)' }}>
+                        ID usado no OAuth: <code style={{ fontFamily: 'var(--mf-mono)', color: 'var(--mf-mod, var(--mf-accent-500))' }}>{app.clientIdDoLogin || app.instagramAppId || app.appId}</code>
                       </span>
                     </div>
                     {/* Id do Instagram sem o segredo: o login cai no id do
@@ -377,14 +393,17 @@ export default function ApiMeta() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
               <div>
                 <h3 style={{ margin: 0 }}>{editId ? 'Editar app do Instagram' : 'Novo app do Instagram'}</h3>
-                <div style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)', marginTop: 3 }}>Da tela “Configuração da API com login do Instagram”, no Meta Developers</div>
+                <div style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)', marginTop: 3 }}>Use as credenciais do aplicativo no Meta Developers</div>
               </div>
               <button onClick={closeForm} style={{ background: 'none', border: 'none', color: 'var(--mf-text-2)', fontSize: 'var(--mf-t-h1)', cursor: 'pointer', lineHeight: 1 }}>×</button>
             </div>
 
             <FormField label="Nome do App" value={form.name} onChange={v => setForm(f => ({ ...f, name: v }))} placeholder="Ex: App Principal, App Backup, App KaiikyFlow..." required />
-            <FormField label="ID do app do Instagram" value={form.instagramAppId} onChange={v => setForm(f => ({ ...f, instagramAppId: v }))} placeholder="Ex: 1359535689293103" required hint="Meta Developers → seu app → Instagram → Configuração da API com login do Instagram → ID do app do Instagram" />
-            <FormField label={editId ? 'Chave secreta do app do Instagram (deixe vazio para não alterar)' : 'Chave secreta do app do Instagram'} value={form.instagramAppSecret} onChange={v => setForm(f => ({ ...f, instagramAppSecret: v }))} placeholder="••••••••••••••••" type="password" required={!editId} hint="Na mesma tela: Chave secreta do app do Instagram → Mostrar" />
+            <FormField label="Meta App ID" value={form.appId} onChange={v => setForm(f => ({ ...f, appId: v }))} placeholder="Ex: 1234567890123456" required hint="Meta Developers → Seu app → Configurações → Básico" />
+            <FormField label={editId ? 'Meta App Secret (vazio mantém a chave atual)' : 'Meta App Secret'} value={form.appSecret} onChange={v => setForm(f => ({ ...f, appSecret: v }))} placeholder="••••••••••••••••" type="password" required={!editId} />
+            <FormField label="ID do app do Instagram (separado, se houver)" value={form.instagramAppId} onChange={v => setForm(f => ({ ...f, instagramAppId: v }))} placeholder="Ex: 1359535689293103" hint="Instagram → Configuração da API com login do Instagram" />
+            <FormField label={editId ? 'Chave secreta do app do Instagram (vazio mantém a chave atual)' : 'Chave secreta do app do Instagram'} value={form.instagramAppSecret} onChange={v => setForm(f => ({ ...f, instagramAppSecret: v }))} placeholder="••••••••••••••••" type="password" />
+            <FormField label="Meta Login Config ID (opcional)" value={form.loginConfigId} onChange={v => setForm(f => ({ ...f, loginConfigId: v }))} hint="Preencha se o app usa uma configuração de login personalizada" />
 
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20 }}>
               <button onClick={closeForm} style={{ padding: '8px 16px', borderRadius: 'var(--mf-r-md)', border: '1px solid var(--border)', background: 'transparent', color: 'var(--mf-text-2)', fontSize: 'var(--mf-t-sm)', fontWeight: 600, cursor: 'pointer' }}>Cancelar</button>

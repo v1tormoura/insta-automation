@@ -78,6 +78,20 @@ describe('a rota de cadastro', () => {
     expect(await metaApps.credenciais(r.corpo.id)).toMatchObject({ appId: '1359535689293103', appSecret: 'chave-ig' });
   });
 
+  test('cadastra o app principal e mantém as credenciais do Instagram separadas no OAuth', async () => {
+    const { code, corpo: app } = await chamar('post', '/', {
+      body: { name: 'A', appId: '10', appSecret: 'meta', instagramAppId: '20', instagramAppSecret: 'ig', loginConfigId: '30' },
+    });
+    expect(code).toBe(201);
+    expect(app).toMatchObject({ appId: '10', instagramAppId: '20', clientIdDoLogin: '20' });
+    expect(await metaApps.credenciais(app.id)).toMatchObject({ appId: '20', appSecret: 'ig', loginConfigId: '30' });
+
+    const somenteMeta = await chamar('post', '/', { body: { name: 'B', appId: '40', appSecret: 'meta-b' } });
+    expect(somenteMeta.code).toBe(201);
+    expect(somenteMeta.corpo.instagramAppId).toBe('');
+    expect(await metaApps.credenciais(somenteMeta.corpo.id)).toMatchObject({ appId: '40', appSecret: 'meta-b' });
+  });
+
   test('sem ID ou sem chave do Instagram, recusa dizendo qual falta', async () => {
     expect((await chamar('post', '/', { body: { name: 'X', instagramAppSecret: 's' } })).corpo.error).toMatch(/ID do app do Instagram/);
     expect((await chamar('post', '/', { body: { name: 'X', instagramAppId: '1' } })).corpo.error).toMatch(/Chave secreta do app do Instagram/);

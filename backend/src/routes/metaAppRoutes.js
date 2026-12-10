@@ -36,22 +36,22 @@ router.get('/config', (req, res) => {
   });
 });
 
-/* O cadastro é o do app do Instagram (Meta Developers → Instagram →
-   "Configuração da API com login do Instagram"): o ID e a chave secreta de
-   lá são os que o login e a troca de token usam. As colunas antigas da Meta
-   (`app_id`/`app_secret`, obrigatórias no banco) recebem os mesmos valores
-   quando não vierem — quem cadastrava só elas continua funcionando. */
+/* Aceita o par da Meta, o par do Instagram ou ambos. Cada chave fica com seu ID. */
 router.post('/', async (req, res) => {
   const { name, appId, appSecret, loginConfigId, instagramAppId, instagramAppSecret } = req.body || {};
-  const igId = aparado(instagramAppId) || aparado(appId);
-  const igSegredo = aparado(instagramAppSecret) || aparado(appSecret);
+  const metaId = aparado(appId);
+  const metaSegredo = aparado(appSecret);
+  const igId = aparado(instagramAppId);
+  const igSegredo = aparado(instagramAppSecret);
   if (!aparado(name)) return res.status(400).json({ error: 'Nome obrigatório' });
-  if (!igId) return res.status(400).json({ error: 'ID do app do Instagram obrigatório' });
-  if (!igSegredo) return res.status(400).json({ error: 'Chave secreta do app do Instagram obrigatória' });
+  if (!igId && (igSegredo || !metaId)) return res.status(400).json({ error: 'ID do app do Instagram obrigatório' });
+  if (igId && !igSegredo) return res.status(400).json({ error: 'Chave secreta do app do Instagram obrigatória' });
+  if (metaId && !metaSegredo) return res.status(400).json({ error: 'Meta App Secret obrigatório' });
+  if (metaSegredo && !metaId) return res.status(400).json({ error: 'Meta App ID obrigatório' });
   const app = await metaApps.criar({
     name: aparado(name),
     instagramAppId: igId, instagramAppSecret: igSegredo,
-    appId: aparado(appId) || igId, appSecret: aparado(appSecret) || igSegredo,
+    appId: metaId || igId, appSecret: metaSegredo || igSegredo,
     loginConfigId: aparado(loginConfigId),
   }, donoDoCadastro(req));
   res.status(201).json(app);
