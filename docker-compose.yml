@@ -26,6 +26,7 @@ services:
       # A versão no ar (deploy.sh exporta): aparece em /api/healthz e no Diagnóstico.
       VERSAO: ${VERSAO:-}
       VERSAO_EM: ${VERSAO_EM:-}
+      REEL_PREPARO_ANTIGO: ${REEL_PREPARO_ANTIGO:-0}
       FRONTEND_URL: https://${DOMAIN}
       # Banco na própria VPS. Esta linha tem PRIORIDADE sobre o DATABASE_URL
       # do .env (o Supabase antigo fica ignorado). O backend detecta "@db" como

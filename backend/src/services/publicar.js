@@ -107,6 +107,35 @@ async function reel(conta, post, legenda, gerados) {
     }
   }
 
+  const preparoAntigo = process.env.REEL_PREPARO_ANTIGO === '1';
+  const enviar = arquivo => publicacao.publicarNoInstagram(conta, {
+    tipo: 'REEL',
+    midia: {
+      kind: 'video', url: urlPublica(arquivo),
+      ...(preparoAntigo ? {} : { arquivo: absoluto(arquivo) }),
+    },
+    legenda,
+    capaUrl,
+    thumbOffsetMs: Number.isFinite(post.thumbOffsetMs) ? post.thumbOffsetMs : undefined,
+    noFeed: post.shareToFeed !== false,
+  });
+
+  if (preparoAntigo) {
+    const video = await videoParaAConta(post, conta, gerados);
+    console.info(`[Publicar] @${conta.username} — preparo antigo do Reel: ${video === post.media ? 'original' : 'convertido para compatibilidade'}`);
+    try {
+      return await enviar(video);
+    } catch (err) {
+      if (video !== post.media || !/não conseguiu processar a mídia/i.test(err.message)) throw err;
+      console.info(`[Publicar] @${conta.username} — preparo antigo do Reel: recusado, convertendo para nova tentativa`);
+      const refeito = await convertToReelFormat(absoluto(post.media), {
+        quality: 'high', sufixo: `r${midiaPorConta.marcaDe(String(post.id), String(conta.id))}`,
+      });
+      gerados.push(refeito);
+      return enviar(refeito);
+    }
+  }
+
   let video;
   try {
     video = await convertToReelFormat(absoluto(post.media), { limparMetadados: true });
@@ -114,14 +143,7 @@ async function reel(conta, post, legenda, gerados) {
     throw new Error('Não foi possível gerar o Reel com os metadados limpos.', { cause: err });
   }
   gerados.push(video);
-  return publicacao.publicarNoInstagram(conta, {
-    tipo: 'REEL',
-    midia: { kind: 'video', url: urlPublica(video), arquivo: absoluto(video) },
-    legenda,
-    capaUrl,
-    thumbOffsetMs: Number.isFinite(post.thumbOffsetMs) ? post.thumbOffsetMs : undefined,
-    noFeed: post.shareToFeed !== false,
-  });
+  return enviar(video);
 }
 
 /** Foto no feed: JPEG na proporção do feed (a API só aceita JPEG). */
