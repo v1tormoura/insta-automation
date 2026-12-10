@@ -162,7 +162,8 @@ async function criarContainer(conta, entrada, estado = {}) {
   if (entrada.tipo === 'REEL') {
     console.log(`[Publicação] @${conta.username} — criando Reel por URL: ${[...String(campos.caption || '')].length} caracteres na legenda, capa ${campos.cover_url ? 'presente' : 'ausente'}`);
   }
-  const d = await post(`/${conta.igUserId}/media`, campos, conta.accessToken);
+  estado.criacaoMeta = {};
+  const d = await post(`/${conta.igUserId}/media`, campos, conta.accessToken, estado.criacaoMeta);
   if (!d?.id) throw new ErroPassageiro('SEM_CONTAINER', 'A Meta não devolveu o id do container');
   return String(d.id);
 }
@@ -188,8 +189,8 @@ async function statusDoContainer(conta, id) {
   return { statusCode: d.status_code, status: d.status || null };
 }
 
-async function publicarContainer(conta, id) {
-  const d = await post(`/${conta.igUserId}/media_publish`, { creation_id: id }, conta.accessToken);
+async function publicarContainer(conta, id, diagnostico) {
+  const d = await post(`/${conta.igUserId}/media_publish`, { creation_id: id }, conta.accessToken, diagnostico);
   if (!d?.id) throw new ErroPassageiro('SEM_MIDIA', 'A Meta não devolveu o id da publicação');
   return { mediaId: String(d.id), problemaDaMeta: d.config_issue };
 }
@@ -303,7 +304,8 @@ async function uma(conta, entrada, estado) {
   estado.publishChamado = true;
   let publicada;
   try {
-    publicada = await publicarContainer(conta, estado.containerId);
+    estado.publicacaoMeta = {};
+    publicada = await publicarContainer(conta, estado.containerId, estado.publicacaoMeta);
   } catch (err) {
     if (naoPronto(err)) {
       estado.publishChamado = false;
@@ -344,6 +346,15 @@ async function conferirPublicada(conta, entrada, estado, mediaId, problemaDaMeta
   const semLegenda = recusouLegenda || (legendaEsperada && !!info && !normalizarLegenda(info.caption));
   if (semLegenda) {
     console.log(`⚠️ [Publicação] @${conta.username} — legenda ausente após a conferência (${estado.direto ? 'envio direto' : 'pela URL'})`);
+    if (entrada.tipo === 'REEL') {
+      console.warn('[Publicação] rastreio de legenda', {
+        mediaId,
+        containerId: estado.containerId,
+        criarRequestId: estado.criacaoMeta?.requestId,
+        publicarRequestId: estado.publicacaoMeta?.requestId,
+        leituraDaLegenda: info && Object.hasOwn(info, 'caption') ? 'campo presente' : info ? 'campo omitido' : 'sem resposta',
+      });
+    }
   }
   if (recusouLegenda) console.warn(`[Publicação] @${conta.username} — Meta respondeu CAPTION_NOT_ATTACHED para ${mediaId}`);
   return { mediaId, permalink: info?.permalink || null, ...(semLegenda ? { semLegenda: true } : {}),

@@ -53,12 +53,17 @@ async function get(caminho, params, token) {
   return lerResposta(await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) }));
 }
 
-async function post(caminho, params, token) {
+async function post(caminho, params, token, diagnostico) {
   const corpo = new URLSearchParams();
   for (const [k, v] of Object.entries(params || {})) if (v !== undefined && v !== null && v !== '') corpo.set(k, String(v));
   if (token) corpo.set('access_token', token);
   const url = caminho.startsWith('http') ? caminho : GRAPH + caminho;
-  return lerResposta(await fetch(url, { method: 'POST', body: corpo, signal: AbortSignal.timeout(TIMEOUT_MS) }));
+  const resposta = await fetch(url, { method: 'POST', body: corpo, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (diagnostico) {
+    const id = resposta.headers?.get('x-fb-request-id');
+    if (id && /^[\w-]{1,128}$/.test(id)) diagnostico.requestId = id;
+  }
+  return lerResposta(resposta);
 }
 
 /**

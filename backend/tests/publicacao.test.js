@@ -207,6 +207,17 @@ describe('envio direto do vídeo', () => {
     expect(uploads()).toHaveLength(0);
   });
 
+  test.each(['A', '🎁'])('envia a legenda de um caractere %s sem alteração e confirma a leitura', async legenda => {
+    roteiro.legendasLidas = [legenda];
+    const r = await publicacao.publicarNoInstagram(conta, {
+      ...reelDireto(), legenda, capaUrl: 'https://x/uploads/capa.jpg',
+    });
+    const criar = chamadas.find(c => /\/1784\/media$/.test(c.url) && c.metodo === 'POST');
+    expect(criar.corpo).toMatchObject({ caption: legenda, cover_url: 'https://x/uploads/capa.jpg' });
+    expect(r).toEqual({ mediaId: 'MIDIA_NO_AR', permalink: expect.any(String) });
+    expect(chamadas.filter(c => c.url.includes('/media_publish'))).toHaveLength(1);
+  });
+
   test('CAPTION_NOT_ATTACHED prevalece sobre leitura inconsistente e não republica', async () => {
     roteiro.problemaDaMeta = 'CAPTION_NOT_ATTACHED';
     const r = await publicacao.publicarNoInstagram(conta, reelDireto());
