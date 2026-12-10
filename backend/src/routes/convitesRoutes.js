@@ -21,8 +21,8 @@ const { normalizarArroba } = require('../services/arrobaDoInstagram');
 /** O app que recebe o testador e a página de papéis do painel da Meta. */
 async function painelDaMeta(metaAppId) {
   const [app] = metaAppId
-    ? await sql`select app_id, instagram_app_id from meta_apps where id::text = ${String(metaAppId)}`
-    : await sql`select app_id, instagram_app_id from meta_apps where is_default`;
+    ? await sql`select app_id, instagram_app_id from meta_apps where id::text = ${String(metaAppId)} and usuario_id is null`
+    : await sql`select app_id, instagram_app_id from meta_apps where is_default and usuario_id is null`;
   if (!app) return { appId: '', url: null };
   /* A página de papéis usa o id do app da META. Cadastrado só com o do
      Instagram (os dois iguais), esse id não abre nada: vai para a lista de

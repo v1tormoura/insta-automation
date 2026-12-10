@@ -24,19 +24,6 @@ router.use(express.urlencoded({ extended: false }));
 
 const b64url = s => Buffer.from(String(s).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
 
-/** Os segredos de todos os apps cadastrados (do Instagram e do Facebook). */
-async function segredos() {
-  const apps = await sql`select app_secret, instagram_app_secret from meta_apps`;
-  const lista = [];
-  for (const a of apps) {
-    for (const cifrado of [a.instagramAppSecret, a.appSecret]) {
-      if (!cifrado) continue;
-      try { const s = decrypt(cifrado); if (s) lista.push(s); } catch { /* segredo ilegível: ignora */ }
-    }
-  }
-  return lista;
-}
-
 /** Confere e abre o `signed_request`. `null` se nenhum segredo bate. */
 function abrir(signedRequest, listaDeSegredos) {
   const [assinatura, payload] = String(signedRequest || '').split('.');
@@ -52,16 +39,30 @@ function abrir(signedRequest, listaDeSegredos) {
 }
 
 async function lerPedido(req) {
-  return abrir(req.body?.signed_request, await segredos());
+  const pedido = req.body?.signed_request;
+  if (typeof pedido !== 'string' || !pedido.includes('.')) return null;
+  const apps = await sql`select id, app_secret, instagram_app_secret from meta_apps`;
+  const appIds = [];
+  let dados = null;
+  for (const app of apps) {
+    const segredos = [app.instagramAppSecret, app.appSecret].filter(Boolean).flatMap(cifrado => {
+      try { return [decrypt(cifrado)].filter(Boolean); } catch { return []; }
+    });
+    const payload = abrir(pedido, segredos);
+    if (!payload?.user_id) continue;
+    dados = payload;
+    appIds.push(app.id);
+  }
+  return dados ? { userId: String(dados.user_id), appIds } : null;
 }
 
 router.post('/deauthorize', async (req, res) => {
   const dados = await lerPedido(req).catch(() => null);
-  if (!dados?.user_id) return res.status(400).json({ error: 'signed_request inválido' });
+  if (!dados) return res.status(400).json({ error: 'signed_request inválido' });
   const contas = await sql`
     update accounts set access_token = '', health_status = 'token_invalido',
       last_error = 'Autorização removida no Instagram — reconecte a conta em Contas'
-    where ig_user_id = ${String(dados.user_id)} returning id, username, usuario_id`;
+    where ig_user_id = ${dados.userId} and meta_app_id = any(${dados.appIds}::uuid[]) returning id, username, usuario_id`;
   for (const c of contas) {
     console.log(`🔌 [Meta] @${c.username} removeu o app — token apagado`);
     require('../events/broadcaster').broadcast('accounts', { action: 'health_update', accountId: c.id }, c.usuarioId);
@@ -71,9 +72,9 @@ router.post('/deauthorize', async (req, res) => {
 
 router.post('/data-deletion', async (req, res) => {
   const dados = await lerPedido(req).catch(() => null);
-  if (!dados?.user_id) return res.status(400).json({ error: 'signed_request inválido' });
+  if (!dados) return res.status(400).json({ error: 'signed_request inválido' });
   const codigo = crypto.randomBytes(8).toString('hex');
-  const apagadas = await sql`select id, username from accounts where ig_user_id = ${String(dados.user_id)}`;
+  const apagadas = await sql`select id, username from accounts where ig_user_id = ${dados.userId} and meta_app_id = any(${dados.appIds}::uuid[])`;
   const contas = require('../services/contas');
   for (const c of apagadas) await contas.remover(c.id);
   console.log(`🗑️  [Meta] exclusão de dados ${codigo}: ${apagadas.map(c => '@' + c.username).join(', ') || 'nenhuma conta encontrada'}`);

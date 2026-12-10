@@ -170,7 +170,7 @@ export default function ApiMeta() {
 
   const loadApps = useCallback(async () => {
     try {
-      const res = await api.get('/meta-apps');
+      const res = await api.get('/meta-apps', { params: { gerenciar: '1' } });
       setApps(res.data);
     } catch (err) {
       toast.error('Erro ao carregar apps: ' + (err.response?.data?.error || err.message));

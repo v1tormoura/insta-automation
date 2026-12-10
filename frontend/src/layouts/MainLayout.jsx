@@ -246,7 +246,7 @@ const NAV_GROUPS = [
     items: [
       { to: '/usuarios', mod: 'sistema',              label: 'Usuários',    sub: 'Cadastros e acessos',        icon: ICONS.perfis, admin: true },
       { to: '/admin/ranking', mod: 'sistema',         label: 'Ranking',     sub: 'Top usuários do sistema',    icon: ICONS.trofeu, admin: true },
-      { to: '/api-meta', mod: 'sistema',              label: 'API Meta',    sub: 'Apps Meta / OAuth',          icon: ICONS.apimeta, admin: true },
+      { to: '/api-meta', mod: 'sistema',              label: 'API Meta',    sub: 'Apps Meta / OAuth',          icon: ICONS.apimeta },
       { to: '/settings/notificacoes', mod: 'sistema', label: 'Notificações', sub: 'Quando e como avisar',      icon: ICONS.bell    },
       { to: '/minha-conta', mod: 'sistema',           label: 'Minha Conta', sub: 'Perfil, senha e aparência',  icon: ICONS.usuario },
       { to: '/logs', mod: 'sistema',                  label: 'Histórico',   sub: 'Logs de atividade',          icon: ICONS.logs    },

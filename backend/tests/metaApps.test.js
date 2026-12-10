@@ -91,6 +91,32 @@ describe('a rota de cadastro', () => {
     expect(await metaApps.credenciais(app.id)).toMatchObject({ appId: '2', appSecret: 's2' });
   });
 
+  test('usuário cadastra seu app e só ele consegue gerenciar e autorizar por ele', async () => {
+    const dono = await banco.criarUsuario();
+    const outro = await banco.criarUsuario();
+    const compartilhado = await metaApps.criar({ name: 'Compartilhado', appId: '1', appSecret: 'segredo' });
+    const body = { name: 'Privado', instagramAppId: '2', instagramAppSecret: 'chave-privada' };
+    const { code, corpo: app } = await chamar('post', '/', { user: dono, body });
+    expect(code).toBe(201);
+    expect(app.instagramAppSecret).toBe('••••••••');
+
+    const meus = await chamar('get', '/', { user: dono, query: { gerenciar: '1' } });
+    expect(meus.corpo.map(a => a.id)).toEqual([app.id]);
+    const disponiveis = await chamar('get', '/', { user: outro });
+    expect(disponiveis.corpo.map(a => a.id)).toEqual([compartilhado.id]);
+
+    const conexao = require('../src/services/conexao');
+    const autorizacao = await conexao.urlDeAutorizacao({ usuarioId: dono.id });
+    expect(new URL(autorizacao.url).searchParams.get('client_id')).toBe('2');
+    expect(await conexao.urlDeAutorizacao({ usuarioId: outro.id, metaAppId: app.id })).toBeNull();
+    expect((await metaApps.credenciais(null, outro.id)).id).toBe(compartilhado.id);
+
+    for (const [metodo, caminho] of [['patch', '/:id'], ['post', '/:id/set-default'], ['delete', '/:id']]) {
+      const resultado = await chamar(metodo, caminho, { user: outro, params: { id: app.id }, body });
+      expect(resultado.code).toBe(404);
+    }
+  });
+
   test('quem não é admin vê o ID do Instagram, que é o que o login usa', async () => {
     await metaApps.criar({ name: 'Antigo', appId: '111', appSecret: 's', instagramAppId: '222', instagramAppSecret: 'si' });
     const r = await chamarRota(rotas, 'get', '/', { user: { id: banco.DONO_ID, papel: 'usuario' } });

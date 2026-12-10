@@ -165,7 +165,7 @@ export default function App() {
               <Route path="/performance"    element={<Performance />} />
               <Route path="/metricas-perfis" element={<MetricasDosPerfis />} />
               <Route path="/minha-conta"    element={<MinhaConta />} />
-              <Route path="/api-meta"       element={<SoAdmin><ApiMeta /></SoAdmin>} />
+              <Route path="/api-meta"       element={<ApiMeta />} />
               <Route path="/usuarios"       element={<SoAdmin><Usuarios /></SoAdmin>} />
               <Route path="/admin/ranking"  element={<SoAdmin><Ranking /></SoAdmin>} />
               <Route path="/biblioteca"          element={<MediaLibrary />} />

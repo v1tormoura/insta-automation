@@ -35,7 +35,7 @@ const SEPARADOR_DONO = '__dono_';
  */
 async function urlDeAutorizacao({ accountId = 'new', metaAppId = null, usuarioId, forcarLogin = config.oauthForceReauth } = {}) {
   if (!usuarioId) throw new Error('urlDeAutorizacao: usuário obrigatório');
-  const app = await metaApps.credenciais(metaAppId);
+  const app = await metaApps.credenciais(metaAppId, usuarioId);
   if (!app) return null;
 
   const params = new URLSearchParams({
@@ -131,7 +131,7 @@ async function gravar({ token, expiraEm, igUserId, alvo, metaAppId, usuarioId })
 
 /** Código do OAuth → conta conectada. */
 async function conectarPorCodigo(code, stateLido) {
-  const app = await metaApps.credenciais(stateLido.metaAppId);
+  const app = await metaApps.credenciais(stateLido.metaAppId, stateLido.usuarioId);
   if (!app) throw new Error('Nenhum App Meta cadastrado — cadastre na página API Meta');
 
   const curto = await graph.trocarCodigo(code, app, config.oauthRedirectUri);
@@ -147,7 +147,7 @@ async function conectarPorCodigo(code, stateLido) {
 
 /** Token colado direto (gerado no painel da Meta). */
 async function conectarPorToken(tokenColado, alvo = 'new', usuarioId) {
-  const app = await metaApps.credenciais(null);
+  const app = await metaApps.credenciais(null, usuarioId);
   let token = String(tokenColado || '').trim();
   let expiraEm = new Date(Date.now() + 60 * 60 * 1000);
   // Curto vira longo; se já for longo, a troca recusa e a renovação serve.

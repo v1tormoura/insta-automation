@@ -1,22 +1,23 @@
 'use strict';
 
-/**
- * Apps da Meta: um cadastro da plataforma, feito pelo admin. Os usuários só
- * escolhem por qual app conectar as contas — veem nome e id, nada mais.
- */
-
 const router = require('express').Router();
 const metaApps = require('../repos/metaApps');
 const config = require('../config');
-const { soAdmin } = require('../middleware/auth');
+const donoDoCadastro = req => req.user.papel === 'admin' ? null : req.user.id;
 
 const aparado = v => String(v ?? '').trim();
 
 router.get('/', async (req, res) => {
-  const lista = await metaApps.listar();
-  if (req.user.papel === 'admin') return res.json(lista);
-  // O id que aparece é o que o login usa (o do app do Instagram).
-  res.json(lista.map(a => ({ id: a.id, name: a.name, appId: a.clientIdDoLogin, clientIdDoLogin: a.clientIdDoLogin, isDefault: a.isDefault })));
+  if (req.query?.gerenciar === '1') return res.json(await metaApps.listar(donoDoCadastro(req)));
+  const lista = await metaApps.listar(req.user.id, { incluirCompartilhados: true });
+  const padrao = lista.find(app => app.isDefault);
+  res.json(lista.map(app => ({
+    id: app.id,
+    name: app.name,
+    appId: app.clientIdDoLogin,
+    clientIdDoLogin: app.clientIdDoLogin,
+    isDefault: app.id === padrao?.id,
+  })));
 });
 
 /* O endereço de retorno que o servidor MANDA para a Meta. A tela mostrava um
@@ -35,8 +36,6 @@ router.get('/config', (req, res) => {
   });
 });
 
-router.use(soAdmin);
-
 /* O cadastro é o do app do Instagram (Meta Developers → Instagram →
    "Configuração da API com login do Instagram"): o ID e a chave secreta de
    lá são os que o login e a troca de token usam. As colunas antigas da Meta
@@ -54,7 +53,7 @@ router.post('/', async (req, res) => {
     instagramAppId: igId, instagramAppSecret: igSegredo,
     appId: aparado(appId) || igId, appSecret: aparado(appSecret) || igSegredo,
     loginConfigId: aparado(loginConfigId),
-  });
+  }, donoDoCadastro(req));
   res.status(201).json(app);
 });
 
@@ -66,18 +65,18 @@ router.patch('/:id', async (req, res) => {
   // Trocar o app do Instagram sem mandar os da Meta: as colunas antigas acompanham.
   if (campos.instagramAppId && campos.appId === undefined) campos.appId = campos.instagramAppId;
   if (campos.instagramAppSecret && campos.appSecret === undefined) campos.appSecret = campos.instagramAppSecret;
-  const app = await metaApps.atualizar(req.params.id, campos);
+  const app = await metaApps.atualizar(req.params.id, campos, donoDoCadastro(req));
   if (!app) return res.status(404).json({ error: 'App não encontrado' });
   res.json(app);
 });
 
 router.post('/:id/set-default', async (req, res) => {
-  if (!(await metaApps.definirPadrao(req.params.id))) return res.status(404).json({ error: 'App não encontrado' });
+  if (!(await metaApps.definirPadrao(req.params.id, donoDoCadastro(req)))) return res.status(404).json({ error: 'App não encontrado' });
   res.json({ success: true });
 });
 
 router.delete('/:id', async (req, res) => {
-  if (!(await metaApps.remover(req.params.id))) return res.status(404).json({ error: 'App não encontrado' });
+  if (!(await metaApps.remover(req.params.id, donoDoCadastro(req)))) return res.status(404).json({ error: 'App não encontrado' });
   res.json({ success: true });
 });
 

@@ -21,3 +21,26 @@ test('recusa assinatura errada ou pedido malformado', () => {
   expect(_abrir('lixo', ['segredo'])).toBeNull();
   expect(_abrir('', ['segredo'])).toBeNull();
 });
+
+test('o segredo de um app privado só pode desautorizar contas desse app', async () => {
+  process.env.ENCRYPTION_KEY = '0'.repeat(63) + '1';
+  const banco = require('./helpers/banco');
+  const apps = require('../src/repos/metaApps');
+  const { chamarRota } = require('./helpers/rota');
+  const rotas = require('../src/routes/metaCallbacksRoutes');
+  await banco.limpar();
+  const usuario = await banco.criarUsuario();
+  const appPrivado = await apps.criar({ name: 'Privado', appId: '10', appSecret: 'privado' }, usuario.id);
+  const compartilhado = await apps.criar({ name: 'Compartilhado', appId: '20', appSecret: 'compartilhado' });
+  const conta = await banco.criarConta({ igUserId: '1784', metaAppId: compartilhado.id, accessToken: 'token' });
+  const desautorizar = segredo => chamarRota(rotas, 'post', '/deauthorize', {
+    body: { signed_request: assinar({ user_id: conta.igUserId }, segredo) },
+  });
+  expect(appPrivado.usuarioId).toBe(usuario.id);
+  expect((await desautorizar('privado')).code).toBe(200);
+  const [depoisDoAppErrado] = await banco.sql`select access_token from accounts where id = ${conta.id}`;
+  expect(depoisDoAppErrado.accessToken).toBe('token');
+  expect((await desautorizar('compartilhado')).code).toBe(200);
+  const [depoisDoAppCerto] = await banco.sql`select access_token from accounts where id = ${conta.id}`;
+  expect(depoisDoAppCerto.accessToken).toBe('');
+});

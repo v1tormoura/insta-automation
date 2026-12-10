@@ -624,6 +624,8 @@ export default function Accounts() {
               {syncing ? <span className="mf-spin" /> : <IcoSync />} {syncing ? 'Sincronizando…' : 'Sincronizar'}
             </button>
 
+            <button onClick={() => navigate('/api-meta')} className="btn-ghost">API Meta</button>
+
             {/* As formas de trazer uma conta: a autorização da API oficial e,
                 para quem não conseguiu por ela, o convite de testador. */}
             <button onClick={() => openOAuthConnect(null)} disabled={!!connecting['new']} className="btn-primary">
@@ -1119,35 +1121,13 @@ export default function Accounts() {
       {precisaApp && (
         <div className="modal-overlay" onClick={() => setPrecisaApp(false)}>
           <div className="modal" style={{ width:'min(460px,100%)' }} onClick={e => e.stopPropagation()}>
-            {!isAdmin() ? (<>
-              <h3 style={{ margin:'0 0 8px', fontSize:'var(--mf-t-h2)', fontWeight:800 }}>
-                A conexão ainda não está disponível
-              </h3>
-              <p style={{ fontSize:'var(--mf-t-sm)', color:'var(--mf-text-2)', lineHeight:1.7, margin:'0 0 16px' }}>
-                O administrador da plataforma ainda não cadastrou o App da Meta usado para conectar as contas.
-                Avise o administrador e tente de novo depois.
-              </p>
-              <button className="btn-primary" style={{ width:'100%', justifyContent:'center' }} onClick={() => setPrecisaApp(false)}>
-                Entendi
-              </button>
-            </>) : (<>
             <h3 style={{ margin:'0 0 8px', fontSize:'var(--mf-t-h2)', fontWeight:800 }}>
               Cadastre seu App Meta primeiro
             </h3>
             <p style={{ fontSize:'var(--mf-t-sm)', color:'var(--mf-text-2)', lineHeight:1.7, margin:'0 0 14px' }}>
-              Para conectar contas pela API oficial, o sistema usa <strong>o seu</strong> app
-              do Meta — não existe mais app padrão embutido. Cadastre o app uma vez e
-              ele fica disponível para todas as conexões.
+              No Meta Developers, abra Configuração da API com login do Instagram.
+              Copie o ID e a chave secreta do app do Instagram para cadastrar seu app no Nexora.
             </p>
-            <div style={{ fontSize:'var(--mf-t-xs)', color:'var(--mf-text-3)', lineHeight:1.8,
-              background:'var(--mf-surface-2)', border:'1px solid var(--mf-border)',
-              borderRadius:'var(--mf-r-md)', padding:'11px 13px', marginBottom:16 }}>
-              Você vai precisar de: <strong style={{ color:'var(--mf-text-2)' }}>Meta App ID</strong>,
-              <strong style={{ color:'var(--mf-text-2)' }}> App Secret</strong>,
-              <strong style={{ color:'var(--mf-text-2)' }}> Instagram App ID</strong> e
-              <strong style={{ color:'var(--mf-text-2)' }}> Instagram App Secret</strong> —
-              todos em developers.facebook.com, no seu app.
-            </div>
             <div style={{ display:'flex', gap:10 }}>
               <button className="btn-ghost" style={{ flex:1, justifyContent:'center' }}
                 onClick={() => setPrecisaApp(false)}>
@@ -1158,7 +1138,6 @@ export default function Accounts() {
                 Cadastrar App Meta
               </button>
             </div>
-            </>)}
           </div>
         </div>
       )}
@@ -1189,7 +1168,7 @@ export default function Accounts() {
                   onChange={e => setSelectedAppId(e.target.value)}
                   style={{ width: '100%', padding: '8px 12px', borderRadius: 'var(--mf-r-md)', border: '1px solid var(--border)', background: 'var(--bg3)', color: 'var(--mf-text)', fontSize: 'var(--mf-t-sm)', outline: 'none', cursor: 'pointer' }}
                 >
-                  <option value="">— Padrão do servidor (env vars) —</option>
+                  <option value="">— App padrão —</option>
                   {metaApps.map(a => (
                     <option key={a.id} value={a.id}>{a.name}{a.isDefault ? ' ★' : ''} — {a.clientIdDoLogin || a.appId}</option>
                   ))}
