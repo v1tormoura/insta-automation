@@ -309,13 +309,18 @@ describe('isolamento entre usuários', () => {
     expect((await sql`select usuario_id from accounts where ig_user_id = '1'`)[0].usuarioId).toBe(ana.id);
   });
 
-  test('meta apps: usuário vê só nome e id, e não cadastra', async () => {
+  test('meta apps: usuário vê dados públicos e administra apenas o próprio app', async () => {
     await require('../src/repos/metaApps').criar({ name: 'App', appId: '123', appSecret: 'segredo' });
     const lista = (await api('GET', '/meta-apps', { token: bia.token })).dados;
     expect(lista).toEqual([expect.objectContaining({ name: 'App', appId: '123' })]);
     expect(lista[0].appSecret).toBeUndefined();
     expect(lista[0].contas).toBeUndefined();
-    expect((await api('POST', '/meta-apps', { token: bia.token, corpo: { name: 'x', appId: '1', appSecret: 's' } })).status).toBe(403);
+    const criado = await api('POST', '/meta-apps', { token: bia.token, corpo: { name: 'App da Bia', appId: '1', appSecret: 's' } });
+    expect(criado.status).toBe(201);
+    expect(criado.dados.appSecret).toBe('••••••••');
+    const gerenciaveis = await api('GET', '/meta-apps?gerenciar=1', { token: bia.token });
+    expect(gerenciaveis.dados.map(app => app.name)).toEqual(['App da Bia']);
+    expect((await api('GET', '/meta-apps?gerenciar=1', { token: bia.token })).dados[0].usuarioId).toBe(bia.id);
   });
 
   test('marcar todas como lidas mexe só nas notificações de quem pediu', async () => {

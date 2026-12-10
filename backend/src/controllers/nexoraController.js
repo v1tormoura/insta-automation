@@ -73,7 +73,6 @@ function saudeDaConta(c, s, agora) {
   else if (c.tokenExpiresAt && new Date(c.tokenExpiresAt) < agora) add('access', 'critical');
   else if (c.tokenExpiresAt && new Date(c.tokenExpiresAt) - agora < 7 * DIA) add('token', 'warning');
   if (c.healthStatus === 'restrita') add('error', 'warning');
-  if (c.dailyPostLimit > 0 && c.dailyPostLimit < 999999 && hojeDaConta(c) >= c.dailyPostLimit) add('quota', 'warning');
   if (s.falhas24h >= 3) add('failures', 'warning');
   const tentativas = s.pub7 + s.falhas7;
   if (tentativas >= 5 && s.falhas7 / tentativas >= 0.2) add('failRate', 'warning');

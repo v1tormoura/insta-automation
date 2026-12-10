@@ -57,7 +57,7 @@ router.get('/', async (req, res) => {
       level: nivel(score, c),
       hasApiToken: !!(c.accessToken && c.igUserId),
       postsToday: c.postsToday || 0,
-      dailyPostLimit: c.dailyPostLimit || 0,
+      dailyPostLimit: 0,
       lastPostAt: c.lastPostAt,
       lastSync: c.lastSync,
       syncAgeHours: sync !== null ? Math.round(sync) : null,

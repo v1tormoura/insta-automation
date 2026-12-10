@@ -1,7 +1,7 @@
 /**
- * O plano de um envio, do jeito que o servidor vai executar — a mesma conta
- * de backend/src/services/distribuicao.js, para o resumo da tela Postar
- * mostrar exatamente o que vira fila (como o PlanSummary do Nexora antigo).
+ * Resumo do envio com as mesmas regras de distribuição e ritmo do worker.
+ * O prazo é uma estimativa mínima: tempo de resposta e upload da Meta podem
+ * aumentar a duração real.
  */
 
 export const DISTRIBUICOES = [
@@ -9,7 +9,7 @@ export const DISTRIBUICOES = [
   { id: 'rodizio', rotulo: 'Rodízio', dica: 'Uma mídia para cada conta, em ordem: 1ª conta, 2ª, 3ª… e volta.' },
   { id: 'blocos', rotulo: 'Em blocos', dica: 'Divide em partes seguidas: as primeiras mídias na 1ª conta, as seguintes na 2ª…' },
   { id: 'dividir', rotulo: 'Dividir (teste)', dica: 'Cada conta recebe uma mídia só, e as contas se dividem por igual entre as mídias (A, B, C…): dá para comparar qual rende mais.' },
-  { id: 'deslocado', rotulo: 'Fila deslocada', dica: 'Todas publicam todas as mídias, mas cada conta começa num ponto diferente da fila — nunca duas com o mesmo vídeo ao mesmo tempo.' },
+  { id: 'deslocado', rotulo: 'Fila deslocada', dica: 'Todas percorrem a fila começando em pontos diferentes. Se a última rodada ficar incompleta, ela continua pelo início da fila.' },
   { id: 'personalizada', rotulo: 'Personalizada', dica: 'Você escolhe as contas de cada mídia (comece de uma das outras e ajuste).' },
 ];
 
@@ -69,20 +69,74 @@ export function porConta(contasPorMidia) {
  * @param {Date|null} p.inicio         null = agora
  * @param {boolean} p.loop
  */
-export function plano({ contas, contasPorMidia, porRodada = 1, intervaloMin = 1, entreContasMin = 0, inicio = null, loop = false, agora = Date.now() }) {
+export function plano({ contas, contasPorMidia, porRodada = 1, intervaloMin = 1, entreContasMin = 0, inicio = null, loop = false, filaDeslocada = false, agora = Date.now(), midias = 0 }) {
   const n = Math.max(1, Math.floor(porRodada) || 1);
+  const ids = contas.map(String);
   const contagem = porConta(contasPorMidia);
   const maior = Math.max(0, ...contagem.values());
-  const rodadas = Math.ceil(maior / n);
-  const publicacoes = contasPorMidia.reduce((t, l) => t + l.length, 0);
-  const espacoDaRodada = contas.length > 1 ? (contas.length - 1) * Math.max(0, entreContasMin) : 0;
-  const comeca = inicio ? new Date(inicio).getTime() : agora;
-  const duracaoMin = rodadas ? (rodadas - 1) * Math.max(1, intervaloMin) + espacoDaRodada : 0;
-  const rodadasEm24h = Math.max(1, Math.floor(1440 / Math.max(1, intervaloMin)) + 1);
-  const pico = Math.min(maior, n * rodadasEm24h);
+  const rodadas = ids.length
+    ? filaDeslocada ? Math.ceil(Math.max(0, midias) / n) : Math.ceil(maior / n)
+    : 0;
+  // O worker fecha cada rodada com `porRodada` mídias por conta. Na fila
+  // deslocada ele dá a volta no começo da fila quando a última fatia é curta.
+  const porContaNoPlano = filaDeslocada
+    ? new Map(ids.map(id => [id, rodadas * n]))
+    : contagem;
+  const publicacoes = filaDeslocada
+    ? rodadas * n * ids.length
+    : contasPorMidia.reduce((t, l) => t + l.length, 0);
+  const intervaloRodadas = Math.max(1, Number(intervaloMin) || 1);
+  const intervaloContas = Math.max(0, Number(entreContasMin) || 0);
+  const comecaRaw = inicio ? new Date(inicio).getTime() : agora;
+  const comeca = Number.isFinite(comecaRaw) ? comecaRaw : agora;
+  const janelas = ids.map(() => ({ valores: new Array(1442), inicio: 0, tamanho: 0, pico: 0 }));
+  const registrar = (indice, minuto) => {
+    const fila = janelas[indice];
+    while (fila.tamanho && minuto - fila.valores[fila.inicio] > 1440) {
+      fila.inicio = (fila.inicio + 1) % fila.valores.length;
+      fila.tamanho--;
+    }
+    fila.valores[(fila.inicio + fila.tamanho) % fila.valores.length] = minuto;
+    fila.tamanho++;
+    fila.pico = Math.max(fila.pico, fila.tamanho);
+  };
+
+  // A mesma pausa mínima de um minuto entre posts da mesma conta usada pelo
+  // worker. As contas começam juntas se entreContasMin=0; com intervalo, cada
+  // próxima começa no horário-alvo ou quando a fila anterior terminar.
+  let fimMinimo = 0;
+  for (let rodada = 0; rodada < rodadas; rodada++) {
+    const quantidade = ids.map(id => filaDeslocada
+      ? n
+      : Math.max(0, Math.min(n, (porContaNoPlano.get(id) || 0) - rodada * n)));
+    let fimDaRodada = fimMinimo;
+    if (intervaloContas > 0) {
+      let ordemAtiva = 0;
+      let fimDaContaAnterior = fimMinimo;
+      for (let i = 0; i < quantidade.length; i++) {
+        const posts = quantidade[i];
+        if (!posts) continue;
+        const comecaConta = Math.max(fimMinimo + ordemAtiva * intervaloContas, fimDaContaAnterior);
+        for (let post = 0; post < posts; post++) registrar(i, comecaConta + post);
+        fimDaContaAnterior = comecaConta + posts - 1;
+        fimDaRodada = fimDaContaAnterior;
+        ordemAtiva++;
+      }
+    } else {
+      for (let i = 0; i < quantidade.length; i++) {
+        const posts = quantidade[i];
+        if (!posts) continue;
+        for (let post = 0; post < posts; post++) registrar(i, fimMinimo + post);
+        fimDaRodada = Math.max(fimDaRodada, fimMinimo + posts - 1);
+      }
+    }
+    fimMinimo = fimDaRodada + (rodada < rodadas - 1 ? intervaloRodadas : 0);
+  }
+  const duracaoMin = rodadas ? fimMinimo : 0;
+  const pico = Math.max(0, ...janelas.map(f => f.pico));
   const semConta = contasPorMidia.filter(l => !l.length).length;
   return {
-    publicacoes, rodadas, porConta: contagem, semConta,
+    publicacoes, rodadas, porConta: porContaNoPlano, semConta,
     comecaEm: new Date(comeca), terminaEm: loop ? null : new Date(comeca + duracaoMin * 60_000),
     duracaoMin: loop ? null : duracaoMin, picoPorContaEm24h: pico,
   };

@@ -1,5 +1,5 @@
 import './Posts.css';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import api from '../services/api';
@@ -322,15 +322,10 @@ export default function Posts() {
   const [marcaDagua,      setMarcaDagua]      = useState(MARCA_PADRAO);
   const [logoSalvo,       setLogoSalvo]       = useLogo();
 
-  /* ── Configurações de envio ───────────────────────────────────────────────
-     `postsPor24h` NÃO fica no job: ele é gravado em `Account.dailyPostLimit`,
-     que é o campo que o planejador e a verificação de publicação já obedecem.
-     Um segundo número no job criaria duas respostas para "quantas esta conta
-     pode hoje". */
+  /* ── Configurações de envio ─────────────────────────────────────────────── */
   const [nomeDoEnvio,     setNomeDoEnvio]     = useState('');
   /* Etiqueta do comparativo de conteúdo (Performance): "Original", "Repost"… */
   const [rotuloDoEnvio,   setRotuloDoEnvio]   = useState('');
-  const [postsPor24h,     setPostsPor24h]     = useState(10);
   const [inicioEscolhido, setInicioEscolhido] = useState('agora');
   const [horasDepois,     setHorasDepois]     = useState(3);
   /* Configurações de envio do Nexora antigo (ConfiguracoesDeEnvio.jsx). */
@@ -343,6 +338,8 @@ export default function Posts() {
   const inicio = inicioDoEnvio(inicioEscolhido, horasDepois, scheduledAt, fimDaFila.fimEm, intervaloEfetivo);
 
   const DRAFT_POSTS_KEY = 'posts_form_draft_v1';
+  const draftInitialized = useRef(false);
+  const skipInitialDraftSave = useRef(true);
 
   /* O comentário fixado que a pessoa escreve vira o PADRÃO dela: ao marcar
      "Ativo" volta o texto que ela usa, não o exemplo do código. Antes, cada
@@ -358,6 +355,8 @@ export default function Posts() {
         if (d.caption !== undefined) setCaption(d.caption);
         if (d.postType) setPostType(d.postType);
         if (d.intervalMins !== undefined) setIntervalMins(d.intervalMins);
+        if (d.intervaloSalvoId !== undefined) setIntervaloSalvoId(d.intervaloSalvoId);
+        else if (d.intervalMins !== undefined || d.intervaloEntreContas !== undefined) setIntervaloSalvoId(null);
         if (d.simultaneousLimit !== undefined) setSimultaneousLimit(d.simultaneousLimit);
         if (d.ctaComment !== undefined) setCtaComment(d.ctaComment || ctaPadrao());
         // Rascunho antigo: comentário vazio era o "desligado".
@@ -374,7 +373,6 @@ export default function Posts() {
         if (d.loopInfinito !== undefined) setLoopInfinito(!!d.loopInfinito);
         if (d.marcaDagua) setMarcaDagua({ ...MARCA_PADRAO, ...d.marcaDagua });
         if (d.nomeDoEnvio !== undefined) setNomeDoEnvio(d.nomeDoEnvio);
-        if (d.postsPor24h !== undefined) setPostsPor24h(d.postsPor24h);
         if (d.intervaloEntreContas !== undefined) setIntervaloEntreContas(Math.min(1440, Math.max(0, Number(d.intervaloEntreContas) || 0)));
         if (d.legendaAleatoria && typeof d.legendaAleatoria === 'object') setLegendaAleatoria({ ativa: !!d.legendaAleatoria.ativa, categoria: String(d.legendaAleatoria.categoria || '') });
         if (d.capaPorPerfil !== undefined) setCapaPorPerfil(!!d.capaPorPerfil);
@@ -385,22 +383,27 @@ export default function Posts() {
         }
       }
     } catch { /* segue sem este dado */ }
+    draftInitialized.current = true;
   }, []);
 
   /* ── Salva rascunho de posts automaticamente ────────────────────────────── */
   useEffect(() => {
+    if (!draftInitialized.current || skipInitialDraftSave.current) {
+      skipInitialDraftSave.current = false;
+      return;
+    }
     try {
       localStorage.setItem(DRAFT_POSTS_KEY, JSON.stringify({
         caption, postType, intervalMins, simultaneousLimit,
         ctaComment, comentarioAtivo, selectedAccounts, mediaSource,
         ordemDasMidias, midiasAleatorias, rodizioDeMidias, loopInfinito, marcaDagua,
-        nomeDoEnvio, postsPor24h, intervaloEntreContas, legendaAleatoria, capaPorPerfil, distribuicao, intervaloLigado,
+        nomeDoEnvio, intervaloEntreContas, intervaloSalvoId, legendaAleatoria, capaPorPerfil, distribuicao, intervaloLigado,
         /* Só o que veio da biblioteca: um File escolhido do computador não
            sobrevive ao refresh, e guardar só o nome enganaria. */
         capasPorConta: Object.fromEntries(Object.entries(capasPorConta).filter(([, c]) => c?.arquivo).map(([id, c]) => [id, { arquivo: c.arquivo, url: c.url, rotulo: c.rotulo }])),
       }));
     } catch { /* segue sem este dado */ }
-  }, [caption, postType, intervalMins, simultaneousLimit, ctaComment, comentarioAtivo, selectedAccounts, mediaSource, ordemDasMidias, midiasAleatorias, rodizioDeMidias, loopInfinito, marcaDagua, nomeDoEnvio, postsPor24h, intervaloEntreContas, legendaAleatoria, capaPorPerfil, capasPorConta, distribuicao, intervaloLigado]);
+  }, [caption, postType, intervalMins, simultaneousLimit, ctaComment, comentarioAtivo, selectedAccounts, mediaSource, ordemDasMidias, midiasAleatorias, rodizioDeMidias, loopInfinito, marcaDagua, nomeDoEnvio, intervaloEntreContas, intervaloSalvoId, legendaAleatoria, capaPorPerfil, capasPorConta, distribuicao, intervaloLigado]);
 
   /* A biblioteca, do jeito que o sorteio a vê: só ativas, agrupadas por
      categoria. É o que o bloco "sortear a cada post" mostra — o mesmo filtro
@@ -417,6 +420,10 @@ export default function Posts() {
 
   const selectedCount  = selectedAccounts.length;
   const activeMediaCount = mediaSource === 'library' ? libraryMedia.length : media.length;
+  const postsPorRodadaEfetivo = Math.max(1, Math.min(
+    Math.floor(Number(simultaneousLimit) || 1),
+    Math.max(1, activeMediaCount),
+  ));
 
 
   /* Cota da API por conta, para o seletor e para a estimativa de duração.
@@ -429,12 +436,18 @@ export default function Posts() {
 
   /* As mídias do envio, na ordem em que vão para o servidor (a distribuição
      personalizada guarda as contas de cada uma pela chave). */
-  const itensDoEnvio = mediaSource === 'library'
+  const itensDoEnvio = useMemo(() => mediaSource === 'library'
     ? libraryMedia.map(m => ({ key: `lib-${m.id}`, rotulo: m.originalName || m.filename || 'mídia' }))
-    : media.map(f => ({ key: `up-${f.name}-${f.size}-${f.lastModified}`, rotulo: f.name }));
-  const contasEscolhidas = selectedAccounts.map(id => accounts.find(a => String(a.id) === String(id))).filter(Boolean);
-  const totalEstimated = contasDeCadaMidia(itensDoEnvio, selectedAccounts.map(String), selectedCount > 1 ? distribuicao : 'todas', personalizadas)
-    .reduce((t, l) => t + l.length, 0);
+    : media.map(f => ({ key: `up-${f.name}-${f.size}-${f.lastModified}`, rotulo: f.name })), [mediaSource, libraryMedia, media]);
+  const contasSelecionadas = useMemo(() => selectedAccounts.map(String), [selectedAccounts]);
+  const contasEscolhidas = useMemo(() => selectedAccounts.map(id => accounts.find(a => String(a.id) === String(id))).filter(Boolean), [selectedAccounts, accounts]);
+  const totalEstimated = useMemo(() => {
+    if (selectedCount > 1 && distribuicao === 'deslocado') {
+      return Math.ceil(activeMediaCount / postsPorRodadaEfetivo) * postsPorRodadaEfetivo * selectedCount;
+    }
+    return contasDeCadaMidia(itensDoEnvio, contasSelecionadas, selectedCount > 1 ? distribuicao : 'todas', personalizadas)
+      .reduce((t, l) => t + l.length, 0);
+  }, [itensDoEnvio, contasSelecionadas, activeMediaCount, postsPorRodadaEfetivo, selectedCount, distribuicao, personalizadas]);
 
   /* Iniciar em sequência: quando termina o último envio ativo destas contas. */
   const chaveDasContas = selectedAccounts.join(',');
@@ -559,7 +572,7 @@ export default function Posts() {
     form.append('accounts', JSON.stringify(selectedAccounts));
     form.append('intervalMinutes', intervaloEfetivo);
     form.append('intervaloEntreContas', selectedCount > 1 ? intervaloEntreContas : 0);
-    form.append('simultaneousLimit', simultaneousLimit);
+    form.append('simultaneousLimit', postsPorRodadaEfetivo);
     /* Ordem, loop e marca. `multipart/form-data` só carrega texto — por isso a
        marca vai como JSON e os booleanos como 'true'/'false'. O backend aceita
        as duas formas; ver `lerDoCorpo` em marcaDagua.js. */
@@ -573,9 +586,8 @@ export default function Posts() {
     form.append('loopInfinito', String(loopInfinito));
     if (nomeDoEnvio.trim()) form.append('name', nomeDoEnvio.trim());
     if (rotuloDoEnvio.trim()) form.append('rotulo', rotuloDoEnvio.trim());
-    /* `postsPor24h` não vai mais: o teto diário saiu deste painel a pedido do
-       usuário. Sem o campo, o backend (`normalizarTeto` → null) não mexe no
-       `dailyPostLimit` das contas — cada uma mantém o seu. */
+    /* Não há teto diário interno. A cota da API Meta é conferida no backend e
+       a fila retoma automaticamente se a plataforma pedir para aguardar. */
     if (marcaDagua.ativa) form.append('marcaDagua', JSON.stringify(marcaDagua));
     if (comentarioAtivo && ctaComment.trim()) form.append('ctaComment', ctaComment);
     /* Recalculado agora, no clique: "daqui 1h" conta a partir do envio; "em
@@ -1250,7 +1262,7 @@ export default function Posts() {
                   intervaloMin={intervalMins} onIntervaloMin={setIntervalMins}
                   intervaloLigado={intervaloLigado} onIntervaloLigado={setIntervaloLigado}
                   entreContasMin={intervaloEntreContas} onEntreContasMin={setIntervaloEntreContas}
-                  porRodada={Math.min(simultaneousLimit, Math.max(activeMediaCount, 1))} onPorRodada={setSimultaneousLimit}
+                  porRodada={postsPorRodadaEfetivo} onPorRodada={setSimultaneousLimit}
                   distribuicao={distribuicao} onDistribuicao={setDistribuicao}
                   personalizadas={personalizadas} onPersonalizadas={setPersonalizadas}
                   aleatoria={midiasAleatorias} onAleatoria={setMidiasAleatorias} loop={loopInfinito}

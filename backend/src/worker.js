@@ -303,6 +303,17 @@ async function processarRodada({ jobId }) {
     return;
   }
 
+  /* Se algumas contas da rodada já estão aguardando a Meta/uma janela, as
+     outras podem publicar agora. A rodada, porém, só avança depois que as
+     bloqueadas também forem tentadas; do contrário o restante virava erro ou
+     sumia da fila. */
+  let adiadoAte = null;
+  const bloqueadas = vereditos.filter(v => !v.ritmo.pode && !v.ritmo.verificacao);
+  if (bloqueadas.length) {
+    const datas = bloqueadas.map(v => new Date(v.ritmo.ate || Date.now() + 5 * 60_000).getTime()).filter(Number.isFinite);
+    if (datas.length) adiadoAte = Math.max(...datas);
+  }
+
   const sorteio = await require('./services/legendaAleatoria').sortearParaRodada(job, plano.distintas.length)
     .catch(e => { console.log(`[Envio] sorteio de legenda falhou: ${e.message}`); return null; });
 
@@ -310,7 +321,7 @@ async function processarRodada({ jobId }) {
   for (const [i, media] of plano.distintas.entries()) {
     try {
       const post = await postDaRodada(job, media, rodada, sorteio?.legendas?.[i]?.texto, contasDaMidia(media));
-      preparadas.push({ media, post, sucessos: 0, erros: [], avisos: [] });
+      preparadas.push({ media, post, sucessos: 0, sucessoIds: [], erros: [], avisos: [] });
     } catch (err) {
       console.log(`⚠️ [Envio] "${job.name}" — preparo de ${media} falhou: ${err.message}`);
     }
@@ -343,19 +354,28 @@ async function processarRodada({ jobId }) {
   let sucessos = 0, erros = 0, parado = false;
   const publicarLista = async lista => {
     for (const [i, { conta, preparada }] of lista.entries()) {
-      if (i > 0) await delay(INTERVALO_MINIMO_DA_CONTA_MS);
+      if (i > 0 && !(await esperarNoEnvio(job.id, INTERVALO_MINIMO_DA_CONTA_MS))) {
+        parado = true;
+        return;
+      }
       // Sinal de vida + leitura do status: pausar/cancelar vale no meio da rodada.
       const [{ status } = {}] = await sql`update jobs set updated_at = now() where id = ${job.id} returning status`;
       if (parado || ['paused', 'cancelled'].includes(status)) { parado = true; return; }
       try {
         const r = await publicarNaConta(conta, preparada.post);
-        preparada.sucessos++; sucessos++;
+        preparada.sucessos++; preparada.sucessoIds.push(String(conta.id)); sucessos++;
         if (r?.legendaNaoVerificada) preparada.avisos.push(`@${conta.username}: publicado, mas a legenda não pôde ser confirmada na Meta. Confira o Reel no Instagram.`);
         if (r?.semLegenda) preparada.avisos.push(`@${conta.username}: publicado sem legenda confirmada pela Meta. Confira o Reel no Instagram.`);
         if (r?.hashtagsCortadas && !preparada.avisos.some(x => x.startsWith('hashtags:'))) {
           preparada.avisos.push(`hashtags: ${r.hashtagsCortadas} retirada(s) da legenda — o Instagram aceita até 5 por post`);
         }
       } catch (err) {
+        if (err?.code === 'RHYTHM_WAIT') {
+          const data = new Date(err.retryAt || Date.now() + 5 * 60_000).getTime();
+          adiadoAte = Math.max(adiadoAte || 0, Number.isFinite(data) ? data : Date.now() + 5 * 60_000);
+          console.log(`⏳ [Envio] @${conta.username} — publicação adiada; retomará após a liberação da conta/API`);
+          return;
+        }
         preparada.erros.push(`@${conta.username}: ${traduzirErro(err)}`); erros++;
       }
     }
@@ -383,8 +403,17 @@ async function processarRodada({ jobId }) {
   }
 
   for (const p of preparadas) {
-    const feitas = p.sucessos + p.erros.length;
-    const status = feitas === 0 || p.sucessos === 0 ? 'erro' : p.sucessos === feitas ? 'concluido' : 'parcial';
+    const publicadas = new Set([
+      ...(p.post.midiasPublicadas || []).map(m => String(m.accountId)),
+      ...p.sucessoIds,
+    ]);
+    const esperadas = (p.post.accountIds || job.accountIds || []).map(String);
+    const todasPublicadas = esperadas.every(id => publicadas.has(id));
+    const status = p.erros.length
+      ? (publicadas.size ? 'parcial' : 'erro')
+      : todasPublicadas ? 'concluido'
+        : adiadoAte ? 'pendente'
+          : publicadas.size ? 'parcial' : 'erro';
     await posts.update(p.post.id, { status, error: [...p.erros, ...p.avisos].join(' | ') });
   }
 
@@ -392,9 +421,20 @@ async function processarRodada({ jobId }) {
   const temMais = proxima < rodadasDoEnvio || job.type === 'loop';
   await sql`
     update jobs set posts_published = posts_published + ${sucessos}, posts_errors = posts_errors + ${erros},
-      rounds_completed = rounds_completed + 1, current_round = ${proxima}
+      rounds_completed = rounds_completed + ${adiadoAte ? 0 : 1}, current_round = ${adiadoAte ? rodada : proxima}
     where id = ${job.id}`;
   broadcast('posts', { action: 'created' }, job.usuarioId);
+
+  if (adiadoAte) {
+    const atual = await jobs.findById(job.id);
+    if (!atual || ['paused', 'cancelled'].includes(atual.status)) return;
+    const espera = Math.min(TETO_ESPERA_MS, Math.max(PISO_INTERVALO_MS, adiadoAte - Date.now()));
+    await jobs.update(job.id, { status: 'waiting_interval', nextRoundAt: new Date(Date.now() + espera) });
+    await agendarRodada(job.id, espera);
+    broadcast('jobs', { action: 'job_updated', jobId: job.id }, job.usuarioId);
+    console.log(`[Envio] "${job.name}" — rodada ${rodada + 1} preservada; retomada agendada em ${(espera / 60_000).toFixed(1)} min`);
+    return;
+  }
 
   if (!temMais) {
     await concluirEnvio(job);
@@ -429,6 +469,7 @@ async function processarPost({ postId }) {
   let ok = jaSaiu.size;
   const erros = [];
   const avisosDaLegenda = [];
+  let adiadoAte = null;
   await emParalelo(pendentes, PUBLICACOES_SIMULTANEAS, async conta => {
     try {
       const resultado = await publicarNaConta(conta, post);
@@ -437,10 +478,22 @@ async function processarPost({ postId }) {
         avisosDaLegenda.push(`@${conta.username}: publicado sem legenda confirmada pela Meta. Confira no Instagram.`);
       }
     }
-    catch (err) { erros.push(`@${conta.username}: ${traduzirErro(err)}`); }
+    catch (err) {
+      if (err?.code === 'RHYTHM_WAIT') {
+        const data = new Date(err.retryAt || Date.now() + 5 * 60_000).getTime();
+        adiadoAte = Math.max(adiadoAte || 0, Number.isFinite(data) ? data : Date.now() + 5 * 60_000);
+      } else erros.push(`@${conta.username}: ${traduzirErro(err)}`);
+    }
   });
-  const status = ok && !erros.length ? 'concluido' : ok ? 'parcial' : 'erro';
+  const status = adiadoAte ? 'pendente' : ok && !erros.length ? 'concluido' : ok ? 'parcial' : 'erro';
   await posts.update(post.id, { status, error: [...erros, ...avisosDaLegenda].join(' | ') });
+  if (adiadoAte) {
+    const espera = Math.min(TETO_ESPERA_MS, Math.max(PISO_INTERVALO_MS, adiadoAte - Date.now()));
+    await fila.enfileirar('post', { postId }, { atrasoMs: espera });
+    console.log(`[Post] ${post.id} — pendente até a liberação; nova tentativa em ${(espera / 60_000).toFixed(1)} min`);
+    broadcast('posts', { action: 'created' }, post.usuarioId);
+    return;
+  }
   if (status === 'concluido' && post.jobId) {
     await require('./services/arquivosDoEnvio').apagarSeConcluido(await jobs.findById(post.jobId))
       .catch(err => console.warn('[Envio] limpeza de arquivos temporários:', err.message));

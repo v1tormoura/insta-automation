@@ -44,7 +44,7 @@ async function envio(contas, intervaloEntreContas) {
   })} returning *`;
   return job;
 }
-const conta = username => banco.criarConta({ username, accessToken: 'x', igUserId: username });
+const conta = (username, extra = {}) => banco.criarConta({ username, accessToken: 'x', igUserId: username, ...extra });
 const publicadas = () => publicar.mock.calls.map(([c]) => c.username);
 
 test('publica uma conta de cada vez, na ordem escolhida, com o intervalo entre elas', async () => {
@@ -69,6 +69,22 @@ test('com 0, as contas publicam juntas, sem esperar', async () => {
   expect(esperas).toEqual([]);
 });
 
+test('pausar durante o intervalo entre posts da mesma conta impede o próximo post', async () => {
+  const a = await conta('a');
+  const job = await envio([a], 10);
+  await sql`update jobs set media_files = ${['a.mp4', 'b.mp4']}, total_rounds = 1, simultaneous_limit = 2 where id = ${job.id}`;
+  worker._relogio.esperar = async ms => {
+    esperas.push(ms);
+    agora += ms;
+    if (esperas.length === 1) await sql`update jobs set status = 'paused' where id = ${job.id}`;
+  };
+
+  await worker.processarRodada({ jobId: job.id });
+
+  expect(publicadas()).toEqual(['a']);
+  expect(esperas).toEqual([30_000]);
+});
+
 test('pausar durante a espera impede as contas seguintes', async () => {
   const [a, b, c] = [await conta('a'), await conta('b'), await conta('c')];
   const job = await envio([a, b, c], 5);
@@ -83,8 +99,43 @@ test('pausar durante a espera impede as contas seguintes', async () => {
   expect(publicadas()).toEqual(['a']);
 });
 
+test('um teto diário antigo gravado na conta não barra as outras mídias do envio', async () => {
+  const a = await conta('sem-limite', { dailyPostLimit: 1 });
+  const job = await envio([a], 0);
+  await sql`update jobs set media_files = ${['a.mp4', 'b.mp4']}, total_rounds = 1, simultaneous_limit = 2 where id = ${job.id}`;
+
+  await worker.processarRodada({ jobId: job.id });
+
+  expect(publicadas()).toEqual(['sem-limite', 'sem-limite']);
+  const [atual] = await sql`select status, posts_errors from jobs where id = ${job.id}`;
+  expect(atual.status).toBe('completed');
+  expect(atual.postsErrors).toBe(0);
+});
+
+test('limite real da Meta pausa e retoma a mesma rodada em vez de virar erro', async () => {
+  const a = await conta('meta-limit');
+  const job = await envio([a], 0);
+  await sql`update jobs set media_files = ${['a.mp4', 'b.mp4']}, total_rounds = 1, simultaneous_limit = 2 where id = ${job.id}`;
+  publicar
+    .mockResolvedValueOnce({ mediaId: 'ig-a' })
+    .mockRejectedValueOnce(new Error('You have reached the maximum number of posts that can be published via the Content Publishing API'));
+
+  await worker.processarRodada({ jobId: job.id });
+
+  const [atual] = await sql`select status, current_round, posts_published, posts_errors from jobs where id = ${job.id}`;
+  expect(atual.status).toBe('waiting_interval');
+  expect(atual.currentRound).toBe(0);
+  expect(atual.postsPublished).toBe(1);
+  expect(atual.postsErrors).toBe(0);
+  const linhas = await sql`select media, status, error from posts where job_id = ${job.id} order by media`;
+  expect(linhas.map(p => p.status).sort()).toEqual(['concluido', 'pendente']);
+  expect(linhas.every(p => !p.error)).toBe(true);
+  const [naFila] = await sql`select count(*)::int as n from queue_jobs where name = 'job_round' and data->>'jobId' = ${job.id}`;
+  expect(naFila.n).toBe(1);
+});
+
 describe('o que a tela Postar manda vira o envio', () => {
-  const { createPost } = require('../src/controllers/postController');
+  const { createPost, _estimarDuracaoMinimaDoEnvio } = require('../src/controllers/postController');
   async function criar(body) {
     let corpo, code = 200;
     await createPost(await banco.req({ body, files: [] }), { status(c) { code = c; return this; }, json(c) { corpo = c; return this; } });
@@ -98,6 +149,33 @@ describe('o que a tela Postar manda vira o envio', () => {
     expect(r.code).toBe(200);
     const [job] = await sql`select interval_minutes, intervalo_entre_contas from jobs where id = ${r.corpo.job.id}`;
     expect(job).toEqual({ intervalMinutes: 30, intervaloEntreContas: 7 });
+  });
+
+  test('limita posts por rodada ao número de mídias restantes', async () => {
+    const contas = [await conta('a'), await conta('b')];
+    const midia = await banco.criarMidia();
+    const r = await criar({
+      accounts: JSON.stringify(contas.map(c => c.id)),
+      mediaIds: JSON.stringify([midia.id]),
+      intervalMinutes: '30',
+      simultaneousLimit: '50',
+    });
+    expect(r.code).toBe(200);
+    const [job] = await sql`select simultaneous_limit from jobs where id = ${r.corpo.job.id}`;
+    expect(job.simultaneousLimit).toBe(1);
+  });
+
+  test('estima todas as pausas entre posts, rodadas e contas na sequência', () => {
+    const job = {
+      accountIds: ['A', 'B'], mediaFiles: ['1', '2', '3'], contasPorMidia: null,
+      simultaneousLimit: 2, totalRounds: 2, currentRound: 0,
+      intervalMinutes: 10, intervaloEntreContas: 5, rodizioDeMidias: false,
+    };
+    expect(_estimarDuracaoMinimaDoEnvio(job)).toBe(21);
+    expect(_estimarDuracaoMinimaDoEnvio({
+      ...job, mediaFiles: ['1', '2', '3', '4', '5'], totalRounds: 3,
+      rodizioDeMidias: true,
+    })).toBe(38);
   });
 
   test('com uma conta só não se aplica; valor inválido vira 0', async () => {

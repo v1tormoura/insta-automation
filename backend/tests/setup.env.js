@@ -23,7 +23,4 @@ process.env.DATABASE_IDLE_TIMEOUT = '1';
 /* Variações de Mídia numa pasta só dos testes (ver preparoDeMidia.js). */
 process.env.PREPAROS_DIR = require('path').join(require('os').tmpdir(), `preparos-teste-${process.pid}`);
 
-/* A janela de publicação (8h–22h por padrão) usa o relógio de verdade: sem
-   isto, os testes que publicam falhariam só por rodar de madrugada. O teste
-   do ritmo apaga esta linha para conferir o padrão. */
-process.env.JANELA_PUBLICACAO = '0-24';
+/* Publicação de teste não depende de limite interno de horário. */

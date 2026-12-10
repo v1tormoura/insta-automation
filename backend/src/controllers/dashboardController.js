@@ -163,14 +163,13 @@ exports.getDashboard = async (req, res) => {
     .slice(0, 200);
 
   const finalizados = contagem.concluidos + contagem.erros + contagem.parciais;
-  const comLimite = contas.filter(a => a.dailyPostLimit && a.dailyPostLimit < 999999);
   const criadas = desde => contas.filter(a => new Date(a.createdAt) >= desde).length;
   const comProblema = desde => contas.filter(a => PROBLEMAS.includes(a.healthStatus) && (!desde || new Date(a.updatedAt) >= desde)).length;
 
   res.json({
     totalAccounts: contas.length,
     activeAccounts: contas.filter(a => a.healthStatus === 'ativa' || (a.accessToken && a.igUserId && !PROBLEMAS.includes(a.healthStatus))).length,
-    cooldownAccounts: contas.filter(a => a.dailyPostLimit > 0 && hojeDaConta(a) >= a.dailyPostLimit).length,
+    cooldownAccounts: 0,
 
     totalPosts: contagem.total,
     scheduledPosts: fila.agendados,
@@ -181,7 +180,7 @@ exports.getDashboard = async (req, res) => {
     // O contador de cada conta: soma avulso, envio, loop e story.
     postsToday: contas.reduce((soma, a) => soma + hojeDaConta(a), 0),
     errorsToday: contagem.errosHoje,
-    dailyPostLimit: comLimite.reduce((soma, a) => soma + a.dailyPostLimit, 0),
+    dailyPostLimit: 0,
 
     upcomingPosts,
     dailyPosts: serieDiaria(diarios, 90, 'posts'),

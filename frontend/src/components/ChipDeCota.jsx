@@ -1,7 +1,7 @@
 import { horaCurta } from '../services/useCotas';
 
 /**
- * "32/50 hoje" — a cota da API de uma conta, em um chip.
+ * "32/50 · 24h" — a cota externa da API Meta, em uma janela deslizante.
  *
  * Três estados, três cores: folga (verde), perto do fim (âmbar, ≥ 80 %) e
  * cheia (vermelho, com a hora estimada de liberação). A cor é reforço; o
@@ -14,10 +14,10 @@ export default function ChipDeCota({ cota, compacto = false }) {
   const cor = cheia ? 'var(--mf-danger-500)' : frac >= 0.8 ? 'var(--mf-warning-500)' : 'var(--mf-success-500)';
   const texto = cheia
     ? (compacto ? `cheia${libera ? ` · ${horaCurta(libera)}` : ''}` : `cota cheia${libera ? ` · libera ${horaCurta(libera)}` : ''}`)
-    : (compacto ? `${usage}/${limite}` : `${usage}/${limite} hoje`);
+    : (compacto ? `${usage}/${limite} · 24h` : `${usage}/${limite} nas últimas 24h`);
   const titulo = cheia
-    ? `Cota da API do Instagram: ${usage}/${limite} em 24h — cheia${libera ? `, libera por volta de ${horaCurta(libera)}` : ''}`
-    : `Cota da API do Instagram: ${usage} de ${limite} publicações nas últimas 24h · restam ${limite - usage}`;
+    ? `Cota oficial da API Meta: ${usage}/${limite} publicações nas últimas 24h — cheia${libera ? `, estimativa de liberação ${horaCurta(libera)}` : ''}`
+    : `Cota oficial da API Meta: ${usage} de ${limite} publicações nas últimas 24h · restam ${limite - usage}. Não é um teto diário interno do Nexora.`;
   return (
     <span title={titulo} style={{
       fontFamily: 'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', fontWeight: 700, letterSpacing: '.3px',

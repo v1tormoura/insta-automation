@@ -35,6 +35,11 @@ function conectar(alvo = 'new') {
   jest.spyOn(metaApps, 'credenciais').mockResolvedValue({ id: null, appId: '1', appSecret: 's' });
   jest.spyOn(graph, 'trocarCodigo').mockResolvedValue({ token: 'curto', userId: ID_DO_APP });
   jest.spyOn(graph, 'tokenDeLongaDuracao').mockResolvedValue({ token: 'longo', expiraEm: new Date(Date.now() + 86_400_000) });
+  // A conexão dispara sincronizações sem aguardá-las. Neste teste só importa
+  // o ID gravado: evita deixar renovações e chamadas à Graph vivas depois do
+  // término do teste.
+  jest.spyOn(require('../src/services/contas'), 'sincronizar').mockResolvedValue(null);
+  jest.spyOn(require('../src/services/insightSyncService'), 'syncAccountInsights').mockResolvedValue({});
   return require('../src/services/conexao').conectarPorCodigo('codigo', { alvo, metaAppId: null, usuarioId: banco.DONO_ID });
 }
 

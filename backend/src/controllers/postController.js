@@ -16,7 +16,6 @@ const { ordenar, naOrdemDosIds, ORDENS, ORDEM_PADRAO } = require('../services/or
 const { lerDoCorpo: lerMarcaDagua } = require('../services/marcaDagua');
 const { lerDoCorpo: lerLegendaAleatoria } = require('../services/legendaAleatoria');
 const { lerDoCorpo: lerCapasPorConta } = require('../services/capaPorConta');
-const { aplicarNasContas: aplicarTetoDiario } = require('../services/tetoDiario');
 const { normalizarModo, contasPorMidiaDoEnvio, totalDeRodadas, totalDePublicacoes } = require('../services/distribuicao');
 
 const UPLOADS = path.resolve(__dirname, '../../uploads');
@@ -66,7 +65,7 @@ exports.createPost = async (req, res) => {
     return res.status(400).json({ error: 'Intervalo mínimo entre rodadas: 1 minuto' });
   }
   if (intervalMinutes > 43200) return res.status(400).json({ error: 'Intervalo máximo entre rodadas: 30 dias' });
-  const simultaneousLimit = Math.max(1, Number(req.body.simultaneousLimit) || 1);
+  const limiteSolicitado = Math.max(1, Math.floor(Number(req.body.simultaneousLimit) || 1));
   // Minutos entre uma conta e a próxima na rodada (0 = todas juntas). Com uma conta só, não se aplica.
   const intervaloEntreContas = accountIds.length > 1 ? Math.min(1440, Math.max(0, Math.round(Number(req.body.intervaloEntreContas) || 0))) : 0;
 
@@ -97,11 +96,12 @@ exports.createPost = async (req, res) => {
     if (!mediaFiles.length) return res.status(400).json({ error: 'Nenhuma mídia tem conta escolhida na distribuição' });
   }
 
+  // Não há como mandar mais itens numa rodada do que os que sobreviveram à
+  // distribuição. Isso também mantém o resumo da tela alinhado ao worker.
+  const simultaneousLimit = Math.min(limiteSolicitado, mediaFiles.length);
+
   const loopInfinito = sim(req.body.loopInfinito);
   const totalRounds = totalDeRodadas({ midias: mediaFiles, contasPorMidia, porRodada: simultaneousLimit });
-
-  // Grava o teto em cada conta antes da primeira rodada consultar.
-  const tetoAplicado = await aplicarTetoDiario(accountIds, req.body.postsPor24h);
 
   const job = await jobs.de(uid).insert({
     name: req.body.name || `Post ${new Date().toLocaleString('pt-BR')}`,
@@ -139,7 +139,7 @@ exports.createPost = async (req, res) => {
     usuarioId: uid, origem: loopInfinito ? 'Loop' : 'Postar', nome: job.name,
     contas: accountIds.length, publicacoes: totalDePublicacoes({ midias: mediaFiles, contas: accountIds, contasPorMidia }), postType,
   });
-  res.json({ success: true, job: await comContas(job), tetoAplicado });
+  res.json({ success: true, job: await comContas(job) });
 };
 
 exports.getPosts = async (req, res) => {
@@ -264,12 +264,65 @@ exports.retryAllErrors = async (req, res) => {
 
 /* ── Iniciar em sequência (Nexora antigo) ────────────────────────────────────
    Quando termina o último envio ativo destas contas: o novo começa depois
-   dele, mais o intervalo. Estimativa pelas rodadas que faltam. */
+   dele, mais o intervalo. A duração é mínima: não prevê conversão, uploads ou
+   o tempo de resposta da Meta. */
+function estimarDuracaoMinimaDoEnvio(job) {
+  const contas = (job.accountIds || []).map(String);
+  const midias = Array.isArray(job.mediaFiles) ? job.mediaFiles : [];
+  const porRodada = Math.max(1, Math.floor(Number(job.simultaneousLimit) || 1));
+  const inicioRodada = Math.max(0, Math.floor(Number(job.currentRound) || 0));
+  const totalRodadas = Math.max(inicioRodada, Math.floor(Number(job.totalRounds) || 0));
+  const pausaPosts = 1; // worker aguarda 60 s entre posts da mesma conta
+  const pausaRodadas = Math.max(1, Number(job.intervalMinutes) || 1);
+  const pausaContas = Math.max(0, Number(job.intervaloEntreContas) || 0);
+  const contagens = new Map(contas.map(id => [id, 0]));
+
+  if (Array.isArray(job.contasPorMidia)) {
+    for (const lista of job.contasPorMidia) {
+      if (!Array.isArray(lista)) continue;
+      for (const id of lista) {
+        const chave = String(id);
+        if (contagens.has(chave)) contagens.set(chave, contagens.get(chave) + 1);
+      }
+    }
+  } else if (!job.rodizioDeMidias) {
+    for (const id of contas) contagens.set(id, midias.length);
+  }
+
+  let duracao = 0;
+  for (let r = inicioRodada; r < totalRodadas; r++) {
+    const quantidades = contas.map(id => job.rodizioDeMidias && !Array.isArray(job.contasPorMidia)
+      ? porRodada
+      : Math.max(0, Math.min(porRodada, (contagens.get(id) || 0) - r * porRodada)));
+    const ativos = quantidades.filter(n => n > 0);
+    let duracaoDaRodada = 0;
+
+    if (pausaContas > 0 && ativos.length > 1) {
+      let posicao = 0;
+      let fimAnterior = 0;
+      for (const quantidade of quantidades) {
+        if (!quantidade) continue;
+        const inicio = Math.max(posicao * pausaContas, fimAnterior);
+        fimAnterior = inicio + (quantidade - 1) * pausaPosts;
+        duracaoDaRodada = fimAnterior;
+        posicao++;
+      }
+    } else {
+      duracaoDaRodada = Math.max(0, ...ativos.map(n => (n - 1) * pausaPosts));
+    }
+
+    duracao += duracaoDaRodada;
+    if (r < totalRodadas - 1) duracao += pausaRodadas;
+  }
+  return duracao;
+}
+
 exports.fimDaFila = async (req, res) => {
   const ids = String(req.query.contas || '').split(',').map(s => s.trim()).filter(ehUuid);
   if (!ids.length) return res.json({ fimEm: null, envio: null });
   const ativos = await sql`
-    select j.id, j.name, j.account_ids, j.interval_minutes, j.intervalo_entre_contas, j.total_rounds, j.current_round,
+    select j.id, j.name, j.account_ids, j.media_files, j.contas_por_midia, j.simultaneous_limit,
+           j.rodizio_de_midias, j.interval_minutes, j.intervalo_entre_contas, j.total_rounds, j.current_round,
            j.type, j.next_round_at, (select min(q.run_at) from queue_jobs q where q.name = 'job_round' and q.data->>'jobId' = j.id::text) as proxima
     from jobs j
     where j.usuario_id = ${req.user.id} and j.status in ('queued', 'running', 'waiting_interval')
@@ -278,13 +331,12 @@ exports.fimDaFila = async (req, res) => {
   for (const j of ativos) {
     if (j.type === 'loop') continue; // loop não termina
     const proxima = new Date(j.proxima || j.nextRoundAt || Date.now()).getTime();
-    const faltam = Math.max(0, (j.totalRounds || 0) - (j.currentRound || 0));
-    const passoConta = Math.max(0, j.intervaloEntreContas || 0) * Math.max(0, (j.accountIds?.length || 1) - 1);
-    const fim = proxima + Math.max(0, faltam - 1) * (Math.max(1, j.intervalMinutes || 1) + passoConta) * 60_000 + passoConta * 60_000;
+    const fim = proxima + estimarDuracaoMinimaDoEnvio(j) * 60_000;
     if (!melhor || fim > melhor.fim) melhor = { fim, nome: j.name, id: j.id };
   }
   res.json({ fimEm: melhor ? new Date(melhor.fim).toISOString() : null, envio: melhor ? { id: melhor.id, nome: melhor.nome } : null });
 };
+exports._estimarDuracaoMinimaDoEnvio = estimarDuracaoMinimaDoEnvio;
 
 /* ── Intervalos salvos ("pacotes" do Nexora antigo) ────────────────────── */
 

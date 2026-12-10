@@ -10,6 +10,12 @@
   border-radius: 16px;
   background: var(--mf-surface-1);
   box-shadow: 0 4px 16px rgb(0 0 0 / 9%);
+  transition: border-color var(--mf-normal) var(--mf-ease-out),
+              box-shadow var(--mf-normal) var(--mf-ease-out);
+}
+#postform .mf-card:focus-within {
+  border-color: color-mix(in oklch, var(--mf-mod-publicar) 34%, var(--mf-border));
+  box-shadow: 0 8px 24px -14px color-mix(in oklch, var(--mf-mod-publicar) 30%, transparent);
 }
 #postform .mf-card > :first-child {
   background: linear-gradient(110deg, color-mix(in oklch, var(--mf-mod-publicar) 6%, var(--mf-surface-1)), var(--mf-surface-1) 75%);
@@ -45,9 +51,59 @@
   outline: 2px solid var(--mf-mod-publicar) !important;
   outline-offset: 2px;
 }
+.post-configuracoes { gap: var(--mf-5) !important; }
+.post-configuracoes > section:not(:last-child) {
+  padding-bottom: var(--mf-4);
+  border-bottom: 1px solid color-mix(in oklch, var(--mf-border) 78%, transparent);
+}
+.post-configuracoes .post-config-row {
+  min-height: 58px;
+  background-image: linear-gradient(110deg, color-mix(in oklch, var(--mf-mod-publicar) 3%, transparent), transparent 68%);
+  transition: border-color var(--mf-fast) var(--mf-ease-out), background-color var(--mf-fast) var(--mf-ease-out);
+}
+.post-configuracoes .post-config-row:focus-within {
+  border-color: color-mix(in oklch, var(--mf-mod-publicar) 48%, var(--mf-border));
+}
+.post-interval-preset {
+  min-height: 64px;
+  transition: border-color var(--mf-fast) var(--mf-ease-out),
+              background-color var(--mf-fast) var(--mf-ease-out),
+              box-shadow var(--mf-fast) var(--mf-ease-out),
+              transform var(--mf-fast) var(--mf-ease-out);
+}
+.post-interval-card:focus-within .post-interval-preset { border-color: var(--mf-border-strong) !important; }
+.post-interval-actions button { min-width: 30px; min-height: 30px; }
+.post-interval-actions button:hover:not(:disabled) {
+  border-color: color-mix(in oklch, var(--mf-mod-publicar) 42%, var(--mf-border)) !important;
+  color: var(--mf-text) !important;
+}
+.post-interval-actions button[aria-label='Padrão']:hover:not(:disabled) { color: var(--mf-warning-500) !important; }
+.post-interval-actions button[aria-label='Apagar']:hover:not(:disabled) {
+  border-color: color-mix(in oklch, var(--mf-danger-500) 48%, var(--mf-border)) !important;
+  color: var(--mf-danger-500) !important;
+}
+.post-configuracoes [data-testid='total-do-envio'] > div {
+  min-height: 58px;
+  transition: border-color var(--mf-fast) var(--mf-ease-out), transform var(--mf-fast) var(--mf-ease-out);
+}
+.post-configuracoes [data-testid='total-do-envio'] > div:hover {
+  border-color: color-mix(in oklch, var(--mf-mod-publicar) 34%, var(--mf-border)) !important;
+  transform: translateY(-1px);
+}
+@media (prefers-reduced-motion: reduce) {
+  #postform .mf-card,
+  .post-configuracoes [data-testid='total-do-envio'] > div { transition: none; }
+  .post-configuracoes [data-testid='total-do-envio'] > div:hover { transform: none; }
+}
 @media (max-width: 520px) {
   #postform .upload-zone > div {
     flex-wrap: wrap;
     justify-content: center;
   }
+  #postform .post-configuracoes > section:not(:last-child) { padding-bottom: var(--mf-3); }
+  .post-configuracoes .post-config-row { align-items: flex-start !important; flex-wrap: wrap; }
+  .post-configuracoes .post-config-row > :nth-child(2) { flex: 1 1 160px; }
+  .post-configuracoes .post-config-row input,
+  .post-configuracoes .post-config-row > span:last-child { margin-left: auto; }
+  .post-configuracoes [data-testid='total-do-envio'] > div { padding: 8px !important; }
 }
