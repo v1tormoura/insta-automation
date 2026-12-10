@@ -107,18 +107,25 @@ async function reel(conta, post, legenda, gerados) {
     }
   }
 
-  const preparoAntigo = process.env.REEL_PREPARO_ANTIGO === '1';
+  const modoPreparo = process.env.REEL_PREPARO_ANTIGO;
+  const somenteOriginal = modoPreparo === 'original';
+  const preparoAntigo = modoPreparo === '1';
   const enviar = arquivo => publicacao.publicarNoInstagram(conta, {
     tipo: 'REEL',
     midia: {
       kind: 'video', url: urlPublica(arquivo),
-      ...(preparoAntigo ? {} : { arquivo: absoluto(arquivo) }),
+      ...(preparoAntigo || somenteOriginal ? {} : { arquivo: absoluto(arquivo) }),
     },
     legenda,
     capaUrl,
     thumbOffsetMs: Number.isFinite(post.thumbOffsetMs) ? post.thumbOffsetMs : undefined,
     noFeed: post.shareToFeed !== false,
   });
+
+  if (somenteOriginal) {
+    console.info(`[Publicar] @${conta.username} — teste do Reel: original sem conversão`);
+    return enviar(post.media);
+  }
 
   if (preparoAntigo) {
     const video = await videoParaAConta(post, conta, gerados);

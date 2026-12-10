@@ -78,3 +78,16 @@ test('modo antigo converte após recusa no processamento e mantém a legenda', a
   });
   expect(fs.existsSync(convertido)).toBe(false);
 });
+
+test('teste isolado envia o original por URL e não converte se a Meta recusar', async () => {
+  process.env.REEL_PREPARO_ANTIGO = 'original';
+  publicarNoInstagram.mockRejectedValueOnce(new Error('A Meta não conseguiu processar a mídia'));
+  await expect(publicar(conta, post)).rejects.toThrow('processar a mídia');
+  expect(prepararParaConta).not.toHaveBeenCalled();
+  expect(convertToReelFormat).not.toHaveBeenCalled();
+  expect(publicarNoInstagram).toHaveBeenCalledTimes(1);
+  expect(publicarNoInstagram.mock.calls[0][1]).toMatchObject({
+    legenda: '🎁', midia: { url: expect.stringMatching(/\/original\.mp4$/) },
+  });
+  expect(publicarNoInstagram.mock.calls[0][1].midia.arquivo).toBeUndefined();
+});
