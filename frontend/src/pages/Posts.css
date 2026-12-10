@@ -1,0 +1,53 @@
+#postform {
+  gap: clamp(14px, 2vw, 28px);
+}
+@media (min-width: 1180px) {
+  #postform {
+    grid-template-columns: minmax(0, 1.8fr) minmax(340px, 1fr);
+  }
+}
+#postform .mf-card {
+  border-radius: 16px;
+  background: var(--mf-surface-1);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 9%);
+}
+#postform .mf-card > :first-child {
+  background: linear-gradient(110deg, color-mix(in oklch, var(--mf-mod-publicar) 6%, var(--mf-surface-1)), var(--mf-surface-1) 75%);
+  border-radius: 15px 15px 0 0;
+}
+#postform .post-opcional > summary {
+  cursor: pointer;
+  list-style: none;
+}
+#postform .post-opcional > summary::-webkit-details-marker {
+  display: none;
+}
+#postform .post-opcional > summary::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  margin-inline: 4px;
+}
+#postform .post-opcional > summary > span:last-of-type {
+  margin-inline-start: auto;
+}
+#postform .post-opcional[open] > summary::after {
+  transform: rotate(225deg);
+}
+#postform .post-opcional:not([open]) > summary {
+  border-bottom: 0 !important;
+  border-radius: inherit;
+}
+#postform :is(button, summary, input, textarea, select):focus-visible {
+  outline: 2px solid var(--mf-mod-publicar) !important;
+  outline-offset: 2px;
+}
+@media (max-width: 520px) {
+  #postform .upload-zone > div {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}

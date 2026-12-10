@@ -1,3 +1,4 @@
+import './Posts.css';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -239,7 +240,15 @@ export default function Posts() {
   const [accounts, setAccounts] = useState([]);
   const [caption, setCaption] = useState('');
   const [media, setMedia] = useState([]);
+  const arquivoInput = useRef(null);
   const [cover, setCover] = useState(null);
+  const [previewCapa, setPreviewCapa] = useState('');
+  useEffect(() => {
+    if (!cover) { setPreviewCapa(''); return; }
+    const url = URL.createObjectURL(cover);
+    setPreviewCapa(url);
+    return () => URL.revokeObjectURL(url);
+  }, [cover]);
   const [coverLibFile, setCoverLibFile] = useState(null);
   const [showCoverPicker, setShowCoverPicker] = useState(false);
   /* Capa por perfil: { [accountId]: { arquivo? (biblioteca), file? (upload
@@ -807,15 +816,18 @@ export default function Posts() {
 
                 {mediaSource === 'upload' ? (
                   <>
-                    <label
+                    <div
                       className={`upload-zone${dragOver ? ' drag-over' : ''}`}
-                      style={{ cursor: 'pointer' }}
                       onDragOver={e => { e.preventDefault(); setDragOver(true); }}
                       onDragLeave={() => setDragOver(false)}
                       onDrop={handleDrop}
                     >
-                      <input type="file" accept="image/*,video/*" multiple style={{ display: 'none' }}
-                        onChange={e => setMedia(Array.from(e.target.files || []))} />
+                      <input ref={arquivoInput} type="file" accept="image/*,video/*" multiple hidden
+                        onChange={e => {
+                          const files = Array.from(e.target.files || []);
+                          setMedia(prev => [...prev, ...files]);
+                          e.target.value = '';
+                        }} />
                       <div style={{ marginBottom: 8 }}>
                         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--mf-mod, var(--mf-primary-500))' }}>
                           <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
@@ -824,10 +836,10 @@ export default function Posts() {
                       <strong>Arraste ou envie seus vídeos / fotos</strong>
                       <span>MP4, MOV, JPG, PNG — sem limite de quantidade</span>
                       <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                        <button type="button" className="btn btn-primary btn-sm">Selecionar arquivos</button>
+                        <button type="button" className="btn btn-primary btn-sm" onClick={() => arquivoInput.current?.click()}>Selecionar arquivos</button>
                         <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowLibPicker(true); setMediaSource('library'); }} className="btn btn-ghost btn-sm">Usar da biblioteca</button>
                       </div>
-                    </label>
+                    </div>
                     {media.length > 0 && (
                       /* Teto de altura com rolagem própria. Sem ele, 40 vídeos
                          viravam 40 cartões empilhados e a página inteira crescia
@@ -938,92 +950,6 @@ export default function Posts() {
                     />
                   </div>
                 )}
-              </div>
-            </div>
-
-            {/* Cover */}
-            <div className="mf-card">
-              <div style={cardHdStyle}>
-                <TituloDeCartao icone="capa">Capa do Reel</TituloDeCartao>
-                <span style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)' }}>{capaPorPerfil ? 'Geral + uma por perfil' : 'Opcional — aplica a todos'}</span>
-              </div>
-              <div style={cardBodyStyle}>
-                {/* Botões de origem */}
-                <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-                  <button type="button"
-                    onClick={() => setShowCoverPicker(true)}
-                    style={{ flex: 1, padding: '8px 0', borderRadius: 'var(--mf-r-sm)', border: '1px solid var(--mf-border)', background: coverLibFile ? 'color-mix(in oklch, var(--mf-mod-contas) 8%, transparent)' : 'var(--mf-border-subtle)', color: coverLibFile ? 'var(--mf-mod, var(--mf-accent-500))' : 'var(--mf-text-2)', fontSize: 'var(--mf-t-xs)', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, transition: 'all var(--mf-fast) var(--mf-ease-out)' }}>
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-                    {/* `filename` não é obrigatório no modelo de mídia, então
-                        pode chegar vazio. Antes isto era `.slice()` direto num
-                        possível undefined, e a exceção derrubava o render
-                        inteiro — a tela ficava em branco ao escolher a capa. */}
-                    {nomeDaCapa ? nomeDaCapa.slice(0, 18) + (nomeDaCapa.length > 18 ? '…' : '') : 'Da biblioteca'}
-                  </button>
-                  <label style={{ flex: 1, padding: '8px 0', borderRadius: 'var(--mf-r-sm)', border: '1px solid var(--mf-border)', background: cover ? 'color-mix(in oklch, var(--mf-info-500) 8%, transparent)' : 'var(--mf-border-subtle)', color: cover ? 'var(--mf-info-500)' : 'var(--mf-text-2)', fontSize: 'var(--mf-t-xs)', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, transition: 'all var(--mf-fast) var(--mf-ease-out)' }}>
-                    <input type="file" accept="image/*" style={{ display: 'none' }}
-                      onChange={e => { setCover(e.target.files?.[0] || null); setCoverLibFile(null); }} />
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                    {cover ? cover.name.slice(0, 18) + '…' : 'Upload'}
-                  </label>
-                </div>
-                {/* Preview / estado vazio */}
-                {(cover || coverLibFile) ? (
-                  <div style={{ position: 'relative', display: 'inline-block' }}>
-                    {cover
-                      ? <img src={URL.createObjectURL(cover)} alt="Capa" style={{ height: 80, borderRadius: 'var(--mf-r-sm)', objectFit: 'cover', border: '1px solid var(--mf-border)' }} />
-                      : <img src={urlDaCapa} alt="Capa" style={{ height: 80, borderRadius: 'var(--mf-r-sm)', objectFit: 'cover', border: '1px solid var(--mf-border)' }} />
-                    }
-                    <button type="button" onClick={() => { setCover(null); setCoverLibFile(null); }}
-                      style={{ position: 'absolute', top: -6, right: -6, width: 18, height: 18, borderRadius: 'var(--mf-r-full)', background: 'var(--mf-danger-500)', border: 'none', color: 'var(--mf-text)', fontSize: 'var(--mf-t-micro)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}>✕</button>
-                  </div>
-                ) : (
-                  <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', fontStyle: 'italic' }}>Sem capa — usa o primeiro frame do vídeo</div>
-                )}
-
-                {/* ── Capa por perfil ───────────────────────────────────────
-                    Uma capa diferente para cada conta do envio (a cara da dona
-                    do perfil, a cor da marca). Quem não tem a sua herda a capa
-                    geral acima. O backend troca `cover` por conta na hora de
-                    publicar — capaPorConta.js. */}
-                <div style={{ marginTop: 12, borderTop: '1px solid var(--mf-border)', paddingTop: 10 }}>
-                  <label style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', userSelect: 'none' }}>
-                    <input type="checkbox" checked={capaPorPerfil} onChange={e => setCapaPorPerfil(e.target.checked)}
-                      style={{ accentColor: 'var(--mf-mod, var(--mf-accent-500))', width: 14, height: 14 }} />
-                    Capa por perfil
-                    <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 600, color: 'var(--mf-text-3)', fontFamily: 'var(--mf-mono)' }}>uma capa para cada conta</span>
-                  </label>
-                  {capaPorPerfil && (
-                    <div style={{ marginTop: 8 }}>
-                      <CapasPorPerfil
-                        contas={accounts.filter(a => selectedAccounts.includes(a.id))}
-                        capas={capasPorConta}
-                        capaGeralUrl={cover ? URL.createObjectURL(cover) : (coverLibFile ? urlDaCapa : '')}
-                        onBiblioteca={id => setPickerCapaDe(id)}
-                        onArquivo={(id, f) => setCapasPorConta(p => ({ ...p, [id]: { file: f, url: URL.createObjectURL(f), rotulo: f.name } }))}
-                        onLimpar={id => setCapasPorConta(p => { const n = { ...p }; delete n[id]; return n; })}
-                      />
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* ── Logo no vídeo ─────────────────────────────────────────
-                O logo da pessoa no canto de cada vídeo e foto deste envio.
-                Vai como marca d'água (só o logo, sem o @): o servidor o
-                desenha na conversão de cada conta — marcaDagua.js. */}
-            <div className="mf-card" data-logo-postar>
-              <div style={cardHdStyle}>
-                <TituloDeCartao icone="marca">Logo no vídeo</TituloDeCartao>
-                <span style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)' }}>Opcional — aplica a todos</span>
-              </div>
-              <div style={cardBodyStyle}>
-                <LogoNoVideo
-                  logo={logoSalvo} setLogo={setLogoSalvo}
-                  valor={{ ativa: marcaDagua.ativa && marcaDagua.logo, canto: marcaDagua.logoCanto, tamanho: marcaDagua.logoTamanho, opacidade: marcaDagua.logo ? marcaDagua.opacidade : 90 }}
-                  onChange={v => setMarcaDagua({ ...MARCA_PADRAO, ativa: v.ativa, arroba: false, logo: v.ativa, logoCanto: v.canto, logoTamanho: v.tamanho, opacidade: v.opacidade })}
-                />
               </div>
             </div>
 
@@ -1163,6 +1089,92 @@ export default function Posts() {
 
               </div>
             </div>
+
+            {/* Cover */}
+            <details className="mf-card post-opcional">
+              <summary style={cardHdStyle}>
+                <TituloDeCartao icone="capa">Capa do Reel</TituloDeCartao>
+                <span style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)' }}>{capaPorPerfil ? 'Geral + uma por perfil' : 'Opcional — aplica a todos'}</span>
+              </summary>
+              <div style={cardBodyStyle}>
+                {/* Botões de origem */}
+                <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+                  <button type="button"
+                    onClick={() => setShowCoverPicker(true)}
+                    style={{ flex: 1, padding: '8px 0', borderRadius: 'var(--mf-r-sm)', border: '1px solid var(--mf-border)', background: coverLibFile ? 'color-mix(in oklch, var(--mf-mod-contas) 8%, transparent)' : 'var(--mf-border-subtle)', color: coverLibFile ? 'var(--mf-mod, var(--mf-accent-500))' : 'var(--mf-text-2)', fontSize: 'var(--mf-t-xs)', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, transition: 'all var(--mf-fast) var(--mf-ease-out)' }}>
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                    {/* `filename` não é obrigatório no modelo de mídia, então
+                        pode chegar vazio. Antes isto era `.slice()` direto num
+                        possível undefined, e a exceção derrubava o render
+                        inteiro — a tela ficava em branco ao escolher a capa. */}
+                    {nomeDaCapa ? nomeDaCapa.slice(0, 18) + (nomeDaCapa.length > 18 ? '…' : '') : 'Da biblioteca'}
+                  </button>
+                  <label style={{ flex: 1, padding: '8px 0', borderRadius: 'var(--mf-r-sm)', border: '1px solid var(--mf-border)', background: cover ? 'color-mix(in oklch, var(--mf-info-500) 8%, transparent)' : 'var(--mf-border-subtle)', color: cover ? 'var(--mf-info-500)' : 'var(--mf-text-2)', fontSize: 'var(--mf-t-xs)', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, transition: 'all var(--mf-fast) var(--mf-ease-out)' }}>
+                    <input type="file" accept="image/*" style={{ display: 'none' }}
+                      onChange={e => { setCover(e.target.files?.[0] || null); setCoverLibFile(null); }} />
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    {cover ? cover.name.slice(0, 18) + '…' : 'Upload'}
+                  </label>
+                </div>
+                {/* Preview / estado vazio */}
+                {(cover || coverLibFile) ? (
+                  <div style={{ position: 'relative', display: 'inline-block' }}>
+                    {cover
+                      ? <img src={previewCapa || undefined} alt="Capa" style={{ height: 80, borderRadius: 'var(--mf-r-sm)', objectFit: 'cover', border: '1px solid var(--mf-border)' }} />
+                      : <img src={urlDaCapa} alt="Capa" style={{ height: 80, borderRadius: 'var(--mf-r-sm)', objectFit: 'cover', border: '1px solid var(--mf-border)' }} />
+                    }
+                    <button type="button" onClick={() => { setCover(null); setCoverLibFile(null); }}
+                      style={{ position: 'absolute', top: -6, right: -6, width: 18, height: 18, borderRadius: 'var(--mf-r-full)', background: 'var(--mf-danger-500)', border: 'none', color: 'var(--mf-text)', fontSize: 'var(--mf-t-micro)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}>✕</button>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', fontStyle: 'italic' }}>Sem capa — usa o primeiro frame do vídeo</div>
+                )}
+
+                {/* ── Capa por perfil ───────────────────────────────────────
+                    Uma capa diferente para cada conta do envio (a cara da dona
+                    do perfil, a cor da marca). Quem não tem a sua herda a capa
+                    geral acima. O backend troca `cover` por conta na hora de
+                    publicar — capaPorConta.js. */}
+                <div style={{ marginTop: 12, borderTop: '1px solid var(--mf-border)', paddingTop: 10 }}>
+                  <label style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', userSelect: 'none' }}>
+                    <input type="checkbox" checked={capaPorPerfil} onChange={e => setCapaPorPerfil(e.target.checked)}
+                      style={{ accentColor: 'var(--mf-mod, var(--mf-accent-500))', width: 14, height: 14 }} />
+                    Capa por perfil
+                    <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 600, color: 'var(--mf-text-3)', fontFamily: 'var(--mf-mono)' }}>uma capa para cada conta</span>
+                  </label>
+                  {capaPorPerfil && (
+                    <div style={{ marginTop: 8 }}>
+                      <CapasPorPerfil
+                        contas={accounts.filter(a => selectedAccounts.includes(a.id))}
+                        capas={capasPorConta}
+                        capaGeralUrl={cover ? previewCapa : (coverLibFile ? urlDaCapa : '')}
+                        onBiblioteca={id => setPickerCapaDe(id)}
+                        onArquivo={(id, f) => setCapasPorConta(p => ({ ...p, [id]: { file: f, url: URL.createObjectURL(f), rotulo: f.name } }))}
+                        onLimpar={id => setCapasPorConta(p => { const n = { ...p }; delete n[id]; return n; })}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            </details>
+
+            {/* ── Logo no vídeo ─────────────────────────────────────────
+                O logo da pessoa no canto de cada vídeo e foto deste envio.
+                Vai como marca d'água (só o logo, sem o @): o servidor o
+                desenha na conversão de cada conta — marcaDagua.js. */}
+            <details className="mf-card post-opcional" data-logo-postar>
+              <summary style={cardHdStyle}>
+                <TituloDeCartao icone="marca">Logo no vídeo</TituloDeCartao>
+                <span style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)' }}>Opcional — aplica a todos</span>
+              </summary>
+              <div style={cardBodyStyle}>
+                <LogoNoVideo
+                  logo={logoSalvo} setLogo={setLogoSalvo}
+                  valor={{ ativa: marcaDagua.ativa && marcaDagua.logo, canto: marcaDagua.logoCanto, tamanho: marcaDagua.logoTamanho, opacidade: marcaDagua.logo ? marcaDagua.opacidade : 90 }}
+                  onChange={v => setMarcaDagua({ ...MARCA_PADRAO, ativa: v.ativa, arroba: false, logo: v.ativa, logoCanto: v.canto, logoTamanho: v.tamanho, opacidade: v.opacidade })}
+                />
+              </div>
+            </details>
 
             {/* Comentário fixado: sempre aberto; o interruptor só liga/desliga neste envio. */}
             <div className="mf-card" data-testid="comentario-fixado">
