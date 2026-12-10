@@ -12,6 +12,7 @@
 
 const banco = require('./helpers/banco');
 const { getNexora, getVendas, getRankingUsuarios } = require('../src/controllers/nexoraController');
+const { getDashboard } = require('../src/controllers/dashboardController');
 
 function resposta() {
   return {
@@ -156,4 +157,15 @@ test('Top Posts do Dashboard e a lista usam views e excluem stories', async () =
   expect(res.body.lastSync).toEqual(coletaMaisRecente);
   const { body } = await chamar(getNexora);
   expect(body.topPosts.map(p => p.igMediaId)).toEqual(['reel']);
+});
+
+test('ranking operacional do dashboard não mistura visualizações de Stories com posts', async () => {
+  const c = await banco.criarConta({ username: 'medida' });
+  await banco.sql`insert into insights ${banco.sql({ accountId: c.id, igMediaId: 'reel-operacional', mediaType: 'VIDEO', postedAt: new Date(), videoViews: 200 })}`;
+  await banco.sql`insert into insights ${banco.sql({ accountId: c.id, igMediaId: 'story-operacional', mediaType: 'STORY', postedAt: new Date(), videoViews: 5000, impressions: 5000 })}`;
+
+  const { body } = await chamar(getDashboard);
+
+  expect(body.avgEngagementByAccount).toHaveLength(1);
+  expect(body.avgEngagementByAccount[0]).toMatchObject({ avgViews: 200, totalViews: 200, totalPosts: 1 });
 });

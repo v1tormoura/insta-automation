@@ -136,6 +136,9 @@ async function publicarNaConta(contaAlvo, post, { respeitarRitmo = true } = {}) 
   const ritmo = respeitarRitmo ? await podePublicarAgora(conta) : { pode: true };
   if (!ritmo.pode) {
     await accounts.destravar(conta.id);
+    if (ritmo.verificacao) {
+      throw erroComCodigo(ritmo.motivo || 'Instagram pediu verificação nesta conta', 'ACCOUNT_VERIFICATION_REQUIRED');
+    }
     throw erroComCodigo(ritmo.motivo || 'Aguardando janela de publicação', 'RHYTHM_WAIT', { retryAt: ritmo.ate });
   }
 
@@ -292,7 +295,10 @@ async function processarRodada({ jobId }) {
   // O intervalo pedido, exato (como o planner do Publicador).
   const intervaloDoJob = () => Math.max(PISO_INTERVALO_MS, (job.intervalMinutes || 0) * 60_000);
 
-  if (contasDaRodada.length && !disponiveis.length) {
+  /* Uma espera de cota/janela tem hora para tentar de novo. Verificação do
+     Instagram não tem: repetir automaticamente só cria o mesmo erro e mantém
+     o envio preso. Deixe o fluxo registrar a falha em cada mídia e avançar. */
+  if (contasDaRodada.length && !disponiveis.length && vereditos.some(v => !v.ritmo.verificacao)) {
     const aberturas = vereditos.map(v => v.ritmo.ate).filter(Boolean).map(d => new Date(d).getTime());
     const ateLiberar = aberturas.length ? Math.min(...aberturas) - Date.now() : 0;
     const espera = Math.min(TETO_ESPERA_MS, Math.max(intervaloDoJob(), ateLiberar));
@@ -327,10 +333,18 @@ async function processarRodada({ jobId }) {
     }
   }
 
-  // Conta pulada por verificação pendente: o post diz por quê (não é erro do envio).
+  let sucessos = 0, erros = 0, parado = false;
+
+  // Conta bloqueada por verificação: registrar como falha acionável, sem
+  // reagendamento automático. Depois de concluir o desafio, o Retry funciona.
   for (const v of vereditos.filter(x => x.ritmo.verificacao)) {
     for (const nome of plano.porConta.get(String(v.conta.id)) || []) {
-      preparadas.find(p => p.media === nome)?.avisos.push(`@${v.conta.username}: pulada — ${v.ritmo.motivo}`);
+      const preparada = preparadas.find(p => p.media === nome);
+      const jaSaiu = new Set((preparada?.post.midiasPublicadas || []).map(m => String(m.accountId)));
+      if (preparada && !jaSaiu.has(String(v.conta.id))) {
+        preparada.erros.push(`@${v.conta.username}: ${v.ritmo.motivo}`);
+        erros++;
+      }
     }
   }
 
@@ -351,7 +365,6 @@ async function processarRodada({ jobId }) {
     porContaNaRodada.get(par.accountId).push(par);
   }
 
-  let sucessos = 0, erros = 0, parado = false;
   const publicarLista = async lista => {
     for (const [i, { conta, preparada }] of lista.entries()) {
       if (i > 0 && !(await esperarNoEnvio(job.id, INTERVALO_MINIMO_DA_CONTA_MS))) {
@@ -572,4 +585,4 @@ async function iniciarWorker() {
   await fila.iniciar(handlers(), { concorrencia: Number(process.env.WORKER_CONCURRENCY) || 5 });
 }
 
-module.exports = { iniciarWorker, publicarNaConta, podePublicarAgora, agendarRodada, processarRodada, recuperar, _relogio: relogio };
+module.exports = { iniciarWorker, publicarNaConta, podePublicarAgora, agendarRodada, processarRodada, recuperar, _processarPost: processarPost, _relogio: relogio };

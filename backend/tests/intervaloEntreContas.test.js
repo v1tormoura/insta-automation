@@ -20,6 +20,7 @@ const { sql } = banco;
 const cotaDaApi = require('../src/services/cotaDaApi');
 const { publicar } = require('../src/services/publicar');
 const worker = require('../src/worker');
+const verificacao = require('../src/services/verificacaoDoInstagram');
 
 /* Relógio de mentira: esperar avança o tempo na hora, e guarda cada espera. */
 let agora = 0;
@@ -132,6 +133,37 @@ test('limite real da Meta pausa e retoma a mesma rodada em vez de virar erro', a
   expect(linhas.every(p => !p.error)).toBe(true);
   const [naFila] = await sql`select count(*)::int as n from queue_jobs where name = 'job_round' and data->>'jobId' = ${job.id}`;
   expect(naFila.n).toBe(1);
+});
+
+test('verificação pendente fica registrada no post e não deixa a rodada em repetição', async () => {
+  const c = await conta('challenge', { healthStatus: 'restrita', lastError: verificacao.MENSAGEM_DE_VERIFICACAO });
+  const job = await envio([c], 0);
+
+  await worker.processarRodada({ jobId: job.id });
+
+  const linhas = await sql`select status, error from posts where job_id = ${job.id}`;
+  expect(linhas).toHaveLength(1);
+  expect(linhas[0].status).toBe('erro');
+  expect(linhas[0].error).toMatch(/Instagram pediu verificação/);
+  const [atual] = await sql`select status, posts_errors from jobs where id = ${job.id}`;
+  expect(atual).toMatchObject({ status: 'completed', postsErrors: 1 });
+  const [naFila] = await sql`select count(*)::int as n from queue_jobs where name = 'job_round' and data->>'jobId' = ${job.id}`;
+  expect(naFila.n).toBe(0);
+  expect(publicar).not.toHaveBeenCalled();
+});
+
+test('retry de post não reagenda sozinho uma conta que ainda pede verificação', async () => {
+  const c = await conta('challenge', { healthStatus: 'restrita', lastError: verificacao.MENSAGEM_DE_VERIFICACAO });
+  const post = await banco.criarPost({ accountIds: [c.id], status: 'pendente' });
+
+  await worker._processarPost({ postId: post.id });
+
+  const [atual] = await sql`select status, error from posts where id = ${post.id}`;
+  expect(atual.status).toBe('erro');
+  expect(atual.error).toMatch(/Instagram pediu verificação/);
+  const [naFila] = await sql`select count(*)::int as n from queue_jobs where name = 'post' and data->>'postId' = ${post.id}`;
+  expect(naFila.n).toBe(0);
+  expect(publicar).not.toHaveBeenCalled();
 });
 
 describe('o que a tela Postar manda vira o envio', () => {

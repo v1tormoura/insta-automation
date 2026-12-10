@@ -11,6 +11,7 @@ const { midiasDaRodada } = require('../services/rodizioDeMidias');
 const FUSO = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
 const ATIVOS = ['queued', 'running', 'waiting_interval'];
 const PROBLEMAS = ['banida', 'restrita', 'token_invalido'];
+const SEM_INSIGHTS = ['banida', 'token_invalido'];
 
 function inicioDoDia() {
   const d = new Date();
@@ -146,7 +147,8 @@ exports.getDashboard = async (req, res) => {
         avg(i.video_views) as avg_views, avg(i.like_count) as avg_likes, avg(i.comments_count) as avg_comments,
         sum(i.video_views) as total_views, sum(i.like_count) as total_likes, count(*) as total_posts
       from insights i join accounts a on a.id = i.account_id
-      where i.usuario_id = ${uid} and i.posted_at >= ${trintaDias} and a.health_status <> 'banida'
+      where i.usuario_id = ${uid} and i.posted_at >= ${trintaDias} and i.media_type <> 'STORY'
+        and a.health_status <> all(${SEM_INSIGHTS})
       group by i.account_id order by total_views desc limit 10`,
   ]);
 
