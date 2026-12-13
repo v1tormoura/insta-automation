@@ -25,6 +25,11 @@ cd "$DIR" || { echo "Pasta do projeto não encontrada ($DIR)."; exit 1; }
 
 RAMO="${1:-claude/nifty-dijkstra-ebzsp9}"
 QUANDO=$(date +%Y%m%d-%H%M%S)
+
+# Um deploy por vez: a mesma trava do deploy pelo GitHub Actions
+# (ops/nexora-vps-deploy) e do deploy.sh da atualização automática.
+exec 9>/run/lock/nexora-production-deploy.lock
+flock -n 9 || { echo "Outro deploy está rodando — esperando ele terminar (até 30 min)…"; flock -w 1800 9 || { echo "Desisti: o outro deploy não terminou."; exit 1; }; }
 BACKUPS=/opt/insta-backups
 mkdir -p "$BACKUPS"
 
@@ -82,8 +87,14 @@ fi
 echo "   $SAUDE"
 echo "$SAUDE" | grep -q "\"versao\":\"$VERSAO\"" && echo "   ✅ versão no ar: $VERSAO" || echo "   ⚠️ a API respondeu, mas sem a versão $VERSAO — confira: docker compose ps"
 
-echo "━━ 7/7 Atualização automática (a cada 5 min, do GitHub)"
-./instalar-atualizacao-automatica.sh >/dev/null 2>&1 && echo "   ✅ ligada" || echo "   ⚠️ não ligou — rode: ./instalar-atualizacao-automatica.sh"
+echo "━━ 7/7 Atualização automática"
+if [ -x /usr/local/sbin/nexora-deploy ]; then
+  # O deploy pelo GitHub Actions está instalado (ops/DEPLOY-VPS.md): ele é o
+  # gatilho escolhido, e o timer de 5 min fica como está.
+  echo "   deploy pelo GitHub Actions instalado — o timer de 5 min não é religado"
+else
+  ./instalar-atualizacao-automatica.sh >/dev/null 2>&1 && echo "   ✅ ligada (a cada 5 min, do GitHub)" || echo "   ⚠️ não ligou — rode: ./instalar-atualizacao-automatica.sh"
+fi
 
 echo
 docker compose ps
