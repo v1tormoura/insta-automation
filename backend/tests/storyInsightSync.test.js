@@ -91,6 +91,19 @@ describe('_metricasGraph — cadeia de fallback', () => {
     expect(await _metricasGraph('s1', 'tok')).toEqual({ reach: 60, views: 112 });
   });
 
+  test('story com menos de 5 visualizações (código 10 "Not enough viewers") vale 0 e não derruba a conta', async () => {
+    mockGet.mockRejectedValueOnce(Object.assign(new Error("(#10) Pas assez de spectateurs"), {
+      code: 10, tecnica: '(#10) Not enough viewers for the media to show insights',
+    }));
+    expect(await _metricasGraph('s1', 'tok')).toEqual({ views: 0, reach: 0, poucas: true });
+    expect(mockGet).toHaveBeenCalledTimes(1);
+  });
+
+  test('código 10 sem ser "poucas visualizações" (permissão) continua parando a conta', async () => {
+    mockGet.mockRejectedValueOnce(Object.assign(new Error('(#10) Application does not have permission for this action'), { code: 10 }));
+    await expect(_metricasGraph('s1', 'tok')).rejects.toThrow(/permission/);
+  });
+
   test('prefere total de views e trata permissão negada como erro da coleta', async () => {
     mockGet.mockResolvedValueOnce({ data: [
       { name: 'views', values: [{ value: 0 }], total_value: { value: 97 } },

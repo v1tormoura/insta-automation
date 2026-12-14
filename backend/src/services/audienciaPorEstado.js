@@ -91,6 +91,25 @@ async function _daConta(conta, metrica) {
   return valor;
 }
 
+/** A conta já está travada? 'verificacao' | 'reconectar' | null. */
+function situacaoDaConta(conta) {
+  const v = require('./verificacaoDoInstagram');
+  const erro = String(conta.lastError || '');
+  if (erro === v.MENSAGEM_DE_VERIFICACAO || v.ehVerificacaoPendente(erro)) return 'verificacao';
+  if (conta.healthStatus === 'token_invalido') return 'reconectar';
+  return null;
+}
+
+/** O erro da Meta, no motivo que a tela explica. */
+function situacaoDoErro(err) {
+  const v = require('./verificacaoDoInstagram');
+  const texto = `${err?.tecnica || ''} ${err?.message || ''}`;
+  if (v.ehVerificacaoPendente(texto)) return 'verificacao';
+  if (Number(err?.code) === 190) return 'reconectar';
+  if ([4, 17, 32, 613].includes(Number(err?.code))) return 'limite';
+  return 'erro';
+}
+
 /**
  * @param {Array} contas  — contas do usuário (com token)
  * @param {string} metrica — alcancados | engajados | seguidores
@@ -102,6 +121,10 @@ async function doUsuario(contas, metrica = 'alcancados') {
   const conectadas = contas.filter(c => c.accessToken && c.igUserId && c.status !== 'banida');
   await Promise.all(conectadas.map(async conta => {
     const quem = { username: conta.username, seguidores: Number(conta.followers) || 0 };
+    /* Conta que o Instagram travou (verificação) ou com o token recusado: a
+       Meta recusaria de novo — nem gasta a chamada, e a tela diz o que fazer. */
+    const travada = situacaoDaConta(conta);
+    if (travada) { situacoes.push({ ...quem, situacao: travada }); return; }
     try {
       const { porUf, cidades } = await _daConta(conta, metrica);
       if (Object.keys(porUf).length) {
@@ -117,7 +140,8 @@ async function doUsuario(contas, metrica = 'alcancados') {
         situacoes.push({ ...quem, situacao: 'sem_dados', ...(noMes !== null ? { noMes } : {}) });
       }
     } catch (err) {
-      situacoes.push({ ...quem, situacao: 'erro', erro: err.message });
+      const motivo = situacaoDoErro(err);
+      situacoes.push({ ...quem, situacao: motivo, ...(motivo === 'erro' ? { erro: require('../utils/traduzirErro')(err) } : {}) });
       console.log(`[Audiência] @${conta.username}: ${err.message}`);
     }
   }));
@@ -132,4 +156,4 @@ async function doUsuario(contas, metrica = 'alcancados') {
   };
 }
 
-module.exports = { doUsuario, somarPorEstado, ufDaCidade, cidadeDa, METRICAS, MINIMO_SEGUIDORES, _cache };
+module.exports = { doUsuario, somarPorEstado, ufDaCidade, cidadeDa, METRICAS, MINIMO_SEGUIDORES, _cache, situacaoDoErro };

@@ -1071,6 +1071,49 @@ function TopUsersSection() {
 
 /* ── Página ────────────────────────────────────────────────────────────── */
 
+/**
+ * Contas que o Instagram bloqueou até a pessoa confirmar que é humana
+ * (checkpoint). Enquanto isso a Meta recusa tudo delas — publicar, stories,
+ * views, público — e só quem tem a senha resolve, em instagram.com.
+ */
+function VerificacaoPendente({ contas }) {
+  if (!contas?.length) return null;
+  const n = contas.length;
+  return (
+    <section role="alert" data-testid="verificacao-pendente"
+      className="relative overflow-hidden rounded-2xl border border-warning/40 bg-[linear-gradient(135deg,color-mix(in_oklch,var(--nx-warning)_12%,transparent),transparent_60%)] p-5 sm:p-6">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
+        <div className="flex min-w-0 flex-1 gap-3.5">
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-warning/15 text-warning ring-1 ring-warning/30">
+            <AlertTriangle className="size-5" aria-hidden />
+          </span>
+          <div className="min-w-0">
+            <p className="text-base font-bold">
+              {n === 1 ? '1 conta está bloqueada pelo Instagram' : `${n} contas estão bloqueadas pelo Instagram`} até você confirmar que é humano
+            </p>
+            <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
+              Enquanto isso a Meta recusa <strong className="text-foreground">tudo</strong> {n === 1 ? 'dessa conta' : 'dessas contas'}: publicar, ler views,
+              stories e o público. Entre em <strong className="text-foreground">instagram.com</strong> com {n === 1 ? 'ela' : 'cada uma'}, siga o que o Instagram
+              pedir e pronto — o painel volta a funcionar {n === 1 ? 'nela' : 'nelas'} sozinho em até 5 minutos.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {contas.map(c => (
+                <span key={c.accountId} className="inline-flex items-center gap-1.5 rounded-full border border-warning/30 bg-background/60 py-0.5 pr-2.5 pl-0.5 text-[12px] font-semibold">
+                  <AccountAvatar src={c.profilePictureUrl} username={c.username} className="size-5" />@{c.username}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+        <a href="https://www.instagram.com/accounts/login/" target="_blank" rel="noopener noreferrer"
+          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-warning px-4 py-2.5 text-sm font-bold text-[oklch(0.2_0.03_80)] shadow-[0_8px_24px_-10px_var(--nx-warning)] transition hover:brightness-110">
+          Abrir instagram.com <ExternalLink className="size-4" aria-hidden />
+        </a>
+      </div>
+    </section>
+  );
+}
+
 export default function Dashboard() {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
   return <QueryClientProvider client={client}><DashboardContent /></QueryClientProvider>;
@@ -1093,6 +1136,7 @@ function DashboardContent() {
         <Hero data={data} loading={isLoading} />
         {error && !data && <ErrorState error={error} onRetry={() => void refetch()} />}
         {noAccounts && <Onboarding />}
+        <VerificacaoPendente contas={data?.verificationNeeded} />
       </div>
 
       <Section id="dash-geral" title="Visão geral" hint="Contas, publicações e fila de hoje" icon={LayoutDashboard}>

@@ -253,8 +253,19 @@ exports.getNexora = async (req, res) => {
       username: p.username || '',
     })),
     health,
+    // Instagram pediu verificação (checkpoint): a Meta recusa tudo dessas contas
+    // até a pessoa entrar em instagram.com com cada uma e concluir.
+    verificationNeeded: contas
+      .filter(c => c.healthStatus !== 'banida' && precisaVerificar(c.lastError))
+      .map(c => ({ accountId: c.id, username: c.username || '', profilePictureUrl: c.avatar || null })),
   });
 };
+
+function precisaVerificar(erro) {
+  const v = require('../services/verificacaoDoInstagram');
+  const texto = String(erro || '');
+  return texto === v.MENSAGEM_DE_VERIFICACAO || v.ehVerificacaoPendente(texto) || /verifica[çc][ãa]o/i.test(texto);
+}
 
 /* ── GET /dashboard/vendas ─────────────────────────────────────────────── */
 

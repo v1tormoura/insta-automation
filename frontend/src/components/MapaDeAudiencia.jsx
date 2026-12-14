@@ -24,11 +24,29 @@ const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 /* Por que cada conta ficou fora do mapa — o servidor manda a situação de cada uma. */
 const SITUACAO = {
+  verificacao: 'Instagram pediu verificação',
+  reconectar: 'conexão expirada',
   poucos_seguidores: 'menos de 100 seguidores (a Meta não libera)',
   fora_do_brasil: 'público deste mês fora do Brasil',
   sem_dados: 'a Meta ainda não liberou as cidades este mês',
+  limite: 'limite de consultas da Meta',
   erro: 'a Meta recusou',
 };
+
+/* Os grupos do painel "Fora do mapa": o que é, e o que fazer. */
+const GRUPOS = [
+  { id: 'verificacao', cor: 'var(--mf-warning-500)', titulo: 'Aguardando verificação no Instagram',
+    acao: 'Entre em instagram.com com cada conta e conclua o que o Instagram pedir. O mapa volta sozinho.',
+    link: ['https://www.instagram.com/accounts/login/', 'Abrir instagram.com'] },
+  { id: 'reconectar', cor: 'var(--mf-danger-500)', titulo: 'Conexão expirada',
+    acao: 'Reconecte em Contas para o painel voltar a ler o público.', link: ['/accounts', 'Ir para Contas'] },
+  { id: 'poucos_seguidores', cor: 'var(--mf-info-500)', titulo: 'Menos de 100 seguidores',
+    acao: 'A Meta só libera o público por cidade a partir de 100 seguidores.' },
+  { id: 'sem_dados', cor: 'var(--mf-text-3)', titulo: 'Cidades ainda não liberadas', acao: null },
+  { id: 'fora_do_brasil', cor: 'var(--mf-text-3)', titulo: 'Público fora do Brasil', acao: 'O público deste mês veio de fora do país.' },
+  { id: 'limite', cor: 'var(--mf-text-3)', titulo: 'Limite de consultas da Meta', acao: 'Tenta de novo sozinho em alguns minutos.' },
+  { id: 'erro', cor: 'var(--mf-danger-500)', titulo: 'A Meta recusou', acao: null },
+];
 const NO_MES = { alcancados: 'contas alcançadas', engajados: 'contas engajadas' };
 
 /**
@@ -47,17 +65,39 @@ function ForaDoMapa({ contas, recorte }) {
   const fora = (contas || []).filter(c => c.situacao !== 'ok');
   if (!fora.length) return null;
   return (
-    <div data-fora-do-mapa style={{ display: 'grid', gap: 4, marginTop: 4 }}>
+    <div data-fora-do-mapa style={{ display: 'grid', gap: 8, marginTop: 4 }}>
       <div style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 700, letterSpacing: '.08em', color: 'var(--mf-text-3)' }}>
         FORA DO MAPA · {fora.length}
       </div>
-      {fora.slice(0, 8).map(c => (
-        <div key={c.username} title={c.erro || ''} style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', lineHeight: 1.4 }}>
-          <strong style={{ color: 'var(--mf-text-2)' }}>@{c.username}</strong> · {textoDaSituacao(c, recorte)}
-          {c.erro && <span style={{ color: 'var(--mf-danger-500)' }}>: {c.erro}</span>}
-        </div>
-      ))}
-      {fora.length > 8 && <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)' }}>e mais {fora.length - 8}</div>}
+      {GRUPOS.map(g => {
+        const doGrupo = fora.filter(c => c.situacao === g.id || (g.id === 'erro' && !GRUPOS.some(x => x.id === c.situacao)));
+        if (!doGrupo.length) return null;
+        return (
+          <div key={g.id} style={{ padding: '9px 10px', borderRadius: 'var(--mf-r-md)', border: `1px solid color-mix(in oklch, ${g.cor} 30%, transparent)`,
+            background: `color-mix(in oklch, ${g.cor} 7%, transparent)`, display: 'grid', gap: 5 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 'var(--mf-t-xs)', fontWeight: 700, color: 'var(--mf-text)' }}>
+              <span aria-hidden style={{ width: 7, height: 7, borderRadius: '50%', background: g.cor, boxShadow: `0 0 8px ${g.cor}`, flexShrink: 0 }} />
+              {g.titulo} <span style={{ color: 'var(--mf-text-3)', fontWeight: 600 }}>· {doGrupo.length}</span>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+              {doGrupo.slice(0, 10).map(c => (
+                <span key={c.username} title={g.id === 'sem_dados' || g.id === 'erro' ? textoDaSituacao(c, recorte) + (c.erro ? `: ${c.erro}` : '') : ''}
+                  style={{ fontSize: 11, fontWeight: 600, padding: '1px 7px', borderRadius: 999, background: 'var(--mf-surface-2)', color: 'var(--mf-text-2)', border: '1px solid var(--mf-border)' }}>
+                  @{c.username}
+                </span>
+              ))}
+              {doGrupo.length > 10 && <span style={{ fontSize: 11, color: 'var(--mf-text-3)' }}>+{doGrupo.length - 10}</span>}
+            </div>
+            <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', lineHeight: 1.45 }}>
+              {g.acao || (g.id === 'sem_dados' ? textoDaSituacao(doGrupo[0], recorte) : doGrupo[0].erro || 'Sem detalhe da Meta.')}
+              {g.link && (
+                <> <a href={g.link[0]} {...(g.link[0].startsWith('http') ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+                  style={{ color: 'var(--mf-primary-300)', fontWeight: 700, textDecoration: 'none' }}>{g.link[1]} →</a></>
+              )}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -67,12 +107,15 @@ function motivoDoVazio(contas) {
   if (!contas?.length) return 'Nenhuma conta conectada com a API para ler a audiência.';
   const conta = s => contas.filter(c => c.situacao === s).length;
   const partes = [
+    conta('verificacao') && `${plural(conta('verificacao'), 'conta espera', 'contas esperam')} verificação no Instagram`,
+    conta('reconectar') && `${plural(conta('reconectar'), 'conta precisa', 'contas precisam')} ser reconectada${conta('reconectar') === 1 ? '' : 's'}`,
     conta('poucos_seguidores') && `${plural(conta('poucos_seguidores'), 'conta tem', 'contas têm')} menos de 100 seguidores`,
     conta('fora_do_brasil') && `${plural(conta('fora_do_brasil'), 'conta teve', 'contas tiveram')} público fora do Brasil`,
     conta('sem_dados') && `${plural(conta('sem_dados'), 'conta ainda não teve', 'contas ainda não tiveram')} as cidades liberadas pela Meta este mês (veja ao lado)`,
-    conta('erro') && `${plural(conta('erro'), 'conta deu', 'contas deram')} erro na Meta (veja ao lado)`,
+    conta('limite') && `${plural(conta('limite'), 'conta bateu', 'contas bateram')} no limite de consultas da Meta`,
+    conta('erro') && `${plural(conta('erro'), 'conta deu', 'contas deram')} erro na Meta`,
   ].filter(Boolean);
-  return `Sem dados ainda: ${partes.join(' · ')}.`;
+  return `Sem dados ainda: ${partes.join(' · ')}. Veja ao lado o que fazer.`;
 }
 
 /** 0..1 → cor: do chão do cartão até o ciano do tema, com raiz para os estados pequenos aparecerem. */

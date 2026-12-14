@@ -107,4 +107,20 @@ describe('com o período antes da cidade (formato real da Meta)', () => {
     falha = true;
     expect((await a.doUsuario([conta])).estados).toEqual({ rn: 5 });
   });
+
+  test('conta travada pelo Instagram (verificação) nem chama a Meta e diz o que fazer', async () => {
+    global.fetch = jest.fn();
+    const conta = { id: 'v', username: 'travada', followers: 900, igUserId: '5', accessToken: 't', healthStatus: 'restrita',
+      lastError: require('../src/services/verificacaoDoInstagram').MENSAGEM_DE_VERIFICACAO };
+    const r = await a.doUsuario([conta]);
+    expect(r.contas[0]).toMatchObject({ username: 'travada', situacao: 'verificacao' });
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  test('o erro da Meta vira um motivo que a tela explica', () => {
+    expect(a.situacaoDoErro({ code: 190, message: 'Error validating access token: You cannot access the app till you log in to www.instagram.com and follow the instructions given.' })).toBe('verificacao');
+    expect(a.situacaoDoErro({ code: 190, message: 'Session has expired' })).toBe('reconectar');
+    expect(a.situacaoDoErro({ code: 4, message: 'Application request limit reached' })).toBe('limite');
+    expect(a.situacaoDoErro({ code: 100, message: 'Invalid parameter' })).toBe('erro');
+  });
 });

@@ -22,6 +22,15 @@ const usuariosEmColeta = new Set();
  * Nexora antigo lê (integrations/meta/insights.ts, STORY). `impressions` foi
  * descontinuado pela Meta e fica só de último recurso, antes de `reach`.
  */
+/* "(#10) Not enough viewers for the media to show insights": a Meta não mostra
+   os números de um story com menos de 5 visualizações. É do STORY, não da
+   conta — o Nexora antigo segue lendo os outros (errors.ts: categoria
+   permission, só a mídia fica sem número). Tratar como erro da conta descartava
+   todos os stories dela por causa de um só. */
+const POUCAS_VISUALIZACOES = /not enough viewers|enough viewers/i;
+const ehPoucasVisualizacoes = err => Number(err?.code) === 10
+  && POUCAS_VISUALIZACOES.test(`${err?.tecnica || ''} ${err?.message || ''}`);
+
 async function _metricasGraph(storyId, token) {
   const m = {};
   for (const metric of ['views,reach,replies', 'views,reach', 'views', 'impressions,reach', 'reach']) {
@@ -33,6 +42,8 @@ async function _metricasGraph(storyId, token) {
       }
       if (m.views != null || (m.impressions != null && metric.startsWith('impressions'))) return m;
     } catch (err) {
+      // Menos de 5 visualizações: conta como 0 (a Meta esconde o número) e os outros seguem.
+      if (ehPoucasVisualizacoes(err)) return { views: 0, reach: 0, poucas: true };
       // Permissão, token e limite valem para a conta, não para uma métrica.
       if ([4, 10, 17, 32, 190, 200, 294, 613, 80001, 80002, 80006].includes(Number(err?.code)) ||
           [401, 403, 429].includes(err?.status)) throw err;
