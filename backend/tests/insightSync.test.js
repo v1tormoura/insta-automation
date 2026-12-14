@@ -38,11 +38,12 @@ function grafoFalso(n, { atraso = 0, semTempo = false } = {}) {
       if (caminho === 'pagina-2') return { data: midias.slice(metade - 1) };
       const id = caminho.split('/')[1];
       const i = Number(id.slice(1));
-      if (params.metric.startsWith('ig_reels')) {
-        if (semTempo) throw new Error('sem permissão');
-        return { data: [{ name: 'ig_reels_avg_watch_time', values: [{ value: 1000 + i }] }, { name: 'ig_reels_video_view_total_time', values: [{ value: 9000 }] }] };
+      // Uma chamada só por mídia (como o Nexora antigo): Reels já trazem o tempo assistido junto.
+      const data = [{ name: 'reach', values: [{ value: 100 + i }] }, { name: 'views', values: [{ value: 500 + i }] }, { name: 'likes', values: [{ value: i }] }];
+      if (params.metric.includes('ig_reels') && !semTempo) {
+        data.push({ name: 'ig_reels_avg_watch_time', values: [{ value: 1000 + i }] }, { name: 'ig_reels_video_view_total_time', values: [{ value: 9000 }] });
       }
-      return { data: [{ name: 'reach', values: [{ value: 100 + i }] }, { name: 'views', values: [{ value: 500 + i }] }, { name: 'likes', values: [{ value: i }] }] };
+      return { data };
     } finally {
       emVoo--;
     }
@@ -140,7 +141,8 @@ describe('leitura resiliente, como no Nexora antigo', () => {
       return { data: [{ name: p.metric, values: [{ value: 2 }] }] };
     });
     await syncAccountInsights(conta);
-    expect(pedidas[0]).toBe('views,reach,likes,comments,shares,saved,total_interactions');
+    // Reel: as métricas do Nexora antigo e o tempo assistido, numa chamada só.
+    expect(pedidas[0]).toBe('views,reach,likes,comments,shares,saved,total_interactions,ig_reels_avg_watch_time,ig_reels_video_view_total_time');
     expect(pedidas).toContain('views');
     expect(await gravado('a')).toMatchObject({ videoViews: 900, reach: 400, shareCount: 2, savedCount: 2 });
     expect(await doDia('a')).toEqual({ views: 900, reach: 400 });
@@ -173,5 +175,26 @@ describe('leitura resiliente, como no Nexora antigo', () => {
     lidas.length = 0;
     await syncAccountInsights(conta);
     expect(lidas.sort()).toEqual(['novo', 'velho']);
+  });
+});
+
+describe('uma chamada por mídia, com o grupo de métricas do Nexora antigo', () => {
+  const { grupoDaMidia, _metricasDaMidia } = require('../src/services/insightSyncService');
+
+  test('Reels (e vídeo fora do feed) pedem o tempo assistido junto; foto e carrossel, não', () => {
+    expect(grupoDaMidia({ media_type: 'VIDEO', media_product_type: 'REELS' })).toBe('REELS');
+    expect(grupoDaMidia({ media_type: 'VIDEO' })).toBe('REELS');
+    expect(grupoDaMidia({ media_type: 'VIDEO', media_product_type: 'FEED' })).toBe('FEED');
+    expect(grupoDaMidia({ media_type: 'CAROUSEL_ALBUM', media_product_type: 'FEED' })).toBe('FEED');
+    expect(grupoDaMidia({ media_type: 'IMAGE' })).toBe('FEED');
+  });
+
+  test('um pedido só para o Reel, com tudo', async () => {
+    mockGet.mockReset();
+    mockGet.mockResolvedValue({ data: [{ name: 'views', values: [{ value: 10 }] }, { name: 'ig_reels_avg_watch_time', values: [{ value: 2500 }] }] });
+    const m = await _metricasDaMidia('r1', 'tok', 'REELS');
+    expect(mockGet).toHaveBeenCalledTimes(1);
+    expect(mockGet.mock.calls[0][1].metric).toContain('ig_reels_avg_watch_time');
+    expect(m).toMatchObject({ views: 10, ig_reels_avg_watch_time: 2500 });
   });
 });

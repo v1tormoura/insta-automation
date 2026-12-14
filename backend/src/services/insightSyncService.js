@@ -63,8 +63,20 @@ function lerMetricas(resposta) {
   return m;
 }
 
-/** As métricas de um post (feed, carrossel e Reels) — as mesmas do Nexora antigo. */
+/** As métricas de cada tipo de post — as mesmas do Nexora antigo
+    (integrations/meta/insights.ts: MEDIA_METRICS). Reels numa chamada só,
+    com o tempo assistido junto: antes eram duas chamadas por Reel a cada
+    ciclo, o dobro de pedidos e de risco de bater no limite da Meta. */
 const METRICAS = ['views', 'reach', 'likes', 'comments', 'shares', 'saved', 'total_interactions'];
+const METRICAS_REELS = [...METRICAS, 'ig_reels_avg_watch_time', 'ig_reels_video_view_total_time'];
+
+/** Reels ou feed, como o Nexora antigo (mediaMetricGroup). */
+function grupoDaMidia(media) {
+  const produto = media?.media_product_type || null;
+  if (produto === 'REELS') return 'REELS';
+  if (media?.media_type === 'VIDEO' && produto !== 'FEED') return 'REELS';
+  return 'FEED';
+}
 
 /* Só um erro "de parâmetro" pode ser culpa de uma métrica específica. Token,
    permissão, limite e rede valem para a chamada toda. */
@@ -78,14 +90,15 @@ const ehParaParar = err => LIMITE.has(err?.code) || err?.status === 429;
  * Métricas de uma mídia. Erro de métrica: pede uma por uma e fica com as que
  * vierem. Qualquer outro erro sobe — e a mídia não é gravada neste ciclo.
  */
-async function metricasDaMidia(mediaId, token) {
+async function metricasDaMidia(mediaId, token, grupo = 'FEED') {
+  const lista = grupo === 'REELS' ? METRICAS_REELS : METRICAS;
   try {
-    return lerMetricas(await graph.get(`/${mediaId}/insights`, { metric: METRICAS.join(',') }, token));
+    return lerMetricas(await graph.get(`/${mediaId}/insights`, { metric: lista.join(',') }, token));
   } catch (err) {
     if (!ehErroDeMetrica(err)) throw err;
     const m = {};
     let alguma = false;
-    for (const metric of METRICAS) {
+    for (const metric of lista) {
       try {
         Object.assign(m, lerMetricas(await graph.get(`/${mediaId}/insights`, { metric }, token)));
         alguma = true;
@@ -114,16 +127,9 @@ function precisaLer(media, posicao, lidoEm, agora, forcar) {
 
 const numero = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-/** Tempo assistido do reel, em chamada separada: métrica inválida derrubaria as outras. */
-async function tempoAssistido(mediaId, token) {
-  try {
-    const m = lerMetricas(await graph.get(`/${mediaId}/insights`, { metric: 'ig_reels_avg_watch_time,ig_reels_video_view_total_time' }, token));
-    const media = Number(m.ig_reels_avg_watch_time);
-    const total = Number(m.ig_reels_video_view_total_time);
-    return { media: Number.isFinite(media) ? media : null, total: Number.isFinite(total) ? total : null };
-  } catch {
-    return { media: null, total: null };
-  }
+/** Tempo assistido do Reel, das métricas já lidas (null quando a Meta não devolveu). */
+function tempoAssistido(m) {
+  return { media: numero(m.ig_reels_avg_watch_time), total: numero(m.ig_reels_video_view_total_time) };
 }
 
 /** Grava (ou atualiza) as métricas de várias mídias numa consulta só. */
@@ -186,10 +192,8 @@ async function syncAccountInsights(conta, { forcar = false } = {}) {
       try {
         const tipo = media.media_type || 'IMAGE';
         const antes = guardados.get(media.id) || {};
-        const [m, tempo] = await Promise.all([
-          metricasDaMidia(media.id, token),
-          tipo === 'VIDEO' ? tempoAssistido(media.id, token) : { media: null, total: null },
-        ]);
+        const m = await metricasDaMidia(media.id, token, grupoDaMidia(media));
+        const tempo = tempoAssistido(m);
 
         const views = numero(m.views);
         const reachLido = numero(m.reach);
@@ -305,4 +309,4 @@ function startInsightAutoSync(intervalMs = Math.max(5, Number(process.env.INSIGH
   setInterval(() => syncAllInsights().catch(() => {}), intervalMs);
 }
 
-module.exports = { syncAllInsights, syncAccountInsights, startInsightAutoSync, lerMetricas };
+module.exports = { syncAllInsights, syncAccountInsights, startInsightAutoSync, lerMetricas, grupoDaMidia, _metricasDaMidia: metricasDaMidia };

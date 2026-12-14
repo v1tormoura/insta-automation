@@ -17,7 +17,10 @@
  * busca de lugar.
  */
 
-const VERSAO = process.env.GRAPH_API_VERSION || 'v21.0';
+/* A mesma versão do Nexora antigo (publicador-saas: META_GRAPH_VERSION v25.0).
+   A métrica `views` — o número que o app do Instagram mostra — e o fim das
+   métricas antigas (impressions, plays) vieram em versões depois da v21. */
+const VERSAO = process.env.GRAPH_API_VERSION || 'v25.0';
 const GRAPH = `https://graph.instagram.com/${VERSAO}`;
 const TIMEOUT_MS = 30_000;
 
