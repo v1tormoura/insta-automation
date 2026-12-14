@@ -1242,6 +1242,27 @@ export default function Posts() {
               <span style={{ flex: 1, height: 1, background: 'var(--mf-border)' }} />
             </div>
 
+            {/* Contas primeiro (como o Nexora antigo): escolher as contas não pode
+                empurrar nada — as Configurações de envio, que crescem com 2+ contas,
+                ficam DEPOIS, e o botão de publicar no fim. */}
+            <div className="mf-card">
+              <div style={cardHdStyle}>
+                <TituloDeCartao icone="contas">Contas</TituloDeCartao>
+              </div>
+              <div style={cardBodyStyle}>
+                <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', marginBottom: 10 }}>
+                  Cada conta publica cada mídia uma vez.
+                </div>
+
+                <AccountPicker
+                  cotas={cotas}
+                  accounts={accounts}
+                  selected={selectedAccounts}
+                  onChange={setSelectedAccounts}
+                />
+              </div>
+            </div>
+
             {/* ── Configurações de envio ─────────────────────────────────────
                 Quatro blocos na ordem em que se decide: nome, ritmo, início e
                 o resumo do que vai acontecer. Cada bloco com um rótulo e uma
@@ -1272,26 +1293,12 @@ export default function Posts() {
               </div>
             </div>
 
-            {/* Accounts */}
-            <div className="mf-card">
-              <div style={cardHdStyle}>
-                <TituloDeCartao icone="contas">Contas</TituloDeCartao>
-              </div>
+            {/* Publicar: fica preso no rodapé da coluna enquanto se rola pelas configurações. */}
+            <div className="mf-card" style={{ position: 'sticky', bottom: 12, zIndex: 5, boxShadow: '0 -12px 32px -18px rgb(0 0 0 / .7)' }}>
               <div style={cardBodyStyle}>
-                <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', marginBottom: 10 }}>
-                  Cada conta publica cada mídia uma vez.
-                </div>
-
-                <AccountPicker
-                  cotas={cotas}
-                  accounts={accounts}
-                  selected={selectedAccounts}
-                  onChange={setSelectedAccounts}
-                />
-
                 <button className="btn-primary" type="submit" disabled={posting}
                   style={{
-                    width: '100%', justifyContent: 'center', padding: '14px 12px', marginTop: 12,
+                    width: '100%', justifyContent: 'center', padding: '14px 12px', marginTop: 0,
                     fontSize: 'var(--mf-t-body)', fontWeight: 750, letterSpacing: '.01em',
                     display: 'flex', alignItems: 'center', gap: 9, borderRadius: 'var(--mf-r-lg)',
                     border: 'none',

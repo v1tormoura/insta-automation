@@ -97,9 +97,9 @@ export default function AccountPicker({ accounts = [], selected = [], onChange, 
           onClick={toggleFiltered}
           style={{
             flexShrink: 0, fontSize: 'var(--mf-t-micro)', fontWeight: 700, padding: '4px 12px', borderRadius: 'var(--mf-r-sm)',
-            background:   allSel ? 'color-mix(in oklch, var(--mf-danger-500) 10%, transparent)' : 'color-mix(in oklch, var(--mf-info-500) 10%, transparent)',
-            color:        allSel ? 'var(--mf-danger-500)'               : 'var(--mf-info-500)',
-            border:       `1px solid ${allSel ? 'color-mix(in oklch, var(--mf-danger-500) 30%, transparent)' : 'color-mix(in oklch, var(--mf-info-500) 30%, transparent)'}`,
+            background:   allSel ? 'color-mix(in oklch, var(--mf-danger-500) 10%, transparent)' : 'color-mix(in oklch, var(--mf-primary-500) 14%, transparent)',
+            color:        allSel ? 'var(--mf-danger-500)'               : 'var(--mf-primary-300)',
+            border:       `1px solid ${allSel ? 'color-mix(in oklch, var(--mf-danger-500) 30%, transparent)' : 'color-mix(in oklch, var(--mf-primary-500) 40%, transparent)'}`,
             cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'var(--mf-mono)',
             transition: 'all var(--mf-fast) var(--mf-ease-out)',
           }}
