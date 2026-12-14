@@ -29,8 +29,8 @@ echo "Versão no ar: $VERSAO ($(git log -1 --format=%s))"
 
 # A atualização automática (a cada 5 min, do GitHub) fica sempre ligada: um
 # deploy à mão basta para tudo o que vier depois entrar no ar sozinho.
-# Com o deploy pelo GitHub Actions instalado (/usr/local/sbin/nexora-deploy), o timer não é religado.
-if [ "$(id -u)" = 0 ] && [ ! -x /usr/local/sbin/nexora-deploy ] && ! systemctl is-enabled --quiet insta-nova-atualizacao.timer 2>/dev/null; then
+# Sempre ligada (o deploy pelo GitHub Actions, se houver, convive: mesma trava).
+if [ "$(id -u)" = 0 ] && ! systemctl is-enabled --quiet insta-nova-atualizacao.timer 2>/dev/null; then
   echo
   echo "Ligando a atualização automática…"
   ./instalar-atualizacao-automatica.sh >/dev/null 2>&1 && echo "✅ Atualização automática ligada (a cada 5 min)." \

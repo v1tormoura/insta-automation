@@ -87,13 +87,18 @@ fi
 echo "   $SAUDE"
 echo "$SAUDE" | grep -q "\"versao\":\"$VERSAO\"" && echo "   ✅ versão no ar: $VERSAO" || echo "   ⚠️ a API respondeu, mas sem a versão $VERSAO — confira: docker compose ps"
 
-echo "━━ 7/7 Atualização automática"
-if [ -x /usr/local/sbin/nexora-deploy ]; then
-  # O deploy pelo GitHub Actions está instalado (ops/DEPLOY-VPS.md): ele é o
-  # gatilho escolhido, e o timer de 5 min fica como está.
-  echo "   deploy pelo GitHub Actions instalado — o timer de 5 min não é religado"
+# Solta a trava do deploy antes: ligar o timer roda uma conferência na hora, e ela
+# esperaria esta mesma trava.
+exec 9>&-
+
+echo "━━ 7/7 Atualização automática (a cada 5 min, do GitHub)"
+# Sempre ligada: é o que faz cada versão nova entrar no ar sozinha. O deploy pelo
+# GitHub Actions (ops/nexora-vps-deploy), se instalado, convive — os dois usam a
+# mesma trava e nunca rodam juntos.
+if ./instalar-atualizacao-automatica.sh >/dev/null 2>&1 && systemctl is-active --quiet insta-nova-atualizacao.timer; then
+  echo "   ✅ ligada — próxima conferência: $(systemctl list-timers insta-nova-atualizacao.timer --no-legend 2>/dev/null | awk '{print $1, $2, $3}' | head -1)"
 else
-  ./instalar-atualizacao-automatica.sh >/dev/null 2>&1 && echo "   ✅ ligada (a cada 5 min, do GitHub)" || echo "   ⚠️ não ligou — rode: ./instalar-atualizacao-automatica.sh"
+  echo "   ❌ NÃO ligou. Rode: ./instalar-atualizacao-automatica.sh  e me mande a saída."
 fi
 
 echo
