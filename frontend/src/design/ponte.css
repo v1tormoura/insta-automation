@@ -1990,77 +1990,103 @@ span.mf-pilula:hover { border-color: var(--mf-border); color: var(--mf-text-3); 
   .mf-side__nav { flex: none; overflow: visible; }
 }
 
-
 /* ══════════════════════════════════════════════════════════════════════════
-   Menu lateral — acabamento GhostReels
+   MENU LATERAL — GhostReels (v2)
    ──────────────────────────────────────────────────────────────────────────
-   Por cima das regras acima (vem depois, mesma especificidade). O que muda:
-   · casca com um brilho violeta no topo e a borda direita em degradê, em vez
-     de uma linha chapada de ponta a ponta;
-   · divisórias que se apagam nas pontas (marca, seções, rodapé);
-   · cada ícone numa pastilha; na página atual a pastilha vira o degradê da
-     marca, o fundo do item acende e um marcador com halo encosta na borda;
-   · a barra de rolagem só aparece com o cursor na lista, e as pontas da lista
-     esmaecem em vez de cortar seco.
+   Vem por último e vale por cima das regras de cima. Três estados:
+     aberta     248px · pastilha + rótulo
+     recolhida   72px · só a pastilha (36px) centrada; grupos separados por
+                       um traço curto, em vez de buracos
+     recolhida + cursor → abre por cima (regras de "ABRIR AO PASSAR O CURSOR")
+   Rolagem: nada de esmaecimento fixo (ele cortava o primeiro ícone). Uma
+   sombra aparece no topo/rodapé só quando há item escondido naquela direção
+   (data-mais-acima / data-mais-abaixo, medidos no MainLayout), e o item da
+   página atual é trazido para a vista ao trocar de página.
    ══════════════════════════════════════════════════════════════════════════ */
 .mf-side {
   background:
-    radial-gradient(130% 34% at 0% 0%, color-mix(in oklch, var(--mf-primary-500) 13%, transparent), transparent 62%),
-    radial-gradient(90% 26% at 100% 100%, color-mix(in oklch, var(--mf-primary-500) 7%, transparent), transparent 70%),
+    radial-gradient(140% 30% at 0% 0%, color-mix(in oklch, var(--mf-primary-500) 14%, transparent), transparent 62%),
+    radial-gradient(100% 22% at 100% 100%, color-mix(in oklch, var(--mf-primary-500) 8%, transparent), transparent 72%),
     var(--mf-casca-solida);
   border-right: 1px solid transparent;
   border-image: linear-gradient(180deg,
-    color-mix(in oklch, var(--mf-primary-500) 38%, transparent),
-    var(--mf-border) 28%, var(--mf-border) 72%,
-    color-mix(in oklch, var(--mf-primary-500) 22%, transparent)) 1;
+    color-mix(in oklch, var(--mf-primary-500) 40%, transparent),
+    var(--mf-border) 24%, var(--mf-border) 76%,
+    color-mix(in oklch, var(--mf-primary-500) 24%, transparent)) 1;
 }
-.mf-side__brand { border-bottom: none; position: relative; }
+
+/* Marca */
+.mf-side__brand { position: relative; border-bottom: none; padding-inline: 18px; }
 .mf-side__brand::after,
 .mf-side__foot::before {
-  content: ''; position: absolute; left: 14px; right: 14px; height: 1px;
-  background: linear-gradient(90deg, transparent, color-mix(in oklch, var(--mf-primary-500) 30%, var(--mf-border)), transparent);
+  content: ''; position: absolute; left: 16px; right: 16px; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, color-mix(in oklch, var(--mf-primary-500) 34%, var(--mf-border)), transparent);
 }
 .mf-side__brand::after { bottom: 0; }
+.mf-side__icone-so { width: 34px; height: 34px; border-radius: 10px;
+  box-shadow: 0 6px 18px -8px color-mix(in oklch, var(--mf-primary-500) 90%, transparent); }
 
+/* Lista + sombras de rolagem */
 .mf-side__nav {
-  padding: 14px 10px 20px;
+  position: relative;
+  padding: 0 12px 8px;
   scrollbar-width: thin; scrollbar-color: transparent transparent;
-  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 12px, #000 calc(100% - 22px), transparent 100%);
-          mask-image: linear-gradient(180deg, transparent 0, #000 12px, #000 calc(100% - 22px), transparent 100%);
 }
 .mf-side__nav:hover { scrollbar-color: color-mix(in oklch, var(--mf-primary-500) 45%, transparent) transparent; }
 .mf-side__nav::-webkit-scrollbar { width: 4px; }
-.mf-side__nav::-webkit-scrollbar-thumb { background: transparent; }
+.mf-side__nav::-webkit-scrollbar-thumb { background: transparent; border-radius: 99px; }
 .mf-side__nav:hover::-webkit-scrollbar-thumb { background: color-mix(in oklch, var(--mf-primary-500) 45%, transparent); }
+.mf-side__nav::before,
+.mf-side__nav::after {
+  content: ''; position: sticky; display: block; z-index: 3; pointer-events: none;
+  height: 26px; margin-inline: -12px; opacity: 0;
+  transition: opacity var(--mf-normal) var(--mf-ease-out);
+}
+.mf-side__nav::before {
+  top: 0; margin-bottom: -12px;
+  background: linear-gradient(180deg, var(--mf-casca-solida) 15%, transparent);
+}
+.mf-side__nav::after {
+  bottom: 0; margin-top: -26px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23bea9ff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center 12px / 12px no-repeat,
+    linear-gradient(0deg, var(--mf-casca-solida) 30%, transparent);
+}
+.mf-side__nav[data-mais-acima]::before,
+.mf-side__nav[data-mais-abaixo]::after { opacity: 1; }
 
-.mf-side__group { margin-bottom: 18px; }
+/* Seções */
+.mf-side__group { margin: 0 0 14px; }
+.mf-side__group:first-of-type { padding-top: 14px; }
 .mf-side__label {
   display: flex; align-items: center; gap: 8px;
-  font-size: 10.5px; letter-spacing: 0.13em; font-weight: 700;
-  color: color-mix(in oklch, var(--mf-text-3) 90%, transparent);
-  padding: 0 8px 8px;
+  font-size: 10.5px; font-weight: 700; letter-spacing: 0.13em;
+  color: color-mix(in oklch, var(--mf-text-3) 92%, transparent);
+  padding: 0 6px 8px;
 }
 .mf-side__label::after {
   content: ''; flex: 1; height: 1px;
-  background: linear-gradient(90deg, color-mix(in oklch, var(--mf-primary-500) 22%, var(--mf-border)), transparent);
+  background: linear-gradient(90deg, color-mix(in oklch, var(--mf-primary-500) 24%, var(--mf-border)), transparent);
 }
 
+/* Itens */
 .mf-nav-item {
-  min-height: 40px; padding: 5px 8px; gap: 11px; margin-bottom: 2px;
-  border-radius: 11px;
+  min-height: 42px; padding: 4px 8px 4px 6px; gap: 12px; margin-bottom: 2px;
+  border-radius: 12px;
   transition: background var(--mf-fast) var(--mf-ease-out), color var(--mf-fast) var(--mf-ease-out),
               transform var(--mf-fast) var(--mf-ease-out), box-shadow var(--mf-fast) var(--mf-ease-out);
 }
 .mf-nav-item__ico {
-  width: 30px; height: 30px; border-radius: 9px; flex-shrink: 0;
+  width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
   display: grid; place-items: center;
-  background: color-mix(in oklch, var(--mf-surface-2) 75%, transparent);
+  background: color-mix(in oklch, var(--mf-surface-2) 78%, transparent);
   border: 1px solid color-mix(in oklch, var(--mf-border) 90%, transparent);
   color: var(--mf-text-3);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
   transition: background var(--mf-fast) var(--mf-ease-out), border-color var(--mf-fast) var(--mf-ease-out),
               color var(--mf-fast) var(--mf-ease-out), box-shadow var(--mf-fast) var(--mf-ease-out);
 }
-.mf-nav-item__ico svg { width: 16px; height: 16px; }
+.mf-nav-item__ico svg { width: 17px; height: 17px; }
 .mf-nav-item__t { font-size: 13.5px; font-weight: 550; letter-spacing: -0.005em; }
 
 .mf-nav-item:hover {
@@ -2070,44 +2096,42 @@ span.mf-pilula:hover { border-color: var(--mf-border); color: var(--mf-text-3); 
 }
 .mf-nav-item:hover .mf-nav-item__ico {
   color: var(--mf-primary-300);
-  border-color: color-mix(in oklch, var(--mf-primary-500) 38%, transparent);
-  background: color-mix(in oklch, var(--mf-primary-500) 13%, var(--mf-surface-2));
+  border-color: color-mix(in oklch, var(--mf-primary-500) 40%, transparent);
+  background: color-mix(in oklch, var(--mf-primary-500) 14%, var(--mf-surface-2));
 }
+.mf-nav-item:focus-visible { outline: 2px solid var(--mf-primary-300); outline-offset: 1px; }
 
 .mf-nav-item[aria-current='page'],
 .mf-nav-item[aria-current='page']:hover {
   background: linear-gradient(90deg,
-    color-mix(in oklch, var(--mf-primary-500) 22%, transparent),
-    color-mix(in oklch, var(--mf-primary-500) 7%, transparent) 70%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--mf-primary-500) 22%, transparent);
+    color-mix(in oklch, var(--mf-primary-500) 24%, transparent),
+    color-mix(in oklch, var(--mf-primary-500) 8%, transparent) 72%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--mf-primary-500) 24%, transparent);
   color: var(--mf-text);
   transform: none;
 }
 .mf-nav-item[aria-current='page'] .mf-nav-item__ico {
   background: linear-gradient(135deg, #b299ff, #7144f4);
-  border-color: color-mix(in oklch, #bea9ff 55%, transparent);
+  border-color: color-mix(in oklch, #bea9ff 60%, transparent);
   color: #fff;
-  box-shadow: 0 6px 18px -6px color-mix(in oklch, var(--mf-primary-500) 85%, transparent),
-              inset 0 1px 0 rgb(255 255 255 / 0.25);
+  box-shadow: 0 8px 20px -8px color-mix(in oklch, var(--mf-primary-500) 95%, transparent),
+              inset 0 1px 0 rgb(255 255 255 / 0.28);
 }
 .mf-nav-item[aria-current='page']::before {
-  left: -10px; width: 3px; height: 22px; border-radius: 0 4px 4px 0;
+  left: -12px; width: 3px; height: 24px; border-radius: 0 4px 4px 0;
   background: linear-gradient(180deg, #bea9ff, #7144f4);
   box-shadow: 0 0 14px var(--mf-primary-500), 0 0 4px #bea9ff;
 }
 
-/* Recolhida: só a pastilha, centrada; sem o deslize do hover. */
-.mf-app[data-collapsed='true'] .mf-nav-item__ico { color: var(--mf-text-2); }
-.mf-app[data-collapsed='true'] .mf-nav-item[aria-current='page'] .mf-nav-item__ico { color: #fff; }
-.mf-app[data-collapsed='true'] .mf-nav-item:hover { transform: none; }
-
-/* Rodapé: separado por um filete que se apaga, levemente aceso por baixo. */
+/* Rodapé */
 .mf-side__foot {
-  border-top: none; position: relative; padding: 12px 10px;
-  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-  background: linear-gradient(180deg, transparent, color-mix(in oklch, var(--mf-primary-500) 5%, transparent));
+  position: relative; border-top: none; gap: 2px;
+  padding: 10px 12px; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(180deg, transparent, color-mix(in oklch, var(--mf-primary-500) 6%, transparent));
 }
 .mf-side__foot::before { top: 0; }
+.mf-side__foot .mf-nav-item { min-height: 40px; }
+.mf-side__foot .mf-nav-item__s { display: none; }
 .mf-nav-item--sair .mf-nav-item__ico {
   color: var(--mf-danger-500);
   background: color-mix(in oklch, var(--mf-danger-500) 9%, transparent);
@@ -2117,8 +2141,58 @@ span.mf-pilula:hover { border-color: var(--mf-border); color: var(--mf-text-3); 
 .mf-nav-item--sair:hover .mf-nav-item__ico {
   color: var(--mf-danger-500);
   background: color-mix(in oklch, var(--mf-danger-500) 16%, transparent);
-  border-color: color-mix(in oklch, var(--mf-danger-500) 40%, transparent);
+  border-color: color-mix(in oklch, var(--mf-danger-500) 42%, transparent);
 }
+
+/* ── Recolhida (desktop): só a pastilha, grupos por traço curto ─────────── */
+@media (min-width: 1025px) {
+  .mf-app[data-collapsed='true'] .mf-side__brand { justify-content: center; padding-inline: 0; }
+  .mf-app[data-collapsed='true'] .mf-side__nav { padding-inline: 10px; }
+  .mf-app[data-collapsed='true'] .mf-side__group { margin-bottom: 4px; }
+  .mf-app[data-collapsed='true'] .mf-side__label {
+    display: block; font-size: 0; line-height: 0; height: 1px; width: 22px; padding: 0;
+    margin: 6px auto 8px; border-radius: 1px;
+    background: color-mix(in oklch, var(--mf-primary-500) 26%, var(--mf-border));
+  }
+  .mf-app[data-collapsed='true'] .mf-side__label::after { display: none; }
+  .mf-app[data-collapsed='true'] .mf-side__group:first-of-type .mf-side__label { display: none; }
+  .mf-app[data-collapsed='true'] .mf-nav-item { justify-content: center; padding: 4px 0; min-height: 44px; }
+  .mf-app[data-collapsed='true'] .mf-nav-item:hover { transform: none; }
+  .mf-app[data-collapsed='true'] .mf-nav-item[aria-current='page'],
+  .mf-app[data-collapsed='true'] .mf-nav-item[aria-current='page']:hover { background: none; box-shadow: none; }
+  .mf-app[data-collapsed='true'] .mf-nav-item[aria-current='page']::before { left: -10px; }
+  .mf-app[data-collapsed='true'] .mf-nav-item__ico { color: var(--mf-text-2); }
+  .mf-app[data-collapsed='true'] .mf-nav-item[aria-current='page'] .mf-nav-item__ico { color: #fff; }
+  .mf-app[data-collapsed='true'] .mf-side__foot { padding-inline: 10px; }
+}
+
+/* Recolhida + cursor: abre por cima e volta ao desenho da aberta. */
+@media (min-width: 1025px) and (hover: hover) and (pointer: fine) {
+  .mf-app[data-collapsed='true'] .mf-side:hover .mf-side__brand { justify-content: flex-start; padding-inline: 18px; }
+  .mf-app[data-collapsed='true'] .mf-side:hover .mf-side__nav { padding-inline: 12px; }
+  .mf-app[data-collapsed='true'] .mf-side:hover .mf-side__group { margin-bottom: 14px; }
+  .mf-app[data-collapsed='true'] .mf-side:hover .mf-side__label,
+  .mf-app[data-collapsed='true'] .mf-side:hover .mf-side__group:first-of-type .mf-side__label {
+    display: flex; font-size: 10.5px; line-height: normal; height: auto; width: auto;
+    margin: 0; padding: 0 6px 8px; background: none;
+  }
+  .mf-app[data-collapsed='true'] .mf-side:hover .mf-side__label::after { display: block; }
+  .mf-app[data-collapsed='true'] .mf-side:hover .mf-nav-item { justify-content: flex-start; padding: 4px 8px 4px 6px; min-height: 42px; }
+  .mf-app[data-collapsed='true'] .mf-side:hover .mf-nav-item[aria-current='page'] {
+    background: linear-gradient(90deg,
+      color-mix(in oklch, var(--mf-primary-500) 24%, transparent),
+      color-mix(in oklch, var(--mf-primary-500) 8%, transparent) 72%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--mf-primary-500) 24%, transparent);
+  }
+  .mf-app[data-collapsed='true'] .mf-side:hover .mf-nav-item[aria-current='page']::before { left: -12px; }
+  .mf-app[data-collapsed='true'] .mf-side:hover .mf-side__foot { padding-inline: 12px; }
+}
+
+/* O ícone da página atual é branco sobre o degradê em qualquer tela — a regra
+   antiga do modo recolhido o pintava na cor do módulo (violeta sobre violeta),
+   e na gaveta do celular ele sumia. */
+.mf-app .mf-nav-item[aria-current='page'] .mf-nav-item__ico,
+.mf-app[data-collapsed='true'] .mf-nav-item[aria-current='page'] .mf-nav-item__ico { color: #fff; }
 
 @media (prefers-reduced-motion: reduce) {
   .mf-nav-item, .mf-nav-item:hover { transform: none; }

@@ -337,8 +337,8 @@
      que o subtítulo saiu de cada item. Juntas, as duas mudanças devolvem
      cerca de 200px ao conteúdo em tela de notebook, que é onde o Dashboard
      mais sofria. */
-  --mf-sidebar:   220px;   /* CIBER — a largura da referência */
-  --mf-sidebar-c: 56px;
+  --mf-sidebar:   248px;   /* aberta: rótulo + pastilha com folga */
+  --mf-sidebar-c: 72px;    /* recolhida: pastilha de 36px centrada, sem aperto */
   /* pílulas de 34px precisam de mais folga que chips de 28. Mais a barra de
      status do celular quando o app ocupa a tela toda (`viewport-fit=cover`):
      sem ela, o notch cobria o ☰. Fora do celular o `env()` vale 0. */

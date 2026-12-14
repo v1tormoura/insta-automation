@@ -406,6 +406,32 @@ export default function MainLayout({ children }) {
 
   useEffect(() => { setGaveta(false); }, [location]);
 
+  /* A lista do menu: sombra no topo/rodapé SÓ quando há item escondido naquela
+     direção (data-topo / data-fim), e o item da página atual sempre à vista —
+     antes um esmaecimento fixo cortava o primeiro ícone quando a lista rolava. */
+  const navRef = useRef(null);
+  const medirRolagem = () => {
+    const el = navRef.current;
+    if (!el) return;
+    el.toggleAttribute('data-mais-acima', el.scrollTop > 2);
+    el.toggleAttribute('data-mais-abaixo', el.scrollTop + el.clientHeight < el.scrollHeight - 2);
+  };
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return undefined;
+    const ativo = el.querySelector('[aria-current="page"]');
+    if (ativo) {
+      const a = ativo.getBoundingClientRect(), n = el.getBoundingClientRect();
+      if (a.top < n.top + 8 || a.bottom > n.bottom - 8) {
+        el.scrollTo({ top: el.scrollTop + (a.top - n.top) - (n.height - a.height) / 2, behavior: 'smooth' });
+      }
+    }
+    medirRolagem();
+    const obs = new ResizeObserver(medirRolagem);
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [location.pathname]);
+
   /* SSE → notificações globais. Lógica preservada integralmente do layout
      anterior: só a apresentação foi trocada nesta migração. */
   useServerEvents(
@@ -479,7 +505,7 @@ export default function MainLayout({ children }) {
             </button>
           </div>
 
-          <nav className="mf-side__nav">
+          <nav className="mf-side__nav" ref={navRef} onScroll={medirRolagem}>
             {NAV_GROUPS.map(grupo => (
               <div className="mf-side__group" key={grupo.title}>
                 <div className="mf-side__label">{grupo.title}</div>
