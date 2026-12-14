@@ -32,19 +32,19 @@ self.addEventListener('push', evento => {
     dados = evento.data ? evento.data.json() : {};
   } catch {
     // Payload ilegível não pode virar notificação vazia e muda.
-    dados = { titulo: 'Nexora', mensagem: 'Novidade nas suas contas.' };
+    dados = { titulo: 'GhostReels', mensagem: 'Novidade nas suas contas.' };
   }
 
-  const titulo = dados.titulo || 'Nexora';
+  const titulo = dados.titulo || 'GhostReels';
   const opcoes = {
     body: dados.mensagem || '',
-    icon: '/nexora-icon.png?v=3',
+    icon: '/ghostreels-icon.png?v=1',
     /* `badge` NÃO é o ícone. É a silhueta pequena da barra de status do
        Android, e o sistema ignora a cor: usa só o canal alfa, pintado de
        branco. Passar o ícone colorido aqui — que é o que se fazia — vira um
        bloco disforme na barra, que se lê como "o ícone continua o antigo".
        O badge é um PNG só com o N, branco em fundo transparente. */
-    badge: '/nexora-badge.png?v=3',
+    badge: '/ghostreels-badge.png?v=1',
     /* `tag` faz a notificação nova SUBSTITUIR a anterior do mesmo marco em vez
        de empilhar. Sem isso, dois ciclos que reenviassem o mesmo aviso
        deixariam duas linhas idênticas na gaveta do sistema. */

@@ -1,4 +1,5 @@
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import MarcaGhostReels from '../components/MarcaGhostReels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import '../design/tokens.css';
 import '../design/sistema.css';
@@ -469,18 +470,12 @@ export default function MainLayout({ children }) {
 
         <aside className="mf-side" aria-label="Navegação principal">
           <div className="mf-side__brand">
-            {/* Duas imagens, uma marca. A logo (ícone + "NEXORA" já desenhados
-                juntos) é a que aparece aberta/hover; só o ícone sozinho, no
-                rail, onde 28px de largura não sobram para o resto. Nada de
-                texto digitado ao lado — a tipografia já vem pronta na
-                imagem. */}
-            <button onClick={() => navigate('/')}
+            {/* A marca GhostReels: só o fantasma no rail recolhido; fantasma +
+                nome com o menu aberto. */}
+            <button onClick={() => navigate('/')} aria-label="GhostReels, início"
               style={{ display: 'flex', alignItems: 'center', background: 'none', border: 'none', cursor: 'pointer', padding: 0, minWidth: 0, overflow: 'hidden' }}>
-              <img src="/nexora-icon.png?v=4" alt="Nexora" className="mf-side__icone-so" />
-              {/* `?v=2`: o arquivo foi refeito a partir do `-completo` — o
-                  anterior tinha sido exportado sem folga e o ícone saía sem
-                  topo nem base. Mesmo nome, conteúdo novo, cache velho. */}
-              <img src="/nexora-wordmark.png?v=4" alt="Nexora" className="mf-side__logo" />
+              <img src="/ghostreels.svg" alt="GhostReels" className="mf-side__icone-so" />
+              <MarcaGhostReels tamanho={30} className="mf-side__logo" />
             </button>
           </div>
 

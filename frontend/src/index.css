@@ -96,7 +96,7 @@
   --bg4: #162440;
   --bg5: #1c2e50;
 
-  --cyan:  #f23b3b;
+  --cyan:  #8b5cf6;
   --cyan2: var(--mf-primary-600);
   --cyan3: rgba(0,212,255,.10);
   --cyan4: rgba(0,212,255,.05);
@@ -108,12 +108,12 @@
      Azul, índigo, roxo e rosa passam a ser o ciano da marca em três
      luminosidades. Verde, vermelho, âmbar e laranja ficam: ali a cor é o
      significado, e um crachá de erro em ciano não avisa ninguém de nada. */
-  --blue:   #f23b3b;
-  --blue2:  #c42b2b;
+  --blue:   #8b5cf6;
+  --blue2:  #7742ec;
   --blue3:  rgba(0,212,255,.12);
-  --indigo: #c42b2b;
-  --purple: #e85d5d;
-  --pink:   #f23b3b;
+  --indigo: #7742ec;
+  --purple: #bea9ff;
+  --pink:   #8b5cf6;
   --green:  #10b981;
   --red:    #f43f5e;
   --amber:  #f59e0b;
@@ -420,7 +420,7 @@ body {
 .drawer-group       { margin-bottom: 2px; }
 .drawer-group-label {
   font-family: var(--font-mono);
-  font-size: 9px; font-weight: 700; color: oklch(0.55 0.10 26);
+  font-size: 9px; font-weight: 700; color: oklch(0.55 0.10 292.7);
   letter-spacing: 2px; padding: 10px 10px 4px; text-transform: uppercase;
   transition: opacity .2s;
 }
@@ -506,7 +506,7 @@ body {
 }
 .drawer-avatar {
   width: 32px; height: 32px; border-radius: 50%;
-  background: linear-gradient(135deg, var(--mf-primary-600), oklch(0.50 0.21 18));
+  background: linear-gradient(135deg, var(--mf-primary-600), oklch(0.50 0.20 292.7));
   display: flex; align-items: center; justify-content: center;
   font-size: 11px; font-weight: 700; color: #fff; flex-shrink: 0;
   box-shadow: 0 0 12px color-mix(in oklch, var(--mf-primary-500) 40%, transparent);
@@ -1323,3 +1323,15 @@ table { table-layout: auto; }
    Ver o comentário em Posts.jsx — a miniatura é gerada no upload, mas leva
    alguns segundos, e os vídeos enviados antes da correção não têm nenhuma. */
 [data-sem-capa='sim'] .sem-capa-ico { display: flex !important; }
+
+/* ── Marca GhostReels (components/MarcaGhostReels.jsx) ───────────────────
+   O nome na fonte do GhostReels (Space Grotesk), "Reels" em lilás. No tema
+   claro o lilás some no branco: lá ele vira o violeta da marca. */
+.gr-marca { display: inline-flex; align-items: center; flex-shrink: 0; min-width: 0; line-height: 1; }
+.gr-marca__icone { flex-shrink: 0; display: block; border-radius: 22%; }
+.gr-marca__nome {
+  font-family: 'Space Grotesk Variable', var(--mf-font-sans, system-ui), sans-serif;
+  font-weight: 700; letter-spacing: -0.045em; color: var(--mf-text, #f4f4ff); white-space: nowrap;
+}
+.gr-marca__reels { color: #bea9ff; }
+[data-tema='claro'] .gr-marca__reels { color: var(--mf-primary-600, #7742ec); }

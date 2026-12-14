@@ -242,7 +242,7 @@ router.post('/esqueci', async (req, res) => {
   try {
     await email.enviar({
       para: u.email,
-      assunto: 'Redefinir sua senha — Nexora',
+      assunto: 'Redefinir sua senha — GhostReels',
       texto: `Olá, ${u.nome || ''}!\n\nPara criar uma senha nova, abra o link abaixo (vale por 1 hora):\n${link}\n\nSe não foi você que pediu, ignore este e-mail — sua senha continua a mesma.`,
       html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;color:#1f2937">
   <h2 style="margin:0 0 12px">Redefinir sua senha</h2>

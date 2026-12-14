@@ -56,7 +56,7 @@ export default function Ranking() {
             </span>
             <div className="min-w-0">
               <h1 className="bg-gradient-to-r from-foreground via-foreground to-primary bg-clip-text text-3xl leading-none font-extrabold tracking-tight text-transparent uppercase sm:text-[40px]">Top usuários</h1>
-              <p className="mt-1.5 text-[13.5px] text-muted-foreground">Ranking oficial dos usuários do Nexora, pelas visualizações das contas conectadas</p>
+              <p className="mt-1.5 text-[13.5px] text-muted-foreground">Ranking oficial dos usuários do GhostReels, pelas visualizações das contas conectadas</p>
               <Eyebrow icon={Crown} className="mt-1.5">
                 {label.badge}
               </Eyebrow>

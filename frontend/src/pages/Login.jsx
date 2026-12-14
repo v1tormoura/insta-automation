@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import MarcaGhostReels from '../components/MarcaGhostReels';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { setToken, setUsuario } from '../services/auth';
@@ -225,7 +226,7 @@ export default function Login() {
           <div style={{ position: 'relative', zIndex: 1 }}>
             <BlurFade delay={0.1}>
               <div style={{ marginBottom:36 }}>
-                <img src="/nexora-wordmark-completo.png?v=1" alt="Nexora — Automation Platform" style={{ height:52, width:'auto', objectFit:'contain' }} />
+                <MarcaGhostReels tamanho={52} />
               </div>
             </BlurFade>
 
@@ -297,9 +298,9 @@ export default function Login() {
                 type="button" onClick={() => trocar('entrar')}
                 whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.98 }}
                 style={{
-                  width:'100%', padding:'12px 16px', borderRadius: 'var(--mf-r-md)', border:'none', cursor:'pointer',
-                  background: 'linear-gradient(135deg, var(--cyan2), var(--mf-mod, var(--mf-accent-500)))',
-                  color:'var(--mf-bg)', fontWeight:700, fontSize: 'var(--mf-t-body)', fontFamily:'var(--font)',
+                  width:'100%', padding:'12px 16px', borderRadius: 'var(--mf-r-md)', cursor:'pointer',
+                  background: '#7742ec', border: '1px solid #a88bff',
+                  color:'#fff', fontWeight:700, fontSize: 'var(--mf-t-body)', fontFamily:'var(--font)',
                   boxShadow:'0 0 18px color-mix(in oklch, var(--mf-mod-contas) 28%, transparent)',
                 }}
               >
@@ -380,10 +381,10 @@ export default function Login() {
                   whileHover={loading ? {} : { scale: 1.01, boxShadow: '0 0 28px color-mix(in oklch, var(--mf-mod-contas) 45%, transparent)' }}
                   whileTap={loading ? {} : { scale: 0.98 }}
                   style={{
-                    marginTop:4, padding:'12px 16px', borderRadius: 'var(--mf-r-md)', border:'none',
+                    marginTop:4, padding:'12px 16px', borderRadius: 'var(--mf-r-md)',
                     cursor: loading ? 'not-allowed' : 'pointer',
-                    background: 'linear-gradient(135deg, var(--cyan2), var(--mf-mod, var(--mf-accent-500)))',
-                    color:'var(--mf-bg)', fontWeight:700, fontSize: 'var(--mf-t-body)',
+                    background: '#7742ec', border: '1px solid #a88bff',
+                    color:'#fff', fontWeight:700, fontSize: 'var(--mf-t-body)',
                     display:'flex', alignItems:'center', justifyContent:'center', gap:8,
                     opacity: loading ? 0.65 : 1,
                     boxShadow:'0 0 18px color-mix(in oklch, var(--mf-mod-contas) 28%, transparent)',
@@ -429,7 +430,7 @@ export default function Login() {
         style={{ position:'relative', zIndex:1, marginTop:24, textAlign:'center', lineHeight:1.7 }}
       >
         <div style={{ fontSize: 'var(--mf-t-micro)', color:'var(--mf-text-3)' }}>
-          Nexora é um serviço operado por{' '}
+          GhostReels é um serviço operado por{' '}
           <strong style={{ color:'var(--mf-text-2)' }}>67.761.040 VITOR MARCELO MOURA DA SILVA</strong>
         </div>
         <div style={{ fontSize: 'var(--mf-t-micro)', color:'var(--mf-text-3)' }}>CNPJ: 67.761.040/0001-27</div>
@@ -438,7 +439,7 @@ export default function Login() {
           <span style={{ color:'var(--mf-text-3)', margin:'0 6px' }}>·</span>
           <a href="/privacidade" style={{ color:'var(--indigo)', textDecoration:'none' }}>Política de Privacidade</a>
           <span style={{ color:'var(--mf-text-3)', margin:'0 6px' }}>·</span>
-          <a href="/" style={{ color:'var(--indigo)', textDecoration:'none' }}>Conheça o Nexora</a>
+          <a href="/" style={{ color:'var(--indigo)', textDecoration:'none' }}>Conheça o GhostReels</a>
           {' · '}
           <a href="mailto:contato@instaflow.pro" style={{ color:'var(--indigo)', textDecoration:'none' }}>Contato</a>
         </div>

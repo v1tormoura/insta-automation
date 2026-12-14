@@ -1,6 +1,6 @@
 {
-  "name": "Nexora",
-  "short_name": "Nexora",
+  "name": "GhostReels",
+  "short_name": "GhostReels",
   "icons": [
     {
       "src": "app-icon-192.png",
@@ -21,8 +21,8 @@
       "purpose": "maskable"
     }
   ],
-  "theme_color": "#090f1c",
-  "background_color": "#090f1c",
+  "theme_color": "#151023",
+  "background_color": "#0d0a17",
   "display": "standalone",
   "start_url": "/",
   "scope": "/",

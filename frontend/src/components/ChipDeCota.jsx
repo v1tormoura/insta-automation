@@ -17,7 +17,7 @@ export default function ChipDeCota({ cota, compacto = false }) {
     : (compacto ? `${usage}/${limite} · 24h` : `${usage}/${limite} nas últimas 24h`);
   const titulo = cheia
     ? `Cota oficial da API Meta: ${usage}/${limite} publicações nas últimas 24h — cheia${libera ? `, estimativa de liberação ${horaCurta(libera)}` : ''}`
-    : `Cota oficial da API Meta: ${usage} de ${limite} publicações nas últimas 24h · restam ${limite - usage}. Não é um teto diário interno do Nexora.`;
+    : `Cota oficial da API Meta: ${usage} de ${limite} publicações nas últimas 24h · restam ${limite - usage}. Não é um teto diário interno do GhostReels.`;
   return (
     <span title={titulo} style={{
       fontFamily: 'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', fontWeight: 700, letterSpacing: '.3px',

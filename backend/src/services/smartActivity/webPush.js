@@ -63,7 +63,7 @@ async function prepararChaves() {
 function _payload(n) {
   return JSON.stringify({
     id: String(n.id || ''),
-    titulo: n.titulo || 'Nexora',
+    titulo: n.titulo || 'GhostReels',
     mensagem: n.mensagem || '',
     tema: n.tema || 'milestone',
     username: n.username || '',

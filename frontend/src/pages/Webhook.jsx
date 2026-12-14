@@ -259,7 +259,7 @@ export default function Webhook() {
                 <tbody>
                   {!(conteudo?.reels?.length) && (
                     <tr><td colSpan={7} style={{ padding: 'var(--mf-5)', textAlign: 'center', color: 'var(--mf-text-3)' }}>
-                      Nenhum lead atribuído a um Reel ainda. Precisa do link rastreado <strong>com a conta escolhida</strong> na bio, e de publicações feitas pelo Nexora.
+                      Nenhum lead atribuído a um Reel ainda. Precisa do link rastreado <strong>com a conta escolhida</strong> na bio, e de publicações feitas pelo GhostReels.
                     </td></tr>
                   )}
                   {(conteudo?.reels || []).slice(0, 15).map(r => (

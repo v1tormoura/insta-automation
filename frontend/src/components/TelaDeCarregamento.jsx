@@ -42,7 +42,7 @@ export default function TelaDeCarregamento({ titulo, subtitulo, erro }) {
 
       <div className={`tela-carregando__logo${erro ? ' tela-carregando__logo--parado' : ''}`}>
         <span aria-hidden="true" className="tela-carregando__halo" />
-        <img src="/nexora-icon-512.png?v=1" alt="" width="88" height="88" />
+        <img src="/ghostreels.svg" alt="" width="88" height="88" />
         {/* O anel continua a cargo de quem chama: ele é o que muda de cor no
             erro (vermelho) e de forma (círculo parado) — o logo não precisa
             saber disso, só parar de pulsar. */}

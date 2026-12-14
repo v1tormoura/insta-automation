@@ -148,9 +148,9 @@ export default function FundoCiber() {
       const css = getComputedStyle(tela);
       const claro = raiz.getAttribute('data-tema') === 'claro';
       const cor = paraRgb(css.getPropertyValue('--mf-primary-500').trim())
-        || paraRgb('oklch(0.64 0.235 26)') || [229, 57, 53];
+        || paraRgb('oklch(0.606 0.219 292.7)') || [139, 92, 246];
       const cor2 = paraRgb(css.getPropertyValue('--mf-glow').trim())
-        || paraRgb('oklch(0.50 0.21 18)') || [150, 30, 30];
+        || paraRgb('oklch(0.544 0.238 290.5)') || [119, 66, 236];
       /* No tema claro o mesmo desenho vira sujeira sobre papel: a mesma
          geometria, um quinto da intensidade. */
       return { cor, cor2, forca: claro ? 0.2 : 1 };

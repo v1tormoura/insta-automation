@@ -111,7 +111,7 @@ function GuiaDaMeta({ cfg, copiar, copiado }) {
       <div style={cartao}>
         <div style={tituloCartao}>Reel sobe sem legenda?</div>
         <div style={textoCartao}>
-          O Nexora envia a legenda. Se o vídeo publica e o texto some, o app da Meta ainda está em <strong style={forte}>modo de desenvolvimento</strong> para
+          O GhostReels envia a legenda. Se o vídeo publica e o texto some, o app da Meta ainda está em <strong style={forte}>modo de desenvolvimento</strong> para
           essa permissão — a Meta aceita o vídeo e corta a legenda até o acesso avançado.
         </div>
         <ol style={{ ...textoCartao, margin: '10px 0 8px', paddingLeft: 20, listStyle: 'decimal' }}>

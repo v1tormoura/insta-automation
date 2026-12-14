@@ -276,7 +276,7 @@ function DoisFatores() {
     setEstado(resto); setCodigos(c); setCodigo('');
   });
 
-  const texto = codigos ? `Códigos de reserva — Nexora\n${codigos.join('\n')}\n\nCada um vale uma vez.` : '';
+  const texto = codigos ? `Códigos de reserva — GhostReels\n${codigos.join('\n')}\n\nCada um vale uma vez.` : '';
   const baixar = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([texto], { type: 'text/plain' }));

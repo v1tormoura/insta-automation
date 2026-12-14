@@ -522,7 +522,7 @@ function GlobalMetrics() {
           </div>
 
           {since && (
-            <p className="text-[11px] text-muted-foreground">O Nexora mede o ganho de cada post dia a dia desde {since}: antes disso, o período conta a partir dessa data.</p>
+            <p className="text-[11px] text-muted-foreground">O GhostReels mede o ganho de cada post dia a dia desde {since}: antes disso, o período conta a partir dessa data.</p>
           )}
 
           {detail && (

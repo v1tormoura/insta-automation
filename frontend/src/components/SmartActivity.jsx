@@ -122,7 +122,7 @@ function Monograma() {
      arredondado, com tinta e anel por volta, o resultado era quadrado dentro
      de quadrado: em 38px isso lê como avatar quebrado, que é exatamente o
      que o monograma existia para evitar. Preenchendo, os dois viram um só. */
-  return <img src="/nexora-icon.png?v=1" alt=""
+  return <img src="/ghostreels-icon.png?v=1" alt=""
     style={{ width: '100%', height: '100%', objectFit: 'cover' }} />;
 }
 

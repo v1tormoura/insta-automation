@@ -121,7 +121,7 @@ export default function ConectarGuiado() {
           background: 'var(--mf-surface-1)', border: '1px solid var(--mf-border)',
         }}>
           <h1 style={{ margin: 0, fontSize: 'var(--mf-t-h1)', fontWeight: 800, textAlign: 'center', textWrap: 'balance' }}>
-            Conectar Instagram ao Nexora
+            Conectar Instagram ao GhostReels
           </h1>
           <p style={{ margin: '7px 0 20px', textAlign: 'center', fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', lineHeight: 1.65 }}>
             Siga os 2 passos para autorizar esta conta sem erro:

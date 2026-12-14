@@ -51,7 +51,7 @@ export default function DoisFatores({ aviso }) {
     setEstado(resto); setCodigos(c); setCodigo('');
   });
 
-  const texto = codigos ? `Códigos de reserva — Nexora\n${codigos.join('\n')}\n\nCada um vale uma vez.` : '';
+  const texto = codigos ? `Códigos de reserva — GhostReels\n${codigos.join('\n')}\n\nCada um vale uma vez.` : '';
   const copiar = () => navigator.clipboard?.writeText(texto).then(() => aviso('success', 'Copiado', ''));
   const baixar = () => {
     const a = document.createElement('a');

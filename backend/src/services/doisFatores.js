@@ -76,7 +76,7 @@ function conferir(segredo, codigo, { ultimoPasso = null, agora = Date.now() } = 
   return null;
 }
 
-function otpauth(segredo, conta, emissor = 'Nexora') {
+function otpauth(segredo, conta, emissor = 'GhostReels') {
   const rotulo = encodeURIComponent(`${emissor}:${conta}`);
   return `otpauth://totp/${rotulo}?secret=${segredo}&issuer=${encodeURIComponent(emissor)}&algorithm=SHA1&digits=${DIGITOS}&period=${PASSO_S}`;
 }

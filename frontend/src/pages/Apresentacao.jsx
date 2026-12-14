@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import MarcaGhostReels from '../components/MarcaGhostReels';
 import {
   ArrowRight, BarChart3, BellRing, CalendarClock, ChevronDown, Image, Camera as Instagram,
   LayoutDashboard, Send, ShieldCheck, Users, Webhook,
@@ -15,14 +16,14 @@ const recursos = [
 ];
 
 const passos = [
-  [ShieldCheck, 'Conecte suas contas', 'Autorize o Nexora no Instagram usando uma conta profissional.'],
+  [ShieldCheck, 'Conecte suas contas', 'Autorize o GhostReels no Instagram usando uma conta profissional.'],
   [Image, 'Monte o envio', 'Escolha as mídias, ajuste legendas e capas e selecione as contas e o horário.'],
   [BellRing, 'Acompanhe a publicação', 'Confira o resultado por conta na fila e veja os insights à medida que a Meta disponibiliza os dados.'],
 ];
 
 const perguntas = [
   ['Que tipo de conta do Instagram posso conectar?', 'Contas profissionais, nas modalidades Empresa ou Criador de conteúdo, com autorização pela Meta.'],
-  ['Preciso informar minha senha do Instagram ao Nexora?', 'A autorização é feita na tela oficial da Meta. O Nexora recebe as permissões concedidas por você.'],
+  ['Preciso informar minha senha do Instagram ao GhostReels?', 'A autorização é feita na tela oficial da Meta. O GhostReels recebe as permissões concedidas por você.'],
   ['O agendamento funciona com meu computador desligado?', 'Sim. A fila roda no servidor. A publicação depende da autorização da conta, das cotas e da disponibilidade da Meta.'],
   ['Quando as métricas aparecem?', 'Elas aparecem após a coleta da Meta. Stories precisam ser medidos enquanto estão ativos e o crescimento de seguidores depende de registros anteriores.'],
   ['Como encontro uma publicação que falhou?', 'Abra a fila no painel. Cada publicação mostra o andamento e, quando disponível, o aviso ou erro devolvido pelo Instagram.'],
@@ -66,8 +67,8 @@ export default function Apresentacao() {
       <a href="#conteudo" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:p-3">Pular para o conteúdo</a>
       <header className="relative z-10 border-b bg-background/95">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
-          <Link to="/" aria-label="Nexora, início"><img src="/nexora-wordmark-completo.png" alt="Nexora" className="h-8 w-auto max-w-40 object-contain" /></Link>
-          <nav aria-label="Sobre o Nexora" className="order-3 flex w-full flex-wrap gap-x-4 gap-y-2 text-sm text-muted-foreground md:order-none md:w-auto">
+          <Link to="/" aria-label="GhostReels, início"><MarcaGhostReels tamanho={34} /></Link>
+          <nav aria-label="Sobre o GhostReels" className="order-3 flex w-full flex-wrap gap-x-4 gap-y-2 text-sm text-muted-foreground md:order-none md:w-auto">
             {atalhos.map(([id, nome]) => <a key={id} href={`#${id}`} className="hover:text-foreground">{nome}</a>)}
           </nav>
           <Link to="/login" className={secundario}>Entrar <ArrowRight className="size-4" aria-hidden /></Link>
@@ -81,7 +82,7 @@ export default function Apresentacao() {
               Publique em várias contas do Instagram <span className="text-primary">de um só lugar.</span>
             </h1>
             <p className="max-w-xl text-lg leading-relaxed text-muted-foreground">
-              Monte seus envios, agende publicações e acompanhe o desempenho de cada conta no Nexora.
+              Monte seus envios, agende publicações e acompanhe o desempenho de cada conta no GhostReels.
             </p>
             <div className="flex flex-wrap gap-3">
               <Link to="/cadastro" className={primario}>Criar conta <ArrowRight className="size-4" aria-hidden /></Link>
@@ -92,7 +93,7 @@ export default function Apresentacao() {
         </section>
 
         <section id="recursos" className="scroll-mt-8">
-          <h2 className={titulo}>O que você pode fazer no Nexora</h2>
+          <h2 className={titulo}>O que você pode fazer no GhostReels</h2>
           <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {recursos.map(([Icon, nome, texto]) => (
               <article key={nome} className="rounded-2xl border bg-card p-5">
@@ -145,7 +146,7 @@ export default function Apresentacao() {
 
       <footer className="border-t">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-sm text-muted-foreground sm:px-8">
-          <span>Nexora</span>
+          <MarcaGhostReels tamanho={22} />
           <nav aria-label="Links legais e contato" className="flex flex-wrap gap-4">
             <Link to="/termos" className="hover:text-foreground">Termos de Uso</Link>
             <Link to="/privacidade" className="hover:text-foreground">Política de Privacidade</Link>

@@ -85,7 +85,7 @@ export const notificacaoDoNavegador = {
   diagnostico() {
     if (ehIOSNoNavegador()) {
       return { pode: false, motivo: 'ios-navegador',
-        texto: 'No iPhone, o aviso do sistema exige adicionar o Nexora à Tela de Início pelo botão Compartilhar. Depois disso, ative aqui.' };
+        texto: 'No iPhone, o aviso do sistema exige adicionar o GhostReels à Tela de Início pelo botão Compartilhar. Depois disso, ative aqui.' };
     }
     if (!this.suportada()) {
       return { pode: false, motivo: 'sem-suporte',
@@ -215,9 +215,9 @@ export const notificacaoDoNavegador = {
     const reg = await registrar();
     if (!reg) return { ok: false, motivo: 'sem-worker', texto: 'O service worker não pôde ser registrado.' };
     try {
-      await reg.showNotification('Aviso local do Nexora ✅', {
-        body: 'Se você está vendo isto, o aparelho deixa o Nexora avisar. O caminho do push é o próximo a testar.',
-        icon: '/nexora-icon.png?v=3', badge: '/nexora-badge.png?v=3',
+      await reg.showNotification('Aviso local do GhostReels ✅', {
+        body: 'Se você está vendo isto, o aparelho deixa o GhostReels avisar. O caminho do push é o próximo a testar.',
+        icon: '/ghostreels-icon.png?v=1', badge: '/ghostreels-badge.png?v=1',
         tag: 'teste-local', data: { url: '/', id: 'teste-local' },
       });
       return { ok: true };
@@ -256,11 +256,11 @@ export const notificacaoDoNavegador = {
     if (document.visibilityState === 'visible') return;
     try {
       const registro = await registrar();
-      await registro?.showNotification(n.titulo || 'Nexora', {
+      await registro?.showNotification(n.titulo || 'GhostReels', {
         body: n.mensagem || '',
-        icon: '/nexora-icon.png?v=3',
+        icon: '/ghostreels-icon.png?v=1',
         // Silhueta monocromática para a barra de status — ver sw.js.
-        badge: '/nexora-badge.png?v=3',
+        badge: '/ghostreels-badge.png?v=1',
         tag: n.id || 'nexora',
         data: { url: '/', id: n.id || '' },
       });
