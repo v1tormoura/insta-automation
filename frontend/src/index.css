@@ -1331,7 +1331,11 @@ table { table-layout: auto; }
 .gr-marca__icone { flex-shrink: 0; display: block; border-radius: 22%; }
 .gr-marca__nome {
   font-family: 'Space Grotesk Variable', var(--mf-font-sans, system-ui), sans-serif;
-  font-weight: 700; letter-spacing: -0.045em; color: var(--mf-text, #f4f4ff); white-space: nowrap;
+  font-weight: 700; letter-spacing: -0.045em; white-space: nowrap;
+  /* Fora do painel (página pública, login, termos) não existe --mf-text; o
+     --nx-foreground está na raiz e troca com o tema — sem ele o "Ghost"
+     ficava branco sobre branco no tema claro. */
+  color: var(--mf-text, var(--nx-foreground, #f4f4ff));
 }
 .gr-marca__reels { color: #bea9ff; }
 [data-tema='claro'] .gr-marca__reels { color: var(--mf-primary-600, #7742ec); }
