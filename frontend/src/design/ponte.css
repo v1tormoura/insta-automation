@@ -1153,37 +1153,237 @@ span.mf-pilula:hover { border-color: var(--mf-border); color: var(--mf-text-3); 
   color: var(--mf-text-3); white-space: nowrap;
 }
 
-/* ── Cabeçalho de página ─────────────────────────────────────────────────
-   Todas as páginas nascem daqui. É o que garante que título, subtítulo e
-   ações comecem no mesmo eixo em toda tela — o desalinhamento entre páginas
-   era um dos sintomas mais visíveis da interface atual. */
+/* ── Cabeçalho de página — GhostReels (v2) ──────────────────────────────
+   Todas as páginas nascem daqui, e é o que garante que título, subtítulo e
+   ações comecem no mesmo eixo em toda tela.
+
+   Era uma faixa preta chapada com borda só embaixo, colada na barra de cima:
+   parecia um pedaço cortado da página, não uma peça. Agora é um cartão de
+   verdade — cantos, borda tingida pelo módulo, vidro sobre o fundo animado —
+   com quatro camadas de acabamento, todas decorativas e baratas:
+
+   - grade fina que some do canto direito para o meio (máscara radial);
+   - feixe de luz que corre pela borda de cima de tempos em tempos;
+   - luz que segue o ponteiro (variáveis escritas pelo JS, sem re-render);
+   - o ícone da página grande e apagado no canto, como marca d'água.
+
+   O ícone principal vira um ladrilho em gradiente com brilho, a trilha
+   "Início › Métricas › Top Posts" diz onde a pessoa está, e o título usa a
+   fonte da marca (Space Grotesk). */
 .mf-page-head {
-  display: flex; align-items: flex-start; gap: var(--mf-4);
-  flex-wrap: wrap;
-  padding-block: var(--mf-6) var(--mf-5);
+  --ph-tom: var(--mf-mod, var(--mf-primary-500));
+  position: relative; isolation: isolate; overflow: hidden;
+  margin-top: var(--mf-5);
+  padding: var(--mf-6) var(--mf-6);
+  border-radius: 20px;
+  border: 1px solid color-mix(in oklch, var(--ph-tom) 24%, var(--mf-border));
+  background:
+    radial-gradient(110% 150% at 0% 0%, color-mix(in oklch, var(--ph-tom) 20%, transparent) 0%, transparent 52%),
+    radial-gradient(70% 130% at 100% 0%, color-mix(in oklch, var(--mf-info-500) 7%, transparent) 0%, transparent 62%),
+    linear-gradient(180deg,
+      color-mix(in oklch, var(--mf-surface-2) 86%, transparent),
+      color-mix(in oklch, var(--mf-surface-1) 92%, transparent));
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.07),
+    0 1px 2px oklch(0 0 0 / 0.30),
+    0 24px 48px -30px color-mix(in oklch, var(--ph-tom) 55%, oklch(0 0 0 / 0.8));
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  backdrop-filter: blur(14px) saturate(1.25);
 }
+
+/* Camadas de efeito: atrás do conteúdo (`z-index: -1` dentro do `isolation`),
+   recortadas pelo `overflow: hidden` do cartão. */
+.mf-page-head__fx { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.mf-page-head__grade {
+  position: absolute; inset: 0;
+  background-image:
+    linear-gradient(to right,  oklch(1 0 0 / 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, oklch(1 0 0 / 0.05) 1px, transparent 1px);
+  background-size: 26px 26px;
+  background-position: -1px -1px;
+  -webkit-mask-image: radial-gradient(75% 110% at 88% 0%, #000 0%, transparent 72%);
+  mask-image: radial-gradient(75% 110% at 88% 0%, #000 0%, transparent 72%);
+}
+/* Filete de luz fixo na borda de cima, mais forte no meio. */
+.mf-page-head__fx::before {
+  content: ''; position: absolute; top: 0; left: 6%; right: 6%; height: 1px;
+  background: linear-gradient(90deg, transparent,
+    color-mix(in oklch, var(--mf-primary-300) 75%, transparent) 30%,
+    color-mix(in oklch, var(--mf-info-500) 70%, transparent) 62%, transparent);
+  opacity: 0.7;
+}
+/* O feixe que corre por cima do filete. */
+.mf-page-head__feixe {
+  position: absolute; top: 0; left: 0; height: 1px; width: 28%;
+  background: linear-gradient(90deg, transparent, oklch(1 0 0 / 0.95), transparent);
+  filter: drop-shadow(0 0 6px var(--mf-primary-300));
+  transform: translateX(-110%);
+  animation: ph-feixe 7s cubic-bezier(.45, 0, .2, 1) 1.2s infinite;
+}
+@keyframes ph-feixe {
+  0%   { transform: translateX(-110%); opacity: 0; }
+  8%   { opacity: 1; }
+  38%  { transform: translateX(380%); opacity: 1; }
+  40%, 100% { transform: translateX(380%); opacity: 0; }
+}
+.mf-page-head__luz {
+  position: absolute; inset: 0; opacity: 0;
+  background: radial-gradient(420px circle at var(--luz-x, 20%) var(--luz-y, 0%),
+    color-mix(in oklch, var(--ph-tom) 16%, transparent), transparent 62%);
+  transition: opacity 400ms var(--mf-ease-out);
+}
+@media (hover: hover) {
+  .mf-page-head:hover .mf-page-head__luz { opacity: 1; }
+}
+.mf-page-head__marca {
+  position: absolute; right: 2%; top: 50%;
+  color: var(--ph-tom); opacity: 0.075;
+  transform: translateY(-46%) rotate(-10deg);
+}
+.mf-page-head__marca svg { width: 168px; height: 168px; stroke-width: 1.1; }
+
+.mf-page-head__corpo {
+  display: flex; align-items: center; gap: var(--mf-5);
+  flex-wrap: wrap;
+}
+
+/* Ladrilho do ícone: gradiente do módulo, brilho em cima, halo em volta. */
+.mf-page-head__ico {
+  position: relative; flex-shrink: 0;
+  width: 56px; height: 56px; border-radius: 17px;
+  display: grid; place-items: center;
+  color: #fff;
+  background:
+    radial-gradient(120% 90% at 30% 0%, oklch(1 0 0 / 0.28), transparent 55%),
+    linear-gradient(150deg, color-mix(in oklch, var(--ph-tom) 70%, white) 0%, var(--ph-tom) 45%, color-mix(in oklch, var(--ph-tom) 70%, black) 100%);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.35),
+    inset 0 -3px 8px oklch(0 0 0 / 0.22),
+    0 0 0 1px color-mix(in oklch, var(--ph-tom) 70%, transparent),
+    0 12px 30px -10px color-mix(in oklch, var(--ph-tom) 80%, transparent);
+  animation: ph-ico 520ms cubic-bezier(.34, 1.56, .64, 1) both;
+}
+.mf-page-head__ico::after {
+  content: ''; position: absolute; inset: -7px; border-radius: 22px;
+  border: 1px solid color-mix(in oklch, var(--ph-tom) 26%, transparent);
+  background: radial-gradient(closest-side, color-mix(in oklch, var(--ph-tom) 14%, transparent), transparent);
+  z-index: -1;
+}
+.mf-page-head__ico svg { width: 26px; height: 26px; filter: drop-shadow(0 1px 1px oklch(0 0 0 / 0.25)); }
+@keyframes ph-ico {
+  from { opacity: 0; transform: scale(.7) rotate(-10deg); }
+  to   { opacity: 1; transform: none; }
+}
+
 /* `flex: 1` é `flex-basis: 0`, e essa era a causa de um bug feio no celular:
    a quebra de linha do flex decide pela BASE do item, não pelo conteúdo. Com
-   base zero, o bloco do título nunca "não cabia" — ele simplesmente encolhia,
-   e os botões de ação continuavam grudados na mesma linha. Numa tela de 375px
-   com dois botões no cabeçalho, o título ficava com uns 50px e o subtítulo
-   saía uma palavra por linha: "Ciclos / automáticos / de / postagem".
-
-   Com base de 240px, os botões passam a não caber e vão para a linha de
-   baixo — que é o comportamento certo. O `min-width: 0` continua ali para o
-   texto poder truncar quando precisar. */
+   base zero, o bloco do título nunca "não cabia" — encolhia, e os botões
+   continuavam grudados na mesma linha. Com base de 240px, os botões passam a
+   não caber e vão para a linha de baixo, que é o certo. */
 .mf-page-head__txt { min-width: 0; flex: 1 1 240px; }
+
+.mf-page-head__trilha {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px;
+  margin: 0 0 var(--mf-2);
+  font-size: 11.5px; font-weight: 600; letter-spacing: 0.01em;
+  color: var(--mf-text-3);
+}
+.mf-page-head__inicio {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: inherit; text-decoration: none;
+  border-radius: 6px;
+  transition: color var(--mf-fast) var(--mf-ease-out);
+}
+.mf-page-head__inicio:hover { color: var(--mf-text); }
+.mf-page-head__inicio img { display: block; border-radius: 4px; }
+.mf-page-head__passo { display: inline-flex; align-items: center; gap: 6px; }
+.mf-page-head__sep { opacity: 0.55; flex-shrink: 0; }
+.mf-page-head__passo[aria-current] {
+  color: var(--mf-primary-300);
+  padding: 2px 9px 2px 0;
+}
+.mf-page-head__passo[aria-current] .mf-page-head__sep { color: var(--mf-text-3); }
+/* Quando a página prefere um rótulo próprio no lugar da trilha. */
+.mf-page-head__trilha--rotulo {
+  text-transform: uppercase; letter-spacing: 0.14em; font-size: 10.5px; font-weight: 700;
+  color: var(--mf-primary-300);
+}
+
 .mf-page-head__t {
-  font-size: var(--mf-t-h1); font-weight: 700; letter-spacing: -0.025em;
-  margin: 0; display: flex; align-items: center; gap: var(--mf-3);
+  margin: 0;
+  width: fit-content; max-width: 100%;
+  font-family: 'Space Grotesk Variable', var(--mf-font, system-ui), sans-serif;
+  font-size: clamp(1.45rem, 1.05rem + 1.1vw, 2rem);
+  font-weight: 700; letter-spacing: -0.032em; line-height: 1.12;
+  text-wrap: balance;
+  /* Branco que vira lilás no fim da palavra: o mesmo acabamento do nome
+     "GhostReels" na barra lateral. */
+  background: linear-gradient(100deg, var(--mf-text) 0%, var(--mf-text) 52%, var(--mf-primary-300) 100%);
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent;
 }
-.mf-page-head__dot {
-  width: 8px; height: 8px; border-radius: var(--mf-r-full); flex-shrink: 0;
-  background: var(--mf-mod, var(--mf-primary-500));
-  box-shadow: 0 0 12px var(--mf-mod, var(--mf-primary-500));
+.mf-page-head__s {
+  margin: var(--mf-2) 0 0; max-width: 72ch;
+  color: var(--mf-text-2); font-size: var(--mf-t-sm); line-height: 1.55;
+  text-wrap: pretty;
 }
-.mf-page-head__s { color: var(--mf-text-3); font-size: var(--mf-t-sm); margin: var(--mf-1) 0 0; }
-.mf-page-head__acts { display: flex; gap: var(--mf-2); flex-wrap: wrap; flex-shrink: 0; }
+.mf-page-head__meta { margin-top: var(--mf-2); font-size: 12px; color: var(--mf-text-3); }
+
+.mf-page-head__acts {
+  display: flex; align-items: center; gap: var(--mf-2);
+  flex-wrap: wrap; flex-shrink: 0;
+}
+
+/* Botões do cabeçalho: um degrau acima dos do resto da página — mais altos,
+   em vidro, e o principal em gradiente com reflexo que passa no hover. */
+[data-mf] .mf-page-head__acts .btn-ghost,
+[data-mf] .mf-page-head__acts .btn-primary { height: 40px; border-radius: 12px; padding: 0 var(--mf-4); }
+[data-mf] .mf-page-head__acts .btn-ghost {
+  background: color-mix(in oklch, var(--mf-surface-3) 52%, transparent);
+  border-color: color-mix(in oklch, var(--mf-border-strong) 80%, transparent) !important;
+  color: var(--mf-text);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.05);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+[data-mf] .mf-page-head__acts .btn-ghost:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--ph-tom) 14%, var(--mf-surface-3));
+  border-color: color-mix(in oklch, var(--ph-tom) 45%, transparent) !important;
+}
+[data-mf] .mf-page-head__acts .btn-ghost svg { color: var(--mf-primary-300); }
+[data-mf] .mf-page-head__acts .btn-primary {
+  position: relative; overflow: hidden;
+  color: #fff;
+  background: linear-gradient(180deg, color-mix(in oklch, var(--ph-tom) 82%, white), var(--ph-tom) 55%, color-mix(in oklch, var(--ph-tom) 82%, black));
+  border: 1px solid color-mix(in oklch, var(--ph-tom) 55%, white);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.32),
+    0 8px 24px -8px color-mix(in oklch, var(--ph-tom) 85%, transparent);
+}
+[data-mf] .mf-page-head__acts .btn-primary::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(105deg, transparent 35%, oklch(1 0 0 / 0.32) 50%, transparent 65%);
+  transform: translateX(-120%);
+  transition: transform 700ms var(--mf-ease-out);
+}
+[data-mf] .mf-page-head__acts .btn-primary:hover:not(:disabled)::after { transform: translateX(120%); }
+[data-mf] .mf-page-head__acts .btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, color-mix(in oklch, var(--ph-tom) 72%, white), color-mix(in oklch, var(--ph-tom) 92%, white) 55%, var(--ph-tom));
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.36),
+    0 10px 30px -8px color-mix(in oklch, var(--ph-tom) 95%, transparent);
+}
+[data-mf] .mf-page-head__acts .btn-primary:disabled { filter: saturate(.6) brightness(.85); }
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-page-head__feixe { animation: none; opacity: 0; }
+  .mf-page-head__ico { animation: none; }
+  .mf-page-head__luz { transition: none; }
+}
+
+/* Tela média: a marca d'água atrás dos botões disputaria com eles. */
+@media (max-width: 1100px) {
+  .mf-page-head__marca { display: none; }
+}
 
 /* Rótulo que só existe no celular — ver a regra do cabeçalho abaixo, onde ele
    reaparece. Fica aqui, fora da media query, porque a ordem é o que decide:
@@ -1209,8 +1409,15 @@ span.mf-pilula:hover { border-color: var(--mf-border); color: var(--mf-text-3); 
    qualquer largura, e a sobrescrita foi embora com o motivo dela.) */
 @media (max-width: 640px) {
   .mf-page-head {
-    padding-block: var(--mf-4) var(--mf-3);
+    margin-top: var(--mf-3);
+    padding: var(--mf-4);
+    border-radius: 16px;
   }
+  .mf-page-head__corpo { gap: var(--mf-3) var(--mf-4); }
+  .mf-page-head__ico { width: 46px; height: 46px; border-radius: 14px; }
+  .mf-page-head__ico::after { inset: -5px; border-radius: 18px; }
+  .mf-page-head__ico svg { width: 22px; height: 22px; }
+  .mf-page-head__txt { flex-basis: 200px; }
   .mf-page-head__acts {
     width: 100%;
     display: grid;
@@ -2196,4 +2403,32 @@ span.mf-pilula:hover { border-color: var(--mf-border); color: var(--mf-text-3); 
 
 @media (prefers-reduced-motion: reduce) {
   .mf-nav-item, .mf-nav-item:hover { transform: none; }
+}
+
+/* ── Cabeçalho do Dashboard ──────────────────────────────────────────────
+   O mesmo cartão das outras telas, um tamanho acima: a saudação é a maior
+   frase do painel. O título fica em cor chapada porque o primeiro nome já
+   vem no gradiente da marca — dois gradientes na mesma linha brigam. */
+.mf-page-head--inicio { padding-block: var(--mf-8); }
+.mf-page-head--inicio .mf-page-head__t {
+  font-size: clamp(1.9rem, 1.15rem + 2.4vw, 3rem);
+  line-height: 1.04; letter-spacing: -0.035em;
+  background: none; color: var(--mf-text);
+}
+.mf-page-head--inicio .mf-page-head__s { font-size: 15px; }
+.mf-page-head--inicio .mf-page-head__trilha--rotulo {
+  width: fit-content;
+  padding: 4px 12px; border-radius: var(--mf-r-full);
+  border: 1px solid color-mix(in oklch, var(--mf-primary-500) 40%, transparent);
+  background: color-mix(in oklch, var(--mf-primary-500) 12%, transparent);
+  letter-spacing: 0.08em;
+}
+/* No celular a saudação é a peça: o ladrilho do ícone sai e devolve a
+   largura ao texto, e o selo "Ao vivo · data" cabe numa linha só. */
+@media (max-width: 640px) {
+  .mf-page-head--inicio { padding-block: var(--mf-5); }
+  .mf-page-head--inicio .mf-page-head__ico { display: none; }
+  .mf-page-head--inicio .mf-page-head__trilha--rotulo {
+    font-size: 10px; letter-spacing: 0.04em; padding: 3px 10px; white-space: nowrap;
+  }
 }

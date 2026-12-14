@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { CabecalhoDePagina } from '../components/PageShell';
 import {
   Bell, BellRing, Camera, Check, Copy, Download, Eye, History, KeyRound, Languages, Loader2, Lock, Moon, Palette, Save, Send, ShieldCheck,
   ShieldOff, Smartphone, Sparkles, Sun, Trash2, UserRound,
@@ -546,10 +547,11 @@ export default function MinhaConta() {
 
   return (
     <div className="nx mx-auto max-w-6xl space-y-6 pb-10" data-testid="pagina-minha-conta">
-      <div>
-        <h1 className="text-3xl leading-none font-extrabold tracking-tight">Minha conta</h1>
-        <p className="mt-2 text-[13.5px] text-muted-foreground">Seus dados, sua senha e como o painel se comporta.</p>
-      </div>
+      <CabecalhoDePagina
+        icon={<UserRound />}
+        title="Minha conta"
+        subtitle="Seus dados, sua senha e como o painel se comporta."
+      />
       {erro && <Card className="p-6 text-sm text-destructive">{erro}</Card>}
       {!conta && !erro ? (
         <div className="grid gap-6 lg:grid-cols-2">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-64 rounded-2xl" />)}</div>

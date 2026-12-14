@@ -27,6 +27,7 @@ import { avisar } from '../services/avisos';
 import { getUsuario } from '../services/auth';
 import { useServerEvents } from '../services/useServerEvents';
 import MapaDeAudiencia from '../components/MapaDeAudiencia';
+import { CabecalhoDePagina } from '../components/PageShell';
 import { useDashboardQuery } from '../nexora/useDashboardQuery';
 import { useApi, useNow } from '../nexora/useApi';
 import {
@@ -116,46 +117,46 @@ function Onboarding() {
 function Hero({ data, loading }) {
   const first = (getUsuario()?.nome || '').trim().split(' ')[0] || '';
   const queue = (data?.jobs.scheduled ?? 0) + (data?.jobs.active ?? 0);
+  /* O mesmo cartão de cabeçalho de todas as outras telas, na versão maior:
+     a saudação no lugar do título e o "Ao vivo" no lugar da trilha. */
   return (
-    <section className="relative border-b border-border/60 pb-7">
-      <span className="pointer-events-none absolute -bottom-px left-0 h-px w-56 bg-gradient-to-r from-primary to-transparent" aria-hidden />
-      <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-        <div className="space-y-4">
-          <p className="inline-flex w-fit items-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-[11.5px] font-bold text-primary">
-            <span className="relative flex size-2">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60" />
-              <span className="relative inline-flex size-2 rounded-full bg-success" />
-            </span>
-            Ao vivo · {today()}
-          </p>
-          <h1 className="text-[34px] leading-[1.04] font-extrabold tracking-tight sm:text-[48px]">
-            {greeting()}
-            {first && (
-              <>
-                , <span className="nx-text-gradient" data-sem-traducao>{first}</span>
-              </>
-            )}
-          </h1>
-          {loading ? (
-            <Skeleton className="h-5 w-72" />
-          ) : (
-            <p className="text-muted-foreground">
-              <strong className="font-semibold text-foreground">{formatNumber(data?.accounts.total)}</strong> {data?.accounts.total === 1 ? 'conta' : 'contas'} ·{' '}
-              <strong className="font-semibold text-foreground">{formatNumber(queue)}</strong> na fila ·{' '}
-              <strong className="font-semibold text-foreground">{formatNumber(data?.jobs.publishedToday)}</strong> publicadas hoje
-            </p>
+    <CabecalhoDePagina
+      className="mf-page-head--inicio"
+      icon={<LayoutDashboard />}
+      eyebrow={
+        <span className="inline-flex items-center gap-2">
+          <span className="relative flex size-2">
+            <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60" />
+            <span className="relative inline-flex size-2 rounded-full bg-success" />
+          </span>
+          Ao vivo · {today()}
+        </span>
+      }
+      title={
+        <>
+          {greeting()}
+          {first && (
+            <>
+              , <span className="nx-text-gradient" data-sem-traducao>{first}</span>
+            </>
           )}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <ButtonLink to="/posts" size="lg">
-            <PenSquare /> Nova publicação
-          </ButtonLink>
-          <ButtonLink to="/accounts" size="lg" variant="outline">
-            <Plus /> Conta
-          </ButtonLink>
-        </div>
-      </div>
-    </section>
+        </>
+      }
+      subtitle={loading ? null : (
+        <>
+          <strong className="font-semibold text-foreground">{formatNumber(data?.accounts.total)}</strong> {data?.accounts.total === 1 ? 'conta' : 'contas'} ·{' '}
+          <strong className="font-semibold text-foreground">{formatNumber(queue)}</strong> na fila ·{' '}
+          <strong className="font-semibold text-foreground">{formatNumber(data?.jobs.publishedToday)}</strong> publicadas hoje
+        </>
+      )}
+      meta={loading ? <Skeleton className="h-5 w-72" /> : null}
+      actions={
+        <>
+          <Link to="/posts" className="btn-primary"><PenSquare className="size-4" /> Nova publicação</Link>
+          <Link to="/accounts" className="btn-ghost"><Plus className="size-4" /> Conta</Link>
+        </>
+      }
+    />
   );
 }
 

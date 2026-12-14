@@ -363,3 +363,41 @@
    para alcançá-lo. Repetição conferida: o teste de contraste compara os dois e
    falha se divergirem. */
 :root[data-tema='claro'] body { background: oklch(0.985 0.004 280); }
+
+/* ── Cabeçalho de página no tema claro ──────────────────────────────────
+   O cartão do escuro conta com filete de luz e grade branca — no papel os
+   dois somem. A grade passa a ser tinta, a sombra vira sombra, e o lilás
+   claro (primary-300) desce para o 500, que é o que passa no contraste
+   sobre branco. */
+[data-tema='claro'] [data-mf] .mf-page-head,
+[data-mf][data-tema='claro'] .mf-page-head {
+  box-shadow:
+    0 1px 2px oklch(0.3 0.05 280 / 0.06),
+    0 20px 44px -30px color-mix(in oklch, var(--ph-tom) 50%, transparent);
+}
+[data-tema='claro'] [data-mf] .mf-page-head__grade,
+[data-mf][data-tema='claro'] .mf-page-head__grade {
+  background-image:
+    linear-gradient(to right,  oklch(0.3 0.06 285 / 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, oklch(0.3 0.06 285 / 0.07) 1px, transparent 1px);
+}
+[data-tema='claro'] [data-mf] .mf-page-head__feixe,
+[data-mf][data-tema='claro'] .mf-page-head__feixe {
+  background: linear-gradient(90deg, transparent, var(--mf-primary-500), transparent);
+  filter: none;
+}
+[data-tema='claro'] [data-mf] .mf-page-head__t,
+[data-mf][data-tema='claro'] .mf-page-head__t {
+  background-image: linear-gradient(100deg, var(--mf-text) 0%, var(--mf-text) 52%, var(--mf-primary-500) 100%);
+}
+[data-tema='claro'] [data-mf] .mf-page-head__passo[aria-current],
+[data-tema='claro'] [data-mf] .mf-page-head__trilha--rotulo,
+[data-tema='claro'] [data-mf] .mf-page-head__acts .btn-ghost svg,
+[data-mf][data-tema='claro'] .mf-page-head__passo[aria-current],
+[data-mf][data-tema='claro'] .mf-page-head__trilha--rotulo,
+[data-mf][data-tema='claro'] .mf-page-head__acts .btn-ghost svg { color: var(--mf-primary-500); }
+[data-tema='claro'] [data-mf] .mf-page-head__acts .btn-ghost,
+[data-mf][data-tema='claro'] .mf-page-head__acts .btn-ghost {
+  background: color-mix(in oklch, var(--mf-surface-1) 80%, transparent);
+  box-shadow: 0 1px 2px oklch(0.3 0.05 280 / 0.06);
+}

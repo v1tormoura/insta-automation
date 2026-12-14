@@ -13,6 +13,7 @@ import {
   Search, Sparkles, Trash2, UsersRound,
 } from 'lucide-react';
 import api from '../services/api';
+import { CabecalhoDePagina } from '../components/PageShell';
 import { avisar } from '../services/avisos';
 import ConfirmModal from '../components/ConfirmModal';
 import { useApi } from '../nexora/useApi';
@@ -235,12 +236,11 @@ export default function Presell() {
 
   return (
     <div className="nx mx-auto max-w-[1400px] space-y-8 pb-10" data-testid="pagina-presell">
-      <div className="flex flex-wrap items-end gap-4">
-        <Cabecalho />
-        <Button className="ml-auto" onClick={() => modelosRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
-          <Plus /> Nova página
-        </Button>
-      </div>
+      <Cabecalho acoes={
+        <button type="button" className="btn-primary" onClick={() => modelosRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+          <Plus className="size-4" /> Nova página
+        </button>
+      } />
 
       {paginas.length > 0 && <Resumo paginas={paginas} />}
 
@@ -300,16 +300,13 @@ export default function Presell() {
   );
 }
 
-function Cabecalho() {
+function Cabecalho({ acoes }) {
   return (
-    <div className="min-w-0">
-      <p className="inline-flex items-center gap-1.5 text-[10.5px] font-bold tracking-[0.14em] text-primary uppercase">
-        <Link2 className="size-3.5" aria-hidden /> Link na bio · pré-venda
-      </p>
-      <h1 className="mt-1 text-3xl leading-none font-extrabold tracking-tight">Presell</h1>
-      <p className="mt-2 max-w-2xl text-[13.5px] text-muted-foreground">
-        Páginas de link na bio feitas para converter: publique no seu domínio com um clique (visitas, cliques e origens contados) ou baixe o HTML para hospedar onde quiser.
-      </p>
-    </div>
+    <CabecalhoDePagina
+      icon={<Link2 />}
+      title="Presell"
+      subtitle="Páginas de link na bio feitas para converter: publique no seu domínio com um clique (visitas, cliques e origens contados) ou baixe o HTML para hospedar onde quiser."
+      actions={acoes}
+    />
   );
 }

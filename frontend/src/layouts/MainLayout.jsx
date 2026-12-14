@@ -14,6 +14,7 @@ import { pushNotification } from '../services/useNotifications';
 import { SmartActivityProvider, SinoDeNotificacoes, PilhaDeAvisos } from '../components/SmartActivity';
 import IndicadorDeTarefas from '../components/IndicadorDeTarefas';
 import FundoCiber from '../components/FundoCiber';
+import { PaginaAtual, nomeDoGrupo } from '../components/paginaAtual';
 import AvisoDeVersao from '../components/AvisoDeVersao';
 import { lidas as lerPreferencias, salvar as salvarPreferencias, sincronizar as sincronizarPreferencias } from '../services/preferencias';
 
@@ -402,6 +403,14 @@ export default function MainLayout({ children }) {
   });
   const [paleta, setPaleta]       = useState(false);
   const location   = useLocation();
+  /* O item do menu que corresponde a esta rota, para a trilha do cabeçalho. */
+  const paginaAtual = useMemo(() => {
+    for (const g of NAV_GROUPS) {
+      const item = g.items.find(i => i.to === location.pathname);
+      if (item) return { grupo: nomeDoGrupo(g.title), label: item.label };
+    }
+    return null;
+  }, [location.pathname]);
   const navigate   = useNavigate();
 
   useEffect(() => { setGaveta(false); }, [location]);
@@ -598,7 +607,11 @@ export default function MainLayout({ children }) {
               migradas continuam com o próprio espaçamento interno, então a
               migração pode seguir uma tela por vez sem quebrar as demais. */}
           <main className="mf-container" style={{ flex: 1, minWidth: 0, paddingBottom: 'var(--mf-10)' }}>
-            {children}
+            {/* O cabeçalho de cada página lê daqui a trilha "Início › grupo ›
+                item", em vez de cada página repetir a que seção pertence. */}
+            <PaginaAtual.Provider value={paginaAtual}>
+              {children}
+            </PaginaAtual.Provider>
           </main>
           {/* "Nova versão — Atualizar": o app instalado no celular não recarrega sozinho. */}
           <AvisoDeVersao />

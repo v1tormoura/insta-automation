@@ -11,8 +11,8 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ClipboardCopy, Loader2, RefreshCw, Stethoscope, XCircle } from 'lucide-react';
+import { CabecalhoDePagina } from '../components/PageShell';
+import { AlertTriangle, Check, CheckCircle2, ClipboardCopy, Loader2, RefreshCw, Stethoscope, XCircle } from 'lucide-react';
 import api from '../services/api';
 import { avisar } from '../services/avisos';
 import { problemas, testeEmTexto } from '../services/diagnostico';
@@ -146,31 +146,28 @@ export default function Diagnostico() {
 
   return (
     <div className="nx mx-auto max-w-6xl space-y-5 pb-10" data-testid="pagina-diagnostico">
-      <Link to="/" className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-primary">
-        <ArrowLeft className="size-3.5" aria-hidden /> Dashboard
-      </Link>
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-0">
-          <p className="inline-flex items-center gap-1.5 text-[10.5px] font-bold tracking-[0.14em] text-primary uppercase">
-            <Stethoscope className="size-3.5" aria-hidden /> Instagram · envios
-          </p>
-          <h1 className="mt-1 text-3xl leading-none font-extrabold tracking-tight">Diagnóstico</h1>
-          <p className="mt-2 max-w-2xl text-[13.5px] text-muted-foreground">
-            O que a Meta responde agora, lado a lado com o que o painel guardou e calculou — e por que um envio não publicou. Copie o relatório e mande para o suporte.
-          </p>
-          {dados && (
-            <p className="mt-1.5 text-[12px] text-muted-foreground" data-testid="versao-no-ar">
-              Versão no ar: <strong className="font-mono text-foreground">{dados.servidor?.versao || 'desconhecida'}</strong>
-              {dados.servidor?.versaoEm ? ` · de ${hora(dados.servidor.versaoEm)}` : ''}
-              {dados.servidor?.noArDesde ? ` · servidor no ar desde ${hora(dados.servidor.noArDesde)}` : ''}
-            </p>
-          )}
-        </div>
-        <div className="ml-auto flex gap-2">
-          <Button variant="outline" onClick={ler} disabled={lendo}>{lendo ? <Loader2 className="animate-spin" /> : <RefreshCw />} Ler de novo</Button>
-          <Button onClick={copiar} disabled={!dados}>{copiado ? <Check /> : <ClipboardCopy />} {copiado ? 'Copiado' : 'Copiar relatório'}</Button>
-        </div>
-      </div>
+      <CabecalhoDePagina
+        icon={<Stethoscope />}
+        title="Diagnóstico"
+        subtitle="O que a Meta responde agora, lado a lado com o que o painel guardou e calculou — e por que um envio não publicou. Copie o relatório e mande para o suporte."
+        meta={dados && (
+          <span data-testid="versao-no-ar">
+            Versão no ar: <strong className="font-mono text-foreground">{dados.servidor?.versao || 'desconhecida'}</strong>
+            {dados.servidor?.versaoEm ? ` · de ${hora(dados.servidor.versaoEm)}` : ''}
+            {dados.servidor?.noArDesde ? ` · servidor no ar desde ${hora(dados.servidor.noArDesde)}` : ''}
+          </span>
+        )}
+        actions={
+          <>
+            <button type="button" className="btn-ghost" onClick={ler} disabled={lendo}>
+              {lendo ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Ler de novo
+            </button>
+            <button type="button" className="btn-primary" onClick={copiar} disabled={!dados}>
+              {copiado ? <Check className="size-4" /> : <ClipboardCopy className="size-4" />} {copiado ? 'Copiado' : 'Copiar relatório'}
+            </button>
+          </>
+        }
+      />
 
       {erro && <ErrorState error={erro} onRetry={ler} />}
       {lendo && !dados && (
