@@ -256,3 +256,27 @@ describe('Login do Facebook (retorno com código)', () => {
     expect(corpo).toMatchObject({ success: true, facebook: true, message: '3 contas novas' });
   });
 });
+
+describe('busca automática de contas novas', () => {
+  test('conta nova ligada ao Facebook aparece sozinha; as que já estão no painel não são mexidas', async () => {
+    await appComFacebook();
+    await fb.conectarPorToken('EAAsistema', banco.DONO_ID);
+    await banco.sql`update accounts set username = 'renomeada' where ig_user_id = '1784001'`;
+    meta.paginas.push({ id: 'P9', name: 'Conta Nova', instagram_business_account: ig('1784009', 'conta.nova') });
+
+    const r = await fb.buscarNovasDeTodos();
+    expect(r).toEqual({ conexoes: 1, novas: 1 });
+    const contas = await banco.sql`select username from accounts order by username`;
+    expect(contas.map(c => c.username)).toEqual(['conta.nova', 'loja.quatro', 'loja.tres', 'renomeada']);
+  });
+
+  test('conexão vencida fica de fora (não chama a Meta)', async () => {
+    await appComFacebook();
+    await fb.conectarPorToken('EAAsistema', banco.DONO_ID);
+    await banco.sql`update conexoes_facebook set expira_em = now() - interval '1 day'`;
+    chamadas.length = 0;
+    expect(await fb.buscarNovasDeTodos()).toEqual({ conexoes: 0, novas: 0 });
+    expect(chamadas).toHaveLength(0);
+  });
+});
+

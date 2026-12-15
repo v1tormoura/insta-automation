@@ -7,13 +7,15 @@ import api from '../services/api';
  * Dois jeitos, o mesmo resultado — todas as contas do Instagram ligadas às
  * Páginas entram de uma vez:
  *
- *   Token do usuário do sistema do BM  colado aqui; não vence. O recomendado
- *                                      para quem tem as contas num BM.
- *   Entrar com o Facebook              o perfil que administra as Páginas
- *                                      autoriza; o token vale 60 dias.
+ *   Entrar com o Facebook              o perfil do Facebook autoriza uma vez;
+ *                                      vale 60 dias. O recomendado: conta
+ *                                      criada no Instagram e ligada a esse
+ *                                      Facebook aparece sozinha.
+ *   Token do usuário do sistema do BM  colado aqui; não vence, mas cada Página
+ *                                      nova precisa ser dada a ele no BM.
  *
- * As conexões ficam guardadas: "Buscar contas novas" traz as Páginas que
- * entraram no BM depois, sem autorizar de novo.
+ * As conexões ficam guardadas: o servidor procura contas novas sozinho a cada
+ * 15 minutos, e "Buscar contas novas" faz isso na hora.
  */
 
 const rotuloTipo = t => (t === 'sistema' ? 'Usuário do sistema (BM)' : 'Perfil do Facebook');
@@ -85,7 +87,7 @@ function Resumo({ resumo }) {
 }
 
 export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, metaAppId = null }) {
-  const [aba, setAba] = useState('token');
+  const [aba, setAba] = useState('facebook');
   const [conexoes, setConexoes] = useState([]);
   const [token, setToken] = useState('');
   const [previa, setPrevia] = useState(null);
@@ -177,8 +179,8 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, metaAppId
         </div>
 
         <div role="tablist" style={{ display: 'flex', gap: 6, padding: 4, margin: '16px 0 14px', ...estilo.caixa, background: 'var(--mf-surface-2)' }}>
-          <Aba ativa={aba === 'token'} onClick={() => setAba('token')}>Token do BM (recomendado)</Aba>
-          <Aba ativa={aba === 'facebook'} onClick={() => setAba('facebook')}>Entrar com o Facebook</Aba>
+          <Aba ativa={aba === 'facebook'} onClick={() => setAba('facebook')}>Entrar com o Facebook (recomendado)</Aba>
+          <Aba ativa={aba === 'token'} onClick={() => setAba('token')}>Token do BM</Aba>
         </div>
 
         {aba === 'token' ? (
@@ -186,7 +188,8 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, metaAppId
             <p style={{ ...estilo.texto, margin: '0 0 12px' }}>
               No BM: <strong>Configurações do negócio → Usuários do sistema</strong> → escolha o usuário →
               <strong> Gerar token</strong>, com este app e todas as permissões do Instagram e de Páginas.
-              Esse token <strong>não vence</strong>.
+              Esse token <strong>não vence</strong>, mas cada Página nova precisa ser atribuída a esse usuário no BM
+              para a conta aparecer aqui.
             </p>
             <label htmlFor="bm-token" style={estilo.rotulo}>Token do usuário do sistema</label>
             <textarea id="bm-token" value={token} onChange={e => { setToken(e.target.value); setPrevia(null); setErro(''); }}
@@ -253,10 +256,14 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, metaAppId
           </div>
         ) : (
           <div>
+            <p style={{ ...estilo.texto, margin: '0 0 10px' }}>
+              Entre com o seu perfil do Facebook, marque as Páginas/contas e aceite. Todas as contas do Instagram
+              ligadas a esse Facebook entram de uma vez.
+            </p>
             <p style={{ ...estilo.texto, margin: '0 0 12px' }}>
-              Entre com o perfil do Facebook que <strong>administra as Páginas</strong> (direto ou pelo BM), escolha as
-              Páginas e aceite. Todas as contas do Instagram ligadas a elas entram de uma vez. O acesso vale
-              <strong> 60 dias</strong>; depois, é só entrar de novo por aqui.
+              <strong>Conta nova depois:</strong> crie no Instagram e ligue ao Facebook pelo app
+              (Editar perfil → Página, criando a Página ali mesmo). Ela aparece aqui <strong>sozinha em até 15 minutos</strong>,
+              ou na hora com "Buscar contas novas". O acesso vale <strong>60 dias</strong>; depois, é só entrar de novo por aqui.
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button className="btn-primary" onClick={entrarComFacebook} disabled={!!ocupado}>

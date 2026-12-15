@@ -58,8 +58,13 @@ async function doUsuario(usuarioId) {
   return (await sql`select * from conexoes_facebook where usuario_id = ${usuarioId} order by created_at`).map(ler);
 }
 
+/** Todas as conexões com token, de todos os usuários — para a busca automática. */
+async function todasComToken() {
+  return (await sql`select * from conexoes_facebook where token <> '' order by created_at`).map(ler);
+}
+
 async function porId(id, usuarioId) { return ler(await base.de(usuarioId).findById(id)); }
 async function atualizar(id, campos, usuarioId) { return ler(await base.de(usuarioId).update(id, paraGravar(campos))); }
 async function remover(id, usuarioId) { return base.de(usuarioId).remove(id); }
 
-module.exports = { salvar, listar, doUsuario, porId, atualizar, remover, paraApi };
+module.exports = { salvar, listar, doUsuario, todasComToken, porId, atualizar, remover, paraApi };

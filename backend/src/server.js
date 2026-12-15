@@ -47,6 +47,7 @@ async function subir() {
   require('./services/storyInsightSync').startStoryInsightAutoSync();
   require('./services/vigiaDoSistema').iniciar();
   require('./jobs/limpezaDeArquivos').startLimpezaDeArquivos();
+  require('./services/conexaoFacebook').iniciarBuscaAutomatica();
   require('./services/preparoDeMidia').iniciarLimpeza();
   require('./jobs/resetDailyPosts')();
 

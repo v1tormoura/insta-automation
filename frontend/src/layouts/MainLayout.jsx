@@ -274,6 +274,10 @@ function buildNotif(data, event) {
   }
   if (event === 'accounts') {
     if (a === 'oauth_connected')   return { type: 'success', msg: `${data.username || 'Conta'} conectada via OAuth` };
+    if (a === 'facebook_import' && (data.conectadas || 0) > 0) {
+      const nomes = (data.nomes || []).map(n => '@' + n).join(', ');
+      return { type: 'success', msg: `${data.conectadas} conta(s) nova(s) pelo Facebook/BM${nomes ? `: ${nomes}` : ''}` };
+    }
     if (a === 'token_recovered')   return { type: 'success', msg: `Token renovado: @${data.username || ''}` };
     if (a === 'tokens_refreshed' && (data.refreshed || 0) > 0)
       return { type: 'success', msg: `${data.refreshed} token(s) renovado(s)` };

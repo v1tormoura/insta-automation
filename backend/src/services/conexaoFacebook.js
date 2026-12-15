@@ -28,6 +28,7 @@ const conexoes = require('../repos/conexoesFacebook');
 const accounts = require('../repos/accounts');
 const { signState } = require('./csrfState');
 const { broadcast } = require('../events/broadcaster');
+const { sql } = require('../db');
 
 /** O `alvo` do state que marca um retorno do Login do Facebook. */
 const ALVO = 'facebook';
@@ -202,10 +203,11 @@ async function gravarConta(c, conexao) {
 }
 
 /**
- * Busca as contas desta conexão e grava. `igIds` limita às escolhidas na prévia.
+ * Busca as contas desta conexão e grava. `igIds` limita às escolhidas na
+ * prévia; `soNovas` (a busca automática) não toca nas que já estão no painel.
  * @returns {Promise<object>} resumo para o painel
  */
-async function importar(conexao, { igIds = null } = {}) {
+async function importar(conexao, { igIds = null, soNovas = false } = {}) {
   const resumo = { conectadas: [], atualizadas: [], ignoradas: [], semInstagram: [], avisos: [] };
   let achadas;
   try {
@@ -218,9 +220,14 @@ async function importar(conexao, { igIds = null } = {}) {
   resumo.semInstagram = achadas.semInstagram;
   resumo.avisos = achadas.avisos;
 
+  const jaExistem = soNovas && achadas.contas.length
+    ? new Set((await sql`select ig_user_id from accounts where ig_user_id = any(${achadas.contas.map(c => c.igUserId)})`).map(r => r.igUserId))
+    : new Set();
+
   const gravadas = [];
   for (const c of achadas.contas) {
     if (filtro && !filtro.has(c.igUserId)) continue;
+    if (jaExistem.has(c.igUserId)) continue;
     try {
       const { conta, nova } = await gravarConta(c, conexao);
       (nova ? resumo.conectadas : resumo.atualizadas).push(conta.username);
@@ -231,8 +238,11 @@ async function importar(conexao, { igIds = null } = {}) {
   }
 
   await conexoes.atualizar(conexao.id, { ultimaBusca: new Date(), ultimoErro: '' }, conexao.usuarioId).catch(() => {});
-  console.log(`✅ [Facebook] ${conexao.nome || 'conexão'}: ${resumo.conectadas.length} nova(s), ${resumo.atualizadas.length} atualizada(s), ${resumo.ignoradas.length} ignorada(s)`);
-  broadcast('accounts', { action: 'facebook_import', ...resumoCurto(resumo) }, conexao.usuarioId);
+  /* A busca automática roda a cada poucos minutos: só fala quando achou algo. */
+  if (!soNovas || resumo.conectadas.length) {
+    console.log(`✅ [Facebook] ${conexao.nome || 'conexão'}: ${resumo.conectadas.length} nova(s), ${resumo.atualizadas.length} atualizada(s), ${resumo.ignoradas.length} ignorada(s)`);
+    broadcast('accounts', { action: 'facebook_import', ...resumoCurto(resumo), nomes: resumo.conectadas.slice(0, 3) }, conexao.usuarioId);
+  }
 
   /* Avatar, métricas e série de seguidores sem esperar o próximo ciclo — uma
      de cada vez, para não abrir dezenas de chamadas à Meta de uma vez. */
@@ -345,7 +355,40 @@ async function buscarNovas(usuarioId, conexaoId = null) {
   return total;
 }
 
+// ── Busca automática ────────────────────────────────────────────────────────
+
+/* Conta criada no Instagram e ligada ao Facebook aparece no painel sozinha:
+   de tempos em tempos, cada conexão guardada é lida de novo e só as contas
+   que ainda não estão no painel entram. Conexão vencida fica de fora até a
+   pessoa entrar com o Facebook de novo (o painel já avisa pelas contas). */
+const BUSCA_MIN = Math.max(5, Number(process.env.BUSCA_CONTAS_FB_MIN) || 15);
+let _buscando = false;
+
+async function buscarNovasDeTodos({ agora = Date.now() } = {}) {
+  if (_buscando) return { conexoes: 0, novas: 0 };
+  _buscando = true;
+  let novas = 0, lidas = 0;
+  try {
+    for (const conexao of await conexoes.todasComToken()) {
+      if (!conexao.token || (conexao.expiraEm && new Date(conexao.expiraEm).getTime() < agora)) continue;
+      lidas += 1;
+      try {
+        novas += (await importar(conexao, { soNovas: true })).conectadas.length;
+      } catch (err) {
+        console.log(`⚠️ [Facebook] busca automática (${conexao.nome || conexao.id}): ${err.message}`);
+      }
+    }
+  } finally { _buscando = false; }
+  return { conexoes: lidas, novas };
+}
+
+function iniciarBuscaAutomatica() {
+  const roda = () => buscarNovasDeTodos().catch(err => console.log(`⚠️ [Facebook] busca automática: ${err.message}`));
+  setTimeout(roda, 3 * 60_000);
+  setInterval(roda, BUSCA_MIN * 60_000);
+}
+
 module.exports = {
   ALVO, ESCOPOS, urlDeAutorizacao, conectarPorCodigo, previa, conectarPorToken, buscarNovas,
-  descobrir, importar, resumoEmTexto,
+  descobrir, importar, resumoEmTexto, buscarNovasDeTodos, iniciarBuscaAutomatica, BUSCA_MIN,
 };
