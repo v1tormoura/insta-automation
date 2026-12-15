@@ -294,3 +294,35 @@ describe('busca automática de contas novas', () => {
   });
 });
 
+describe('Páginas sem Instagram: o porquê', () => {
+  beforeEach(() => {
+    meta.paginas = [{ id: 'P1', name: 'Ana' }, { id: 'P2', name: 'Mara' }];
+    meta.paginas2 = [];
+    meta.negocios = [];
+  });
+
+  test('autorização sem as contas do Instagram: diz para liberar em Integrações comerciais', async () => {
+    await appComFacebook();
+    meta.debug = { ...meta.debug, granular_scopes: [{ scope: 'pages_show_list', target_ids: ['P1', 'P2'] }, { scope: 'instagram_basic' }] };
+    const r = await fb.conectarPorToken('EAAsistema', banco.DONO_ID);
+    expect(r.conectadas).toEqual([]);
+    expect(r.semInstagram).toEqual(['Ana', 'Mara']);
+    expect(r.avisos[0]).toMatch(/liberou 2 Página\(s\), mas nenhuma conta do Instagram/);
+    expect(r.avisos[0]).toMatch(/Integrações comerciais/);
+  });
+
+  test('sem a permissão instagram_basic: diz qual permissão faltou', async () => {
+    await appComFacebook();
+    meta.debug = { ...meta.debug, scopes: ['pages_show_list', 'business_management'] };
+    const r = await fb.previa('EAAsistema', banco.DONO_ID);
+    expect(r.avisos.join(' ')).toMatch(/instagram_basic/);
+  });
+
+  test('contas liberadas mas Páginas sem Instagram ligado: explica como ligar', async () => {
+    await appComFacebook();
+    meta.debug = { ...meta.debug, granular_scopes: [{ scope: 'instagram_basic', target_ids: ['1784001'] }] };
+    const r = await fb.conectarPorToken('EAAsistema', banco.DONO_ID);
+    expect(r.avisos[0]).toMatch(/Editar perfil → Página/);
+  });
+});
+

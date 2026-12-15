@@ -263,6 +263,11 @@ async function depurarToken(token, app) {
       tipo: String(info.type || '').toUpperCase(),
       expiraEm: vence ? new Date(vence * 1000) : null,
       escopos: Array.isArray(info.scopes) ? info.scopes : [],
+      /* Login do Facebook para Empresas libera permissão POR ativo: aqui
+         vem, para cada permissão, em quais Páginas/contas ela vale. */
+      granulares: Array.isArray(info.granular_scopes)
+        ? info.granular_scopes.map(g => ({ escopo: String(g.scope || ''), alvos: (g.target_ids || []).map(String) }))
+        : [],
       appId: info.app_id ? String(info.app_id) : '',
     };
   } catch { return null; }

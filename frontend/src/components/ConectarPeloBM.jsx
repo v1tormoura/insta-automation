@@ -73,7 +73,7 @@ function Resumo({ resumo }) {
       )}
       {semInstagram.length > 0 && (
         <div style={{ ...estilo.texto, marginTop: 6, color: 'var(--mf-text-3)' }}>
-          Páginas sem Instagram ligado: {semInstagram.join(', ')}
+          Páginas sem conta do Instagram (ligada ou liberada): {semInstagram.join(', ')}
         </div>
       )}
       {avisos.map(a => <div key={a} style={{ ...estilo.texto, marginTop: 6, color: 'var(--mf-warning-500)' }}>{a}</div>)}
@@ -281,7 +281,7 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, apps = []
                     </div>
                     {previa.semInstagram?.length > 0 && (
                       <div style={{ ...estilo.texto, color: 'var(--mf-text-3)', marginTop: 8 }}>
-                        Páginas sem Instagram ligado: {previa.semInstagram.join(', ')}
+                        Páginas sem conta do Instagram (ligada ou liberada): {previa.semInstagram.join(', ')}
                       </div>
                     )}
                     <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>

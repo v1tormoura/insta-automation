@@ -116,6 +116,28 @@ async function descobrir(token) {
   return { contas: [...contas.values()], semInstagram: [...semInstagram.values()], avisos };
 }
 
+/**
+ * Páginas vieram, conta do Instagram nenhuma: o porquê, perguntado à Meta.
+ * Ou a autorização não incluiu as contas do Instagram (o Login do Facebook
+ * para Empresas libera permissão por ativo, e passar direto pela tela não
+ * marca nenhuma), ou as Páginas não têm Instagram ligado.
+ * @returns {Promise<string|null>} o aviso para o painel
+ */
+async function explicarSemInstagram(token, achadas, metaAppId, usuarioId) {
+  if (achadas.contas.length || !achadas.semInstagram.length) return null;
+  const app = await metaApps.credenciaisDoFacebook(metaAppId, usuarioId).catch(() => null);
+  const info = app && !app.erro ? await graph.depurarToken(token, app) : null;
+  const caminho = 'No Facebook: Configurações → Integrações comerciais → o app → Ver e editar → marque as contas do Instagram (de preferência "atuais e futuras") e salve. Depois, "Buscar contas novas".';
+  if (info?.escopos?.length && !info.escopos.includes('instagram_basic')) {
+    return `O Facebook não deu ao app a permissão de ver contas do Instagram (instagram_basic). ${caminho}`;
+  }
+  const ig = info?.granulares?.find(g => g.escopo === 'instagram_basic');
+  if (ig && !ig.alvos.length) {
+    return `O Facebook liberou ${achadas.semInstagram.length} Página(s), mas nenhuma conta do Instagram para o app. ${caminho}`;
+  }
+  return 'Estas Páginas não têm conta do Instagram ligada (ou a conta não é profissional). No app do Instagram, em cada conta: Editar perfil → Página → escolha a Página dela. Se as contas já estão ligadas, confira em Integrações comerciais se elas foram liberadas para o app.';
+}
+
 // ── Autorização ──────────────────────────────────────────────────────────────
 
 async function credenciais(metaAppId, usuarioId) {
@@ -219,6 +241,10 @@ async function importar(conexao, { igIds = null, soNovas = false } = {}) {
   const filtro = Array.isArray(igIds) ? new Set(igIds.map(String)) : null;
   resumo.semInstagram = achadas.semInstagram;
   resumo.avisos = achadas.avisos;
+  if (!soNovas) {
+    const porque = await explicarSemInstagram(conexao.token, achadas, conexao.metaAppId, conexao.usuarioId).catch(() => null);
+    if (porque) resumo.avisos.unshift(porque);
+  }
 
   const jaExistem = soNovas && achadas.contas.length
     ? new Set((await sql`select ig_user_id from accounts where ig_user_id = any(${achadas.contas.map(c => c.igUserId)})`).map(r => r.igUserId))
@@ -320,6 +346,7 @@ async function previa(tokenColado, usuarioId, metaAppId = null) {
     semInstagram: achadas.semInstagram,
     avisos: [
       ...(quem.faltam.length ? [`O token não tem as permissões: ${quem.faltam.join(', ')}. Gere de novo marcando todas.`] : []),
+      ...[await explicarSemInstagram(token, achadas, metaAppId, usuarioId).catch(() => null)].filter(Boolean),
       ...achadas.avisos,
     ],
   };
