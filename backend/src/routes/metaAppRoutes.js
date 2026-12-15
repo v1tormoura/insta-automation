@@ -38,7 +38,7 @@ router.get('/config', (req, res) => {
 
 /* Aceita o par da Meta, o par do Instagram ou ambos. Cada chave fica com seu ID. */
 router.post('/', async (req, res) => {
-  const { name, appId, appSecret, loginConfigId, instagramAppId, instagramAppSecret } = req.body || {};
+  const { name, appId, appSecret, loginConfigId, fbLoginConfigId, instagramAppId, instagramAppSecret } = req.body || {};
   const metaId = aparado(appId);
   const metaSegredo = aparado(appSecret);
   const igId = aparado(instagramAppId);
@@ -53,13 +53,14 @@ router.post('/', async (req, res) => {
     instagramAppId: igId, instagramAppSecret: igSegredo,
     appId: metaId || igId, appSecret: metaSegredo || igSegredo,
     loginConfigId: aparado(loginConfigId),
+    fbLoginConfigId: aparado(fbLoginConfigId),
   }, donoDoCadastro(req));
   res.status(201).json(app);
 });
 
 router.patch('/:id', async (req, res) => {
   const campos = {};
-  for (const k of ['name', 'appId', 'appSecret', 'loginConfigId', 'instagramAppId', 'instagramAppSecret']) {
+  for (const k of ['name', 'appId', 'appSecret', 'loginConfigId', 'fbLoginConfigId', 'instagramAppId', 'instagramAppSecret']) {
     if (req.body?.[k] !== undefined) campos[k] = aparado(req.body[k]);
   }
   // Trocar o app do Instagram sem mandar os da Meta: as colunas antigas acompanham.

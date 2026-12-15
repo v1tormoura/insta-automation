@@ -78,6 +78,13 @@ export default function OAuthCallback() {
 
     api.post(`/oauth/connect/${state}`, { pastedUrl: window.location.href })
       .then(res => {
+        /* Retorno do Login do Facebook (conectar pelo BM): não é UMA conta,
+           é o resumo de todas as que entraram. */
+        if (res.data?.facebook) {
+          const msg = res.data.message || 'Contas conectadas';
+          desfecho(`oauth=facebook&msg=${encodeURIComponent(msg)}`, { ok: true, username: msg });
+          return;
+        }
         const username = res.data?.username || '';
         desfecho(`oauth=success&username=${encodeURIComponent(username)}`, { ok: true, username });
       })

@@ -1,7 +1,15 @@
 'use strict';
 
 /**
- * Cliente da API oficial do Instagram (Instagram API com Instagram Login).
+ * Cliente da API oficial do Instagram — os dois caminhos que a Meta oferece:
+ *
+ *   Instagram Login  token "IG…"  → graph.instagram.com  (uma conta por token)
+ *   Facebook Login   token "EAA…" → graph.facebook.com   (o perfil do Facebook
+ *                    ou o usuário do sistema do BM; vale para todas as contas
+ *                    do Instagram ligadas às Páginas dele — conexaoFacebook.js)
+ *
+ * Quem chama não escolhe o endereço: `get`/`post` olham o token. Os caminhos
+ * de publicação, insights, stories e comentários são os mesmos nos dois.
  *
  * Só o que a Meta documenta para contas profissionais:
  *   OAuth .......... api.instagram.com/oauth/access_token (código → token curto)
@@ -22,7 +30,18 @@
    métricas antigas (impressions, plays) vieram em versões depois da v21. */
 const VERSAO = process.env.GRAPH_API_VERSION || 'v25.0';
 const GRAPH = `https://graph.instagram.com/${VERSAO}`;
+const GRAPH_FB = `https://graph.facebook.com/${VERSAO}`;
 const TIMEOUT_MS = 30_000;
+
+/** Token do Login do Facebook (perfil, Página ou usuário do sistema do BM). */
+function ehTokenDoFacebook(token) {
+  return /^EAA/.test(String(token || ''));
+}
+
+/** O endereço da Graph que entende este token. */
+function baseDoToken(token) {
+  return ehTokenDoFacebook(token) ? GRAPH_FB : GRAPH;
+}
 
 
 /** Erro da Graph com o código da Meta preservado (quem classifica precisa dele). */
@@ -50,9 +69,9 @@ async function lerResposta(res) {
 }
 
 async function get(caminho, params, token) {
-  const url = new URL(caminho.startsWith('http') ? caminho : GRAPH + caminho);
+  const url = new URL(caminho.startsWith('http') ? caminho : baseDoToken(token) + caminho);
   for (const [k, v] of Object.entries(params || {})) if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
-  url.searchParams.set('access_token', token);
+  if (token) url.searchParams.set('access_token', token);
   return lerResposta(await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) }));
 }
 
@@ -60,7 +79,7 @@ async function post(caminho, params, token, diagnostico) {
   const corpo = new URLSearchParams();
   for (const [k, v] of Object.entries(params || {})) if (v !== undefined && v !== null && v !== '') corpo.set(k, String(v));
   if (token) corpo.set('access_token', token);
-  const url = caminho.startsWith('http') ? caminho : GRAPH + caminho;
+  const url = caminho.startsWith('http') ? caminho : baseDoToken(token) + caminho;
   const resposta = await fetch(url, { method: 'POST', body: corpo, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (diagnostico) {
     const id = resposta.headers?.get('x-fb-request-id');
@@ -98,7 +117,7 @@ async function enviarVideo(containerId, arquivo, token) {
 /** POST com corpo JSON e o token no cabeçalho — o formato dos exemplos da Meta (upload resumable). */
 async function postJson(caminho, corpo, token) {
   const limpo = Object.fromEntries(Object.entries(corpo || {}).filter(([, v]) => v !== undefined && v !== null && v !== ''));
-  const url = caminho.startsWith('http') ? caminho : GRAPH + caminho;
+  const url = caminho.startsWith('http') ? caminho : baseDoToken(token) + caminho;
   return lerResposta(await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -147,8 +166,31 @@ async function renovarToken(tokenLongo) {
    ser o id do usuário no app, então `user_id` vem primeiro. */
 const CAMPOS_PERFIL = 'id,user_id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count';
 
-/** O perfil da conta dona do token, já no formato das colunas de `accounts`. */
-async function perfil(token) {
+/* Pelo Facebook a conta é lida pelo próprio id (o `/me` seria o perfil do
+   Facebook). `account_type` e `user_id` não existem nesse caminho — só conta
+   profissional chega por ele. */
+const CAMPOS_PERFIL_FB = 'id,username,name,profile_picture_url,followers_count,follows_count,media_count';
+
+/**
+ * O perfil da conta, já no formato das colunas de `accounts`.
+ * @param {string} token
+ * @param {string} [igUserId] obrigatório com token do Facebook
+ */
+async function perfil(token, igUserId) {
+  if (ehTokenDoFacebook(token)) {
+    if (!igUserId) throw new Error('Conta do Facebook sem o id da conta do Instagram');
+    const c = await get(`/${igUserId}`, { fields: CAMPOS_PERFIL_FB }, token);
+    return {
+      igUserId: String(c.id || igUserId),
+      username: c.username || '',
+      name: c.name || c.username || '',
+      accountType: '',
+      avatarUrl: c.profile_picture_url || '',
+      followers: c.followers_count ?? null,
+      following: c.follows_count ?? null,
+      postsCount: c.media_count ?? null,
+    };
+  }
   const me = await get('/me', { fields: CAMPOS_PERFIL }, token);
   return {
     igUserId: String(me.user_id || me.id || ''),
@@ -185,8 +227,50 @@ async function limiteDePublicacao(conta) {
   return Array.isArray(d?.data) ? d.data[0] || {} : d || {};
 }
 
+// ── Login do Facebook ───────────────────────────────────────────────────────
+
+/** Código do Login do Facebook → token de usuário (curto). */
+async function trocarCodigoDoFacebook(code, { appId, appSecret }, redirectUri) {
+  const d = await get(`${GRAPH_FB}/oauth/access_token`, {
+    client_id: appId, client_secret: appSecret, redirect_uri: redirectUri, code,
+  }, null);
+  if (!d?.access_token) throw new Error('A Meta não devolveu token na troca do código do Facebook');
+  return d.access_token;
+}
+
+/** Token de usuário do Facebook → longo (≈60 dias). Token que não vence (usuário do sistema) volta igual. */
+async function tokenLongoDoFacebook(token, { appId, appSecret }) {
+  const d = await get(`${GRAPH_FB}/oauth/access_token`, {
+    grant_type: 'fb_exchange_token', client_id: appId, client_secret: appSecret, fb_exchange_token: token,
+  }, null);
+  const segundos = Number(d?.expires_in) || 0;
+  return { token: d?.access_token || token, expiraEm: segundos ? new Date(Date.now() + segundos * 1000) : null };
+}
+
+/**
+ * O que a Meta sabe do token: tipo (USER, SYSTEM_USER, PAGE), validade e
+ * permissões. Precisa das credenciais do app; sem elas, ou se a Meta recusar,
+ * devolve null — quem chama segue sem esses detalhes.
+ */
+async function depurarToken(token, app) {
+  if (!app?.appId || !app?.appSecret) return null;
+  try {
+    const d = await get(`${GRAPH_FB}/debug_token`, { input_token: token }, `${app.appId}|${app.appSecret}`);
+    const info = d?.data || {};
+    const vence = Number(info.expires_at) || 0;
+    return {
+      valido: info.is_valid !== false,
+      tipo: String(info.type || '').toUpperCase(),
+      expiraEm: vence ? new Date(vence * 1000) : null,
+      escopos: Array.isArray(info.scopes) ? info.scopes : [],
+      appId: info.app_id ? String(info.app_id) : '',
+    };
+  } catch { return null; }
+}
+
 module.exports = {
-  GRAPH, VERSAO, GraphError, get, post, postJson, enviarVideo,
+  GRAPH, GRAPH_FB, VERSAO, GraphError, get, post, postJson, enviarVideo,
+  ehTokenDoFacebook, baseDoToken, trocarCodigoDoFacebook, tokenLongoDoFacebook, depurarToken,
   trocarCodigo, tokenDeLongaDuracao, renovarToken, perfil,
   comentar, limiteDePublicacao,
 };

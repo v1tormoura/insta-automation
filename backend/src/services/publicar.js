@@ -72,7 +72,7 @@ const _conferidas = new Set();
  */
 async function conferirId(conta) {
   if (!conta?.id || _conferidas.has(conta.id) || !conta.accessToken) return;
-  const p = await graph.perfil(conta.accessToken).catch(() => null);
+  const p = await graph.perfil(conta.accessToken, conta.igUserId).catch(() => null);
   if (!p) return;
   _conferidas.add(conta.id);
   if (p.igUserId && p.igUserId !== conta.igUserId) {

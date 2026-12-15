@@ -8,7 +8,7 @@ import { EsqueletoLista } from '../components/Estados';
 
 
 /* Só o app do Instagram (Meta Developers → Instagram → "Configuração da API com login do Instagram"). */
-const EMPTY_FORM = { name: '', appId: '', appSecret: '', instagramAppId: '', instagramAppSecret: '', loginConfigId: '' };
+const EMPTY_FORM = { name: '', appId: '', appSecret: '', instagramAppId: '', instagramAppSecret: '', loginConfigId: '', fbLoginConfigId: '' };
 
 function IcoPlus()  { return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>; }
 function IcoKey()   { return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="M21 2l-9.6 9.6M15.5 7.5l3 3M17 6l3 3"/></svg>; }
@@ -186,6 +186,7 @@ export default function ApiMeta() {
     setForm({
       ...EMPTY_FORM, name: app.name, appId: app.appId || '',
       instagramAppId: app.instagramAppId || '', loginConfigId: app.loginConfigId || '',
+      fbLoginConfigId: app.fbLoginConfigId || '',
     });
     setShowForm(true);
   }
@@ -324,6 +325,14 @@ export default function ApiMeta() {
                         ID usado no OAuth: <code style={{ fontFamily: 'var(--mf-mono)', color: 'var(--mf-mod, var(--mf-accent-500))' }}>{app.clientIdDoLogin || app.instagramAppId || app.appId}</code>
                       </span>
                     </div>
+                    {/* Conectar pelo BM usa o app da Meta (Login do Facebook),
+                        não o sub-app do Instagram. */}
+                    <div style={{ marginTop: 6, fontSize: 'var(--mf-t-micro)', lineHeight: 1.6,
+                      color: app.temAppDoFacebook ? 'var(--mf-success-500)' : 'var(--mf-text-3)' }}>
+                      {app.temAppDoFacebook
+                        ? '✓ Pronto para conectar pelo Facebook / BM'
+                        : 'Para conectar pelo Facebook / BM, edite e preencha o Meta App ID e o Meta App Secret do app da Meta (Configurações → Básico).'}
+                    </div>
                     {/* Id do Instagram sem o segredo: o login cai no id do
                         Facebook, e o Instagram recusa com "Invalid redirect_uri". */}
                     {app.igSemSegredo && (
@@ -404,6 +413,7 @@ export default function ApiMeta() {
             <FormField label="ID do app do Instagram (separado, se houver)" value={form.instagramAppId} onChange={v => setForm(f => ({ ...f, instagramAppId: v }))} placeholder="Ex: 1359535689293103" hint="Instagram → Configuração da API com login do Instagram" />
             <FormField label={editId ? 'Chave secreta do app do Instagram (vazio mantém a chave atual)' : 'Chave secreta do app do Instagram'} value={form.instagramAppSecret} onChange={v => setForm(f => ({ ...f, instagramAppSecret: v }))} placeholder="••••••••••••••••" type="password" />
             <FormField label="Meta Login Config ID (opcional)" value={form.loginConfigId} onChange={v => setForm(f => ({ ...f, loginConfigId: v }))} hint="Preencha se o app usa uma configuração de login personalizada" />
+            <FormField label="Config ID do Login do Facebook para Empresas (opcional — conectar pelo BM)" value={form.fbLoginConfigId} onChange={v => setForm(f => ({ ...f, fbLoginConfigId: v }))} placeholder="Ex: 1122334455667788" hint="Login do Facebook para Empresas → Configurações. Sem ele, o login pede as permissões uma a uma." />
 
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20 }}>
               <button onClick={closeForm} style={{ padding: '8px 16px', borderRadius: 'var(--mf-r-md)', border: '1px solid var(--border)', background: 'transparent', color: 'var(--mf-text-2)', fontSize: 'var(--mf-t-sm)', fontWeight: 600, cursor: 'pointer' }}>Cancelar</button>

@@ -67,6 +67,10 @@ function ehRestricaoDePublicacao(conta) {
 }
 
 async function renovar(conta) {
+  /* Token do Facebook não se renova por aqui: o do usuário do sistema do BM
+     não vence, e o do perfil (60 dias) só volta autorizando de novo pelo
+     Facebook — o que atualiza todas as contas daquela conexão de uma vez. */
+  if (graph.ehTokenDoFacebook(conta.accessToken)) return null;
   const { token, expiraEm } = await graph.renovarToken(conta.accessToken);
   console.log(`🔄 [Contas] @${conta.username} — token renovado até ${expiraEm.toLocaleDateString('pt-BR')}`);
   return { accessToken: token, tokenExpiresAt: expiraEm };
@@ -85,7 +89,7 @@ async function sincronizar(conta) {
   const venceEm = conta.tokenExpiresAt ? new Date(conta.tokenExpiresAt) : null;
 
   try {
-    const p = await graph.perfil(conta.accessToken);
+    const p = await graph.perfil(conta.accessToken, conta.igUserId);
     seguidoresLidos = p.followers !== null && p.followers !== undefined;
     // Conta gravada com o id do app (antes da correção em conexao.gravar):
     // passa para o id da conta profissional, sem precisar reconectar.
@@ -117,10 +121,10 @@ async function sincronizar(conta) {
       if (local) Object.assign(update, { avatar: local, avatarOrigem: avatarLocal.origemDaFoto(p.avatarUrl) });
     }
     if (venceEm && venceEm - agora < RENOVAR_ANTES_MS) {
-      Object.assign(update, await renovar(conta).catch(e => {
+      Object.assign(update, (await renovar(conta).catch(e => {
         console.log(`⚠️ [Contas] @${conta.username} — renovação antecipada falhou: ${e.message}`);
         return {};
-      }));
+      })) || {});
     }
   } catch (err) {
     let c = classificarErro(err);
@@ -128,6 +132,9 @@ async function sincronizar(conta) {
     if (c?.status === 'token_invalido' && (!venceEm || venceEm > agora)) {
       const renovado = await renovar(conta).catch(() => null);
       if (renovado) { Object.assign(update, renovado, { healthStatus: 'ativa', lastError: '' }); c = null; }
+    }
+    if (c?.status === 'token_invalido' && graph.ehTokenDoFacebook(conta.accessToken)) {
+      c = { ...c, mensagem: c.mensagem.replace(/reconecte a conta em Contas$/, 'em Contas, use "Conectar pelo BM" de novo (atualiza todas as contas de uma vez)') };
     }
     if (c) {
       Object.assign(update, { healthStatus: c.status, lastError: c.mensagem });

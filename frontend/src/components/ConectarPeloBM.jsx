@@ -1,0 +1,315 @@
+import { useCallback, useEffect, useState } from 'react';
+import api from '../services/api';
+
+/**
+ * Conectar pelo Facebook / Business Manager.
+ *
+ * Dois jeitos, o mesmo resultado — todas as contas do Instagram ligadas às
+ * Páginas entram de uma vez:
+ *
+ *   Token do usuário do sistema do BM  colado aqui; não vence. O recomendado
+ *                                      para quem tem as contas num BM.
+ *   Entrar com o Facebook              o perfil que administra as Páginas
+ *                                      autoriza; o token vale 60 dias.
+ *
+ * As conexões ficam guardadas: "Buscar contas novas" traz as Páginas que
+ * entraram no BM depois, sem autorizar de novo.
+ */
+
+const rotuloTipo = t => (t === 'sistema' ? 'Usuário do sistema (BM)' : 'Perfil do Facebook');
+
+function quando(data) {
+  if (!data) return '';
+  try { return new Date(data).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
+  catch { return ''; }
+}
+
+function validade(expiraEm) {
+  if (!expiraEm) return 'não vence';
+  const dias = Math.ceil((new Date(expiraEm) - Date.now()) / 86_400_000);
+  if (dias <= 0) return 'vencido — conecte de novo';
+  return `vale mais ${dias} dia${dias > 1 ? 's' : ''}`;
+}
+
+const estilo = {
+  rotulo: { fontSize: 'var(--mf-t-micro)', fontWeight: 700, color: 'var(--mf-text-3)', letterSpacing: .5, textTransform: 'uppercase', display: 'block', marginBottom: 7 },
+  texto: { fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', lineHeight: 1.7 },
+  caixa: { border: '1px solid var(--mf-border)', borderRadius: 'var(--mf-r-md)', background: 'var(--mf-surface-1)' },
+};
+
+function Aba({ ativa, onClick, children }) {
+  return (
+    <button type="button" onClick={onClick} role="tab" aria-selected={ativa}
+      style={{
+        flex: 1, minWidth: 0, padding: '9px 10px', borderRadius: 'var(--mf-r-md)', cursor: 'pointer',
+        fontSize: 'var(--mf-t-xs)', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+        border: '1px solid ' + (ativa ? 'color-mix(in oklch, var(--mf-primary-500) 55%, transparent)' : 'transparent'),
+        background: ativa ? 'color-mix(in oklch, var(--mf-primary-500) 16%, var(--mf-surface-2))' : 'transparent',
+        color: ativa ? 'var(--mf-text)' : 'var(--mf-text-3)',
+      }}>
+      {children}
+    </button>
+  );
+}
+
+/** O que aconteceu na última ação: contas novas, atualizadas, ignoradas, Páginas sem Instagram. */
+function Resumo({ resumo }) {
+  if (!resumo) return null;
+  const { conectadas = [], atualizadas = [], ignoradas = [], semInstagram = [], avisos = [] } = resumo;
+  const nada = !conectadas.length && !atualizadas.length;
+  return (
+    <div role="status" style={{ ...estilo.caixa, padding: '12px 14px', marginTop: 14,
+      borderColor: nada ? 'color-mix(in oklch, var(--mf-warning-500) 40%, transparent)' : 'color-mix(in oklch, var(--mf-success-500) 40%, transparent)' }}>
+      <div style={{ fontSize: 'var(--mf-t-sm)', fontWeight: 700, color: nada ? 'var(--mf-warning-500)' : 'var(--mf-success-500)' }}>
+        {nada ? 'Nenhuma conta do Instagram encontrada' : `${conectadas.length} nova${conectadas.length === 1 ? '' : 's'} · ${atualizadas.length} atualizada${atualizadas.length === 1 ? '' : 's'}`}
+      </div>
+      {conectadas.length > 0 && <div style={{ ...estilo.texto, marginTop: 4 }}>Entraram: {conectadas.map(u => '@' + u).join(', ')}</div>}
+      {ignoradas.length > 0 && (
+        <div style={{ ...estilo.texto, marginTop: 6, color: 'var(--mf-danger-500)' }}>
+          {ignoradas.map(i => <div key={i.username}>@{i.username} — {i.motivo}</div>)}
+        </div>
+      )}
+      {semInstagram.length > 0 && (
+        <div style={{ ...estilo.texto, marginTop: 6, color: 'var(--mf-text-3)' }}>
+          Páginas sem Instagram ligado: {semInstagram.join(', ')}
+        </div>
+      )}
+      {avisos.map(a => <div key={a} style={{ ...estilo.texto, marginTop: 6, color: 'var(--mf-warning-500)' }}>{a}</div>)}
+      {nada && !semInstagram.length && (
+        <div style={{ ...estilo.texto, marginTop: 6 }}>
+          Confira se cada conta do Instagram está ligada a uma Página e se o perfil/usuário do sistema tem acesso a essas Páginas no BM.
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, metaAppId = null }) {
+  const [aba, setAba] = useState('token');
+  const [conexoes, setConexoes] = useState([]);
+  const [token, setToken] = useState('');
+  const [previa, setPrevia] = useState(null);
+  const [escolhidas, setEscolhidas] = useState(() => new Set());
+  const [ocupado, setOcupado] = useState('');
+  const [erro, setErro] = useState('');
+  const [resumo, setResumo] = useState(null);
+
+  const carregarConexoes = useCallback(() => {
+    api.get('/oauth/facebook/conexoes').then(r => setConexoes(Array.isArray(r.data) ? r.data : [])).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!aberto) return;
+    setErro(''); setResumo(null);
+    carregarConexoes();
+  }, [aberto, carregarConexoes]);
+
+  useEffect(() => {
+    if (!aberto) return undefined;
+    const esc = e => { if (e.key === 'Escape' && !ocupado) aoFechar(); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [aberto, ocupado, aoFechar]);
+
+  if (!aberto) return null;
+
+  const falhou = e => setErro(e.response?.data?.error || e.message || 'Falha ao falar com a Meta');
+
+  async function entrarComFacebook() {
+    setErro(''); setOcupado('login');
+    try {
+      const r = await api.get('/oauth/facebook/url', { params: metaAppId ? { metaAppId } : {} });
+      if (r.data?.aviso) { setErro(r.data.aviso); setOcupado(''); return; }
+      window.location.assign(r.data.url);
+    } catch (e) { falhou(e); setOcupado(''); }
+  }
+
+  async function buscarPrevia() {
+    setErro(''); setResumo(null); setPrevia(null); setOcupado('previa');
+    try {
+      const r = await api.post('/oauth/facebook/previa', { token, ...(metaAppId ? { metaAppId } : {}) });
+      setPrevia(r.data);
+      setEscolhidas(new Set((r.data?.contas || []).map(c => c.igUserId)));
+    } catch (e) { falhou(e); } finally { setOcupado(''); }
+  }
+
+  async function conectarEscolhidas() {
+    setErro(''); setOcupado('conectar');
+    try {
+      const r = await api.post('/oauth/facebook/conectar', { token, igIds: [...escolhidas], ...(metaAppId ? { metaAppId } : {}) });
+      setResumo(r.data?.resumo || null);
+      setPrevia(null); setToken('');
+      carregarConexoes();
+      aoConectar?.(r.data?.message || '');
+    } catch (e) { falhou(e); } finally { setOcupado(''); }
+  }
+
+  async function buscarNovas(conexaoId = null) {
+    setErro(''); setResumo(null); setOcupado(conexaoId ? `buscar:${conexaoId}` : 'buscar');
+    try {
+      const r = await api.post('/oauth/facebook/buscar', {}, { params: conexaoId ? { conexao: conexaoId } : {} });
+      setResumo(r.data?.resumo || null);
+      carregarConexoes();
+      aoConectar?.(r.data?.message || '');
+    } catch (e) { falhou(e); } finally { setOcupado(''); }
+  }
+
+  async function esquecer(c) {
+    if (!window.confirm(`Esquecer a conexão "${c.nome || rotuloTipo(c.tipo)}"? As contas continuam conectadas; só deixa de buscar contas novas por ela.`)) return;
+    try { await api.delete(`/oauth/facebook/conexoes/${c.id}`); carregarConexoes(); } catch (e) { falhou(e); }
+  }
+
+  const alternar = id => setEscolhidas(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+
+  return (
+    <div className="modal-overlay" onMouseDown={e => { if (e.target === e.currentTarget && !ocupado) aoFechar(); }}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="bm-titulo"
+        style={{ width: 'min(640px,100%)', maxHeight: 'min(88vh, 900px)', overflowY: 'auto' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+          <div>
+            <h3 id="bm-titulo" style={{ margin: 0, fontSize: 'var(--mf-t-h2)', fontWeight: 800 }}>Conectar pelo Facebook / BM</h3>
+            <div style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', marginTop: 4 }}>
+              Todas as contas do Instagram ligadas às Páginas do seu BM, de uma vez
+            </div>
+          </div>
+          <button onClick={aoFechar} aria-label="Fechar" disabled={!!ocupado}
+            style={{ background: 'none', border: 'none', color: 'var(--mf-text-3)', fontSize: 'var(--mf-t-h1)', cursor: 'pointer', lineHeight: 1 }}>×</button>
+        </div>
+
+        <div role="tablist" style={{ display: 'flex', gap: 6, padding: 4, margin: '16px 0 14px', ...estilo.caixa, background: 'var(--mf-surface-2)' }}>
+          <Aba ativa={aba === 'token'} onClick={() => setAba('token')}>Token do BM (recomendado)</Aba>
+          <Aba ativa={aba === 'facebook'} onClick={() => setAba('facebook')}>Entrar com o Facebook</Aba>
+        </div>
+
+        {aba === 'token' ? (
+          <div>
+            <p style={{ ...estilo.texto, margin: '0 0 12px' }}>
+              No BM: <strong>Configurações do negócio → Usuários do sistema</strong> → escolha o usuário →
+              <strong> Gerar token</strong>, com este app e todas as permissões do Instagram e de Páginas.
+              Esse token <strong>não vence</strong>.
+            </p>
+            <label htmlFor="bm-token" style={estilo.rotulo}>Token do usuário do sistema</label>
+            <textarea id="bm-token" value={token} onChange={e => { setToken(e.target.value); setPrevia(null); setErro(''); }}
+              placeholder="EAA…" rows={3} spellCheck={false} autoComplete="off"
+              style={{ width: '100%', boxSizing: 'border-box', resize: 'vertical', padding: '9px 12px', borderRadius: 'var(--mf-r-md)',
+                border: '1px solid var(--mf-border)', background: 'var(--mf-surface-2)', color: 'var(--mf-text)',
+                fontFamily: 'var(--mf-mono)', fontSize: 'var(--mf-t-xs)', outline: 'none', wordBreak: 'break-all' }} />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
+              <button className="btn-primary" onClick={buscarPrevia} disabled={!token.trim() || !!ocupado}>
+                {ocupado === 'previa' ? <span className="mf-spin" /> : null} Buscar contas do BM
+              </button>
+            </div>
+
+            {previa && (
+              <div style={{ marginTop: 16 }}>
+                <div style={{ ...estilo.texto, marginBottom: 8 }}>
+                  <strong style={{ color: 'var(--mf-text)' }}>{previa.quem?.nome || 'Token'}</strong>
+                  {' · '}{rotuloTipo(previa.quem?.tipo)}{' · '}{validade(previa.quem?.expiraEm)}
+                </div>
+                {(previa.avisos || []).map(a => <div key={a} style={{ ...estilo.texto, color: 'var(--mf-warning-500)', marginBottom: 6 }}>{a}</div>)}
+                {previa.contas?.length ? (
+                  <>
+                    <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 7 }}>
+                      <span style={estilo.rotulo}>{previa.contas.length} conta{previa.contas.length > 1 ? 's' : ''} encontrada{previa.contas.length > 1 ? 's' : ''}</span>
+                      <button type="button" className="btn-ghost" style={{ height: 28, padding: '0 10px', fontSize: 'var(--mf-t-nano)' }}
+                        onClick={() => setEscolhidas(escolhidas.size === previa.contas.length ? new Set() : new Set(previa.contas.map(c => c.igUserId)))}>
+                        {escolhidas.size === previa.contas.length ? 'Desmarcar todas' : 'Marcar todas'}
+                      </button>
+                    </div>
+                    <div style={{ ...estilo.caixa, maxHeight: 280, overflowY: 'auto' }}>
+                      {previa.contas.map((c, i) => (
+                        <label key={c.igUserId} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', cursor: 'pointer',
+                          borderTop: i ? '1px solid var(--mf-border)' : 'none', minWidth: 0 }}>
+                          <input type="checkbox" checked={escolhidas.has(c.igUserId)} onChange={() => alternar(c.igUserId)} />
+                          {c.avatarUrl
+                            ? <img src={c.avatarUrl} alt="" width={30} height={30} style={{ borderRadius: '50%', flexShrink: 0, objectFit: 'cover' }} referrerPolicy="no-referrer" />
+                            : <span style={{ width: 30, height: 30, borderRadius: '50%', background: 'var(--mf-surface-3)', flexShrink: 0 }} />}
+                          <span style={{ flex: 1, minWidth: 0 }}>
+                            <span className="mf-trunc" style={{ display: 'block', fontSize: 'var(--mf-t-sm)', fontWeight: 700, color: 'var(--mf-text)' }}>@{c.username}</span>
+                            <span className="mf-trunc" style={{ display: 'block', fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)' }}>
+                              Página {c.paginaNome}{c.negocioNome ? ` · BM ${c.negocioNome}` : ''}{c.followers != null ? ` · ${Number(c.followers).toLocaleString('pt-BR')} seguidores` : ''}
+                            </span>
+                          </span>
+                          {c.jaConectada && <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 700, color: 'var(--mf-text-3)', whiteSpace: 'nowrap' }}>já no painel</span>}
+                        </label>
+                      ))}
+                    </div>
+                    {previa.semInstagram?.length > 0 && (
+                      <div style={{ ...estilo.texto, color: 'var(--mf-text-3)', marginTop: 8 }}>
+                        Páginas sem Instagram ligado: {previa.semInstagram.join(', ')}
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+                      <button className="btn-primary" onClick={conectarEscolhidas} disabled={!escolhidas.size || !!ocupado}>
+                        {ocupado === 'conectar' ? <span className="mf-spin" /> : null} Conectar {escolhidas.size} conta{escolhidas.size === 1 ? '' : 's'}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <Resumo resumo={{ semInstagram: previa.semInstagram || [] }} />
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div>
+            <p style={{ ...estilo.texto, margin: '0 0 12px' }}>
+              Entre com o perfil do Facebook que <strong>administra as Páginas</strong> (direto ou pelo BM), escolha as
+              Páginas e aceite. Todas as contas do Instagram ligadas a elas entram de uma vez. O acesso vale
+              <strong> 60 dias</strong>; depois, é só entrar de novo por aqui.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button className="btn-primary" onClick={entrarComFacebook} disabled={!!ocupado}>
+                {ocupado === 'login' ? <span className="mf-spin" /> : null} Entrar com o Facebook
+              </button>
+            </div>
+          </div>
+        )}
+
+        {erro && <div role="alert" style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-danger-500)', marginTop: 12, lineHeight: 1.6 }}>{erro}</div>}
+        <Resumo resumo={resumo} />
+
+        {conexoes.length > 0 && (
+          <div style={{ marginTop: 22 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8 }}>
+              <span style={{ ...estilo.rotulo, marginBottom: 0 }}>Conexões guardadas</span>
+              <button className="btn-ghost" onClick={() => buscarNovas()} disabled={!!ocupado} style={{ height: 30, padding: '0 12px', fontSize: 'var(--mf-t-nano)' }}>
+                {ocupado === 'buscar' ? <span className="mf-spin" /> : null} Buscar contas novas em todas
+              </button>
+            </div>
+            <div style={estilo.caixa}>
+              {conexoes.map((c, i) => (
+                <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderTop: i ? '1px solid var(--mf-border)' : 'none', flexWrap: 'wrap' }}>
+                  <span style={{ flex: '1 1 220px', minWidth: 0 }}>
+                    <span className="mf-trunc" style={{ display: 'block', fontSize: 'var(--mf-t-sm)', fontWeight: 700, color: 'var(--mf-text)' }}>{c.nome || rotuloTipo(c.tipo)}</span>
+                    <span style={{ display: 'block', fontSize: 'var(--mf-t-nano)', color: c.ultimoErro ? 'var(--mf-danger-500)' : 'var(--mf-text-3)' }}>
+                      {rotuloTipo(c.tipo)} · {c.contas} conta{c.contas === 1 ? '' : 's'} · {validade(c.expiraEm)}
+                      {c.ultimaBusca ? ` · última busca ${quando(c.ultimaBusca)}` : ''}
+                      {c.ultimoErro ? ` · ${c.ultimoErro}` : ''}
+                    </span>
+                  </span>
+                  <button className="btn-ghost" onClick={() => buscarNovas(c.id)} disabled={!!ocupado} style={{ height: 30, padding: '0 10px', fontSize: 'var(--mf-t-nano)' }}>
+                    {ocupado === `buscar:${c.id}` ? <span className="mf-spin" /> : null} Buscar novas
+                  </button>
+                  <button className="btn-ghost" onClick={() => esquecer(c)} disabled={!!ocupado} style={{ height: 30, padding: '0 10px', fontSize: 'var(--mf-t-nano)' }}>
+                    Esquecer
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <details style={{ marginTop: 18 }}>
+          <summary style={{ cursor: 'pointer', fontSize: 'var(--mf-t-xs)', fontWeight: 700, color: 'var(--mf-text-2)' }}>Antes de conectar: o que precisa estar pronto no BM</summary>
+          <ol style={{ ...estilo.texto, margin: '10px 0 0', paddingLeft: 18 }}>
+            <li>Cada conta do Instagram é <strong>profissional</strong> (Criador ou Empresa) e está ligada a uma <strong>Página</strong> — uma Página por conta.</li>
+            <li>As Páginas e as contas do Instagram estão no BM (Configurações do negócio → Contas).</li>
+            <li>O app da Meta está no mesmo BM (Contas → Apps) e cadastrado na página API Meta com o ID e a chave do app da Meta.</li>
+            <li>Quem conecta (seu perfil ou o usuário do sistema) tem acesso às Páginas e às contas do Instagram.</li>
+          </ol>
+        </details>
+      </div>
+    </div>
+  );
+}

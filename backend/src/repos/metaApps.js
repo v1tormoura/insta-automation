@@ -20,6 +20,9 @@ function paraApi(app) {
     ...app,
     clientIdDoLogin: usaIg ? app.instagramAppId : app.appId,
     igSemSegredo: !!app.instagramAppId && !app.instagramAppSecret,
+    /* O Login do Facebook (conectar pelo BM) usa o app da Meta, não o do
+       Instagram: só funciona com o ID e a chave do app da Meta cadastrados. */
+    temAppDoFacebook: temAppDoFacebook(app),
     appSecret: app.appSecret ? MASCARA : '',
     instagramAppSecret: app.instagramAppSecret ? MASCARA : '',
   };
@@ -42,12 +45,12 @@ async function listar(usuarioId = null, { incluirCompartilhados = false } = {}) 
   return apps.map(a => ({ ...paraApi(a), contas: mapa.get(a.id)?.contas || 0, comProblema: mapa.get(a.id)?.comProblema || 0 }));
 }
 
-async function criar({ name, appId, appSecret, loginConfigId = '', instagramAppId = '', instagramAppSecret = '' }, usuarioId = null) {
+async function criar({ name, appId, appSecret, loginConfigId = '', fbLoginConfigId = '', instagramAppId = '', instagramAppSecret = '' }, usuarioId = null) {
   return sql.begin(async tx => {
     await tx`lock table meta_apps in share row exclusive mode`;
     const n = await base.count({ usuarioId }, tx);
     return paraApi(await base.insert({
-      name, appId, loginConfigId, instagramAppId, usuarioId,
+      name, appId, loginConfigId, fbLoginConfigId, instagramAppId, usuarioId,
       appSecret: encrypt(appSecret),
       instagramAppSecret: instagramAppSecret ? encrypt(instagramAppSecret) : '',
       isDefault: Number(n) === 0,
@@ -117,4 +120,33 @@ async function credenciais(metaAppId = null, usuarioId = null) {
   };
 }
 
-module.exports = { listar, criar, atualizar, definirPadrao, remover, credenciais, findById: base.findById };
+/**
+ * O cadastro tem o app da Meta de verdade? Quem cadastra só o par do
+ * Instagram fica com `appId` = id do Instagram (a rota copia), e esse par não
+ * abre o Login do Facebook.
+ */
+function temAppDoFacebook(app) {
+  return !!(app?.appId && app?.appSecret && app.appId !== app.instagramAppId);
+}
+
+/**
+ * Credenciais para o Login do Facebook (conectar pelo BM): o par do app da
+ * Meta — nunca o do sub-app do Instagram.
+ * @returns {Promise<{id, appId, appSecret, configId}|{erro: string}|null>}
+ */
+async function credenciaisDoFacebook(metaAppId = null, usuarioId = null) {
+  if (metaAppId && !ehUuid(metaAppId)) return null;
+  const [app] = await sql`
+    select * from meta_apps
+    where (usuario_id is null or usuario_id = ${usuarioId}::uuid)
+      and ${metaAppId ? sql`id = ${metaAppId}` : sql`is_default`}
+    order by usuario_id nulls last, created_at
+    limit 1`;
+  if (!app) return null;
+  if (!temAppDoFacebook(app)) {
+    return { erro: 'Para conectar pelo Facebook/BM, cadastre na página API Meta o ID e a chave secreta do APP DA META (developers.facebook.com → seu app → Configurações do app → Básico) — não os do Instagram.' };
+  }
+  return { id: app.id, appId: app.appId, appSecret: decrypt(app.appSecret), configId: app.fbLoginConfigId || '' };
+}
+
+module.exports = { listar, criar, atualizar, definirPadrao, remover, credenciais, credenciaisDoFacebook, temAppDoFacebook, findById: base.findById };

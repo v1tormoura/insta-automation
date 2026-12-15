@@ -12,6 +12,7 @@ import ChipDeCota from '../components/ChipDeCota';
 import Toast from '../components/Toast';
 import ConfirmModal from '../components/ConfirmModal';
 import PortalModal from '../components/PortalModal';
+import ConectarPeloBM from '../components/ConectarPeloBM';
 import PageShell from '../components/PageShell';
 import { EsqueletoLista } from '../components/Estados';
 import './Accounts.css';
@@ -36,6 +37,8 @@ const IcoWave    = () => <svg width="13" height="13" viewBox="0 0 24 24" fill="n
 const IcoWifi    = () => <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M10.28 16.17a6 6 0 0 1 3.44 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>;
 const IcoCopy    = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>;
 const IcoConvite = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>;
+/* Maleta: o Business Manager (portfólio empresarial). */
+const IcoBM = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 13h20"/></svg>;
 
 const PAGE_ICON = (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -96,6 +99,7 @@ export default function Accounts() {
   const [janelaOAuth,    setJanelaOAuth]    = useState(null); // { aberta, url, conectadas: [] }
   /* Convites de testador do app. */
   const [conviteModal,   setConviteModal]   = useState(false);
+  const [bmAberto,       setBmAberto]       = useState(false);
   const [conviteArroba,  setConviteArroba]  = useState('');
   const [convites,       setConvites]       = useState([]);
   const [convitePainel,  setConvitePainel]  = useState({ appId: '', url: null });
@@ -227,6 +231,10 @@ export default function Accounts() {
       showToast('success', 'Conta conectada!', `@${uname} adicionada via Meta API`);
       loadAccounts();
 
+    }
+    else if (oauth === 'facebook') {
+      showToast('success', 'Contas do Facebook / BM', params.get('msg') || 'Conexão concluída');
+      loadAccounts();
     }
     else if (oauth === 'error') { showToast('error', 'Erro na conexão', params.get('msg') || 'Falha no OAuth'); }
     window.history.replaceState({}, '', '/accounts');
@@ -598,6 +606,12 @@ export default function Accounts() {
   return (
     <>
       <Toast toast={toast} onClose={() => setToast(null)} />
+      <ConectarPeloBM
+        aberto={bmAberto}
+        aoFechar={() => setBmAberto(false)}
+        metaAppId={selectedAppId || null}
+        aoConectar={msg => { loadAccounts(); if (msg) showToast('success', 'Contas do Facebook / BM', msg); }}
+      />
       <ConfirmModal
         open={deleteModal}
         title="Excluir conta"
@@ -647,6 +661,12 @@ export default function Accounts() {
                   e um ícone sozinho no meio de uma faixa larga não se lê como
                   botão. O rótulo aparece só nessa largura. */}
               <span className="so-no-celular">{linkCopiado ? 'Link copiado' : 'Copiar link'}</span>
+            </button>
+
+            {/* Todas as contas das Páginas do BM de uma vez (Login do
+                Facebook ou token do usuário do sistema). */}
+            <button onClick={() => setBmAberto(true)} className="btn-ghost">
+              <IcoBM /> Conectar pelo BM
             </button>
 
             <button onClick={() => { setConviteModal(true); setConviteErro(''); setConviteArroba(''); carregarConvites(); }}
