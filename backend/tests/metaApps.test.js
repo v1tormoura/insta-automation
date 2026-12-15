@@ -134,6 +134,10 @@ describe('a rota de cadastro', () => {
   test('quem não é admin vê o ID do Instagram, que é o que o login usa', async () => {
     await metaApps.criar({ name: 'Antigo', appId: '111', appSecret: 's', instagramAppId: '222', instagramAppSecret: 'si' });
     const r = await chamarRota(rotas, 'get', '/', { user: { id: banco.DONO_ID, papel: 'usuario' } });
-    expect(r.corpo[0]).toEqual({ id: expect.any(String), name: 'Antigo', appId: '222', clientIdDoLogin: '222', isDefault: true });
+    expect(r.corpo[0]).toEqual({
+      id: expect.any(String), name: 'Antigo', appId: '222', clientIdDoLogin: '222', isDefault: true,
+      // Conectar pelo Facebook/BM sai pelo app da Meta (111), não pelo do Instagram.
+      temAppDoFacebook: true, fbAppId: '111',
+    });
   });
 });

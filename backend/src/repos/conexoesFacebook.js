@@ -48,8 +48,11 @@ async function salvar({ usuarioId, metaAppId, tipo, fbId, nome, token, expiraEm 
 
 async function listar(usuarioId) {
   const linhas = await sql`
-    select c.*, (select count(*) from accounts a where a.conexao_facebook_id = c.id)::int as n_contas
-    from conexoes_facebook c where c.usuario_id = ${usuarioId}
+    select c.*, (select count(*) from accounts a where a.conexao_facebook_id = c.id)::int as n_contas,
+           m.name as app_nome
+    from conexoes_facebook c
+    left join meta_apps m on m.id = c.meta_app_id
+    where c.usuario_id = ${usuarioId}
     order by c.created_at`;
   return linhas.map(({ nContas, ...c }) => paraApi(ler(c), nContas));
 }

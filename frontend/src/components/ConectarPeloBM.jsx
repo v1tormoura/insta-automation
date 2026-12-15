@@ -86,8 +86,16 @@ function Resumo({ resumo }) {
   );
 }
 
-export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, metaAppId = null }) {
+/** O app que a janela abre escolhido: o da tela de Contas, senão o padrão — desde que sirva para o Facebook. */
+function appInicial(apps, preferido) {
+  const servem = apps.filter(a => a.temAppDoFacebook);
+  return (servem.find(a => a.id === preferido) || servem.find(a => a.isDefault) || servem[0] || null)?.id || '';
+}
+
+export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, apps = [], metaAppIdPreferido = null }) {
   const [aba, setAba] = useState('facebook');
+  const [metaAppId, setMetaAppId] = useState('');
+  const [redirectUri, setRedirectUri] = useState('');
   const [conexoes, setConexoes] = useState([]);
   const [token, setToken] = useState('');
   const [previa, setPrevia] = useState(null);
@@ -104,7 +112,13 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, metaAppId
     if (!aberto) return;
     setErro(''); setResumo(null);
     carregarConexoes();
+    api.get('/meta-apps/config').then(r => setRedirectUri(r.data?.redirectUri || '')).catch(() => {});
   }, [aberto, carregarConexoes]);
+
+  /* Ao abrir (ou quando a lista de apps chega), escolhe o app inicial. */
+  useEffect(() => {
+    if (aberto) setMetaAppId(atual => (apps.some(a => a.id === atual && a.temAppDoFacebook) ? atual : appInicial(apps, metaAppIdPreferido)));
+  }, [aberto, apps, metaAppIdPreferido]);
 
   useEffect(() => {
     if (!aberto) return undefined;
@@ -178,7 +192,35 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, metaAppId
             style={{ background: 'none', border: 'none', color: 'var(--mf-text-3)', fontSize: 'var(--mf-t-h1)', cursor: 'pointer', lineHeight: 1 }}>×</button>
         </div>
 
-        <div role="tablist" style={{ display: 'flex', gap: 6, padding: 4, margin: '16px 0 14px', ...estilo.caixa, background: 'var(--mf-surface-2)' }}>
+        {/* Qual app da Meta faz a conexão. Cada app tem a própria lista de
+            endereços de retorno no Login do Facebook — o escolhido aqui é o
+            que precisa ter o endereço do painel cadastrado. */}
+        <div style={{ marginTop: 16 }}>
+          <label htmlFor="bm-app" style={estilo.rotulo}>App da Meta usado na conexão</label>
+          {apps.length ? (
+            <select id="bm-app" value={metaAppId} disabled={!!ocupado}
+              onChange={e => { setMetaAppId(e.target.value); setPrevia(null); setErro(''); }}
+              style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: 'var(--mf-r-md)',
+                border: '1px solid var(--mf-border)', background: 'var(--mf-surface-2)', color: 'var(--mf-text)', fontSize: 'var(--mf-t-sm)' }}>
+              {!metaAppId && <option value="">Nenhum app pronto para o Facebook</option>}
+              {apps.map(a => (
+                <option key={a.id} value={a.id} disabled={!a.temAppDoFacebook}>
+                  {a.name}{a.isDefault ? ' (padrão)' : ''}{a.fbAppId ? ` — ID ${a.fbAppId}` : ' — falta o ID e a chave do app da Meta'}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div style={{ ...estilo.texto, color: 'var(--mf-warning-500)' }}>Nenhum App Meta cadastrado — cadastre na página API Meta.</div>
+          )}
+          {metaAppId && redirectUri && (
+            <div style={{ ...estilo.texto, fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', marginTop: 6 }}>
+              No painel da Meta, este app precisa ter <code style={{ fontFamily: 'var(--mf-mono)', color: 'var(--mf-text-2)' }}>{redirectUri}</code> em
+              Login do Facebook → Configurações → URIs de redirecionamento do OAuth válidos.
+            </div>
+          )}
+        </div>
+
+        <div role="tablist" style={{ display: 'flex', gap: 6, padding: 4, margin: '14px 0 14px', ...estilo.caixa, background: 'var(--mf-surface-2)' }}>
           <Aba ativa={aba === 'facebook'} onClick={() => setAba('facebook')}>Entrar com o Facebook (recomendado)</Aba>
           <Aba ativa={aba === 'token'} onClick={() => setAba('token')}>Token do BM</Aba>
         </div>
@@ -198,7 +240,7 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, metaAppId
                 border: '1px solid var(--mf-border)', background: 'var(--mf-surface-2)', color: 'var(--mf-text)',
                 fontFamily: 'var(--mf-mono)', fontSize: 'var(--mf-t-xs)', outline: 'none', wordBreak: 'break-all' }} />
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
-              <button className="btn-primary" onClick={buscarPrevia} disabled={!token.trim() || !!ocupado}>
+              <button className="btn-primary" onClick={buscarPrevia} disabled={!token.trim() || !!ocupado || !metaAppId}>
                 {ocupado === 'previa' ? <span className="mf-spin" /> : null} Buscar contas do BM
               </button>
             </div>
@@ -266,7 +308,7 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, metaAppId
               ou na hora com "Buscar contas novas". O acesso vale <strong>60 dias</strong>; depois, é só entrar de novo por aqui.
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button className="btn-primary" onClick={entrarComFacebook} disabled={!!ocupado}>
+              <button className="btn-primary" onClick={entrarComFacebook} disabled={!!ocupado || !metaAppId}>
                 {ocupado === 'login' ? <span className="mf-spin" /> : null} Entrar com o Facebook
               </button>
             </div>
@@ -290,7 +332,7 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, metaAppId
                   <span style={{ flex: '1 1 220px', minWidth: 0 }}>
                     <span className="mf-trunc" style={{ display: 'block', fontSize: 'var(--mf-t-sm)', fontWeight: 700, color: 'var(--mf-text)' }}>{c.nome || rotuloTipo(c.tipo)}</span>
                     <span style={{ display: 'block', fontSize: 'var(--mf-t-nano)', color: c.ultimoErro ? 'var(--mf-danger-500)' : 'var(--mf-text-3)' }}>
-                      {rotuloTipo(c.tipo)} · {c.contas} conta{c.contas === 1 ? '' : 's'} · {validade(c.expiraEm)}
+                      {rotuloTipo(c.tipo)}{c.appNome ? ` · app ${c.appNome}` : ''} · {c.contas} conta{c.contas === 1 ? '' : 's'} · {validade(c.expiraEm)}
                       {c.ultimaBusca ? ` · última busca ${quando(c.ultimaBusca)}` : ''}
                       {c.ultimoErro ? ` · ${c.ultimoErro}` : ''}
                     </span>

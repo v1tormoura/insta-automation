@@ -17,6 +17,10 @@ router.get('/', async (req, res) => {
     appId: app.clientIdDoLogin,
     clientIdDoLogin: app.clientIdDoLogin,
     isDefault: app.id === padrao?.id,
+    /* Conectar pelo Facebook/BM usa o app da Meta: a janela mostra quais
+       apps servem para isso e com qual ID o login vai sair. */
+    temAppDoFacebook: !!app.temAppDoFacebook,
+    fbAppId: app.temAppDoFacebook ? app.appId : '',
   })));
 });
 

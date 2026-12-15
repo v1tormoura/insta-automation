@@ -609,7 +609,8 @@ export default function Accounts() {
       <ConectarPeloBM
         aberto={bmAberto}
         aoFechar={() => setBmAberto(false)}
-        metaAppId={selectedAppId || null}
+        apps={metaApps}
+        metaAppIdPreferido={selectedAppId || null}
         aoConectar={msg => { loadAccounts(); if (msg) showToast('success', 'Contas do Facebook / BM', msg); }}
       />
       <ConfirmModal

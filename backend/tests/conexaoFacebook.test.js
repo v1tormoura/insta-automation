@@ -128,6 +128,20 @@ describe('URL do Login do Facebook', () => {
     expect(u.searchParams.get('scope')).toBeNull();
   });
 
+  test('com dois apps, usa o escolhido — não o padrão — no login e na conexão guardada', async () => {
+    await appComFacebook(); // o primeiro vira o padrão
+    const outro = await metaApps.criar({ name: 'Automação', appId: '555', appSecret: 'segredo-555' }, banco.DONO_ID);
+    const u = new URL((await fb.urlDeAutorizacao({ metaAppId: outro.id, usuarioId: banco.DONO_ID })).url);
+    expect(u.searchParams.get('client_id')).toBe('555');
+    expect(conexao.lerState(u.searchParams.get('state'))).toMatchObject({ alvo: 'facebook', metaAppId: outro.id });
+
+    await fb.conectarPorToken('EAAsistema', banco.DONO_ID, { metaAppId: outro.id });
+    const [c] = await conexoes.listar(banco.DONO_ID);
+    expect(c).toMatchObject({ metaAppId: outro.id, appNome: 'Automação' });
+    const contas = await banco.sql`select distinct meta_app_id from accounts`;
+    expect(contas.map(x => x.metaAppId)).toEqual([outro.id]);
+  });
+
   test('cadastro só com o par do Instagram: explica que falta o app da Meta', async () => {
     await metaApps.criar({ name: 'Só IG', appId: '777', appSecret: 's', instagramAppId: '777', instagramAppSecret: 's' }, banco.DONO_ID);
     await expect(fb.urlDeAutorizacao({ usuarioId: banco.DONO_ID })).rejects.toThrow(/APP DA META/);
