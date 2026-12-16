@@ -1,0 +1,182 @@
+'use strict';
+
+/**
+ * Publica UM post em UMA conta conectada por senha (instagrapi) — o mesmo
+ * contrato de services/publicar.js (`publicar(conta, post)` →
+ * `{mediaId, permalink}`), para o worker chamar um ou outro sem saber qual é.
+ *
+ * As diferenças do caminho oficial:
+ *   - a mídia vai por CAMINHO de arquivo (o instagrapi-service lê do mesmo
+ *     volume de uploads), nunca por URL;
+ *   - a sessão (cookies/tokens do instagrapi) é carregada sob demanda se o
+ *     serviço Python tiver reiniciado, e a versão mais nova dela é salva de
+ *     volta depois de cada chamada — ela muda com o tempo;
+ *   - erro de sessão marca a conta para reconectar com a senha (nunca tenta
+ *     renovar sozinho: não há como, sem a senha guardada).
+ *
+ * A legenda e o preparo de mídia (metadados limpos, formato de Reel) são os
+ * MESMOS do caminho oficial — reaproveitados daqui, não reinventados.
+ */
+
+const fs = require('fs');
+const path = require('path');
+const accounts = require('../repos/accounts');
+const instagrapi = require('./instagrapiAPI');
+const { midiaLocal } = require('./publicar');
+const { jpegParaInstagram, isVideo, convertToReelFormat } = require('./videoProcessor');
+const { resolverLegenda } = require('./variarLegenda');
+const { limitarHashtags } = require('./limiteDeHashtags');
+
+const RAIZ_UPLOADS = path.resolve(__dirname, '../../uploads');
+
+function absoluto(caminho) {
+  return path.isAbsolute(caminho) ? caminho : path.join(RAIZ_UPLOADS, caminho);
+}
+
+function apagar(arquivos) {
+  for (const a of arquivos) { try { fs.unlinkSync(absoluto(a)); } catch { /* já saiu */ } }
+}
+
+function sessaoDaConta(conta) {
+  try { return JSON.parse(conta.instagrapiSettings || '{}'); } catch { return {}; }
+}
+
+/** Garante a sessão carregada no serviço Python antes de usar; nunca refaz o login sozinho. */
+async function garantirSessao(conta) {
+  if (!conta.instagrapiSettings) {
+    throw Object.assign(new Error(`@${conta.username} não está conectada por senha — conecte de novo em Contas`), { code: 'SEM_SESSAO' });
+  }
+  const status = await instagrapi.statusDaSessao(conta.id).catch(() => null);
+  if (!status?.loaded) {
+    await instagrapi.carregarSessao(conta.id, sessaoDaConta(conta), conta.instagrapiProxy || undefined);
+  }
+}
+
+/** Guarda a sessão atualizada que cada chamada devolve — ela muda com o tempo. */
+async function salvarSessao(conta, settings) {
+  if (!settings) return;
+  await accounts.update(conta.id, { instagrapiSettings: settings }).catch(() => {});
+}
+
+/** Erro do serviço → o que a conta precisa mostrar, e se marca a conta para reconectar. */
+async function tratarErro(conta, err, acao) {
+  const mensagens = {
+    SESSION_EXPIRED: 'A sessão expirou — conecte de novo com a senha em Contas.',
+    CHALLENGE_REQUIRED: 'O Instagram pediu verificação nesta conta — conecte de novo com a senha em Contas.',
+    BAD_PASSWORD: 'O Instagram não reconhece mais esta sessão — conecte de novo com a senha em Contas.',
+    ACTION_BLOCKED: 'O Instagram bloqueou esta ação nesta conta.',
+    RATE_LIMITED: 'O Instagram pediu para esperar antes de publicar de novo nesta conta.',
+  };
+  const msg = mensagens[err?.code];
+  if (msg && err.code !== 'ACTION_BLOCKED' && err.code !== 'RATE_LIMITED') {
+    await accounts.update(conta.id, { healthStatus: 'token_invalido', lastError: msg }).catch(() => {});
+  }
+  // O código original (RATE_LIMITED, NETWORK, ...) segue no erro — é o que
+  // decide, em quem chama (worker.js), se vale tentar de novo mais tarde.
+  throw Object.assign(new Error(msg || err?.message || `Não foi possível ${acao} (instagrapi)`), { code: err?.code });
+}
+
+/** O vídeo preparado como Reel, metadados limpos — mesmo pipeline do caminho oficial. */
+async function videoDoReel(post, gerados) {
+  const video = await convertToReelFormat(absoluto(post.media), { limparMetadados: true });
+  gerados.push(video);
+  return absoluto(video);
+}
+
+async function reel(conta, post, legenda, gerados) {
+  if (legenda.length > 2200) {
+    throw new Error('A legenda do Reel ultrapassa o limite de 2.200 caracteres. Reduza o texto ou o sufixo antes de enviar.');
+  }
+  let capaAbs = null;
+  if (post.cover && fs.existsSync(absoluto(post.cover))) {
+    try {
+      const capa = await jpegParaInstagram(absoluto(post.cover), 'story', { limparMetadados: true });
+      gerados.push(capa);
+      capaAbs = absoluto(capa);
+    } catch { /* capa é só um enfeite — sem ela, publica mesmo assim */ }
+  }
+  const videoAbs = await videoDoReel(post, gerados);
+  await garantirSessao(conta);
+  try {
+    const r = await instagrapi.publicarReel(conta.id, videoAbs, legenda, capaAbs);
+    await salvarSessao(conta, r.settings);
+    return { mediaId: r.media_id, permalink: null };
+  } catch (err) {
+    await tratarErro(conta, err, 'publicar o Reel');
+  }
+}
+
+async function imagem(conta, post, legenda, gerados) {
+  const jpeg = await jpegParaInstagram(absoluto(post.media), 'feed', { limparMetadados: true });
+  gerados.push(jpeg);
+  await garantirSessao(conta);
+  try {
+    const r = await instagrapi.publicarPost(conta.id, absoluto(jpeg), legenda);
+    await salvarSessao(conta, r.settings);
+    return { mediaId: r.media_id, permalink: null };
+  } catch (err) {
+    await tratarErro(conta, err, 'publicar a foto');
+  }
+}
+
+async function story(conta, s, gerados) {
+  const origem = await midiaLocal(s.media);
+  if (origem.temporario) gerados.push(origem.caminho);
+  let arquivo = origem.caminho;
+  if (s.textoLivre) {
+    const { queimarTexto } = require('./textoNoStory');
+    const r = await queimarTexto(absoluto(arquivo), s.textoLivre);
+    if (r.queimado) { arquivo = r.caminho; gerados.push(arquivo); }
+  }
+  const preparado = isVideo(arquivo)
+    ? await convertToReelFormat(absoluto(arquivo), { limparMetadados: true })
+    : await jpegParaInstagram(absoluto(arquivo), 'story', { limparMetadados: true });
+  gerados.push(preparado);
+  await garantirSessao(conta);
+  try {
+    const r = await instagrapi.publicarStory(conta.id, absoluto(preparado));
+    await salvarSessao(conta, r.settings);
+    return { mediaId: r.media_id, permalink: null };
+  } catch (err) {
+    await tratarErro(conta, err, 'publicar o story');
+  }
+}
+
+/**
+ * Publica o post nesta conta.
+ * @returns {Promise<{mediaId: string|null, permalink: string|null}>}
+ */
+async function publicar(conta, post) {
+  const local = String(post.media || '');
+  if (local && !/^https?:\/\//i.test(local) && !fs.existsSync(absoluto(local))) {
+    throw Object.assign(new Error('O arquivo desta mídia foi apagado do servidor (Biblioteca) antes de esta conta publicar — envie de novo'), { code: 'MIDIA_APAGADA' });
+  }
+  const gerados = [];
+  try {
+    const tipo = post.postType || 'reel';
+    if (tipo === 'story') return await story(conta, { media: post.media, id: post.id, textoLivre: post.textoLivre }, gerados);
+
+    const { legenda, total, cortadas } = limitarHashtags(resolverLegenda(post.caption || '', `${post.id}:${conta.id}`));
+    console.log(`📝 [Publicar/senha] @${conta.username} — legenda: ${legenda.length} caracteres, ${total} hashtag(s)${cortadas ? ` (${cortadas} cortada(s))` : ''}`);
+    const r = isVideo(post.media)
+      ? await reel(conta, post, legenda, gerados)
+      : await imagem(conta, post, legenda, gerados);
+    return cortadas ? { ...r, hashtagsCortadas: cortadas } : r;
+  } finally {
+    apagar(gerados);
+  }
+}
+
+/** Comentário fixado após a publicação, no mesmo lugar que o caminho oficial usa. */
+async function comentar(conta, mediaId, texto) {
+  await garantirSessao(conta);
+  try {
+    const r = await instagrapi.comentar(conta.id, mediaId, texto);
+    await salvarSessao(conta, r.settings);
+    return r.comment_id || '';
+  } catch (err) {
+    await tratarErro(conta, err, 'comentar');
+  }
+}
+
+module.exports = { publicar, comentar, _garantirSessao: garantirSessao };

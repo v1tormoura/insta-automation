@@ -104,8 +104,9 @@ describe('todos os caminhos de publicação passam por aqui', () => {
     expect(trecho.indexOf('} finally {')).toBeLessThan(trecho.indexOf('apagar(gerados)'));
   });
 
-  test('Postar e Loop usam o mesmo publicador', () => {
-    expect(worker).toContain('await publicar(conta, postDaConta);');
+  test('Postar e Loop usam o mesmo publicador (oficial ou por senha, pelo provider da conta)', () => {
+    expect(worker).toContain("conta.provider === 'instagrapi' ? publicarInstagrapi.publicar : publicar");
+    expect(worker).toContain('await publicarNesteProvider(conta, postDaConta);');
   });
 });
 

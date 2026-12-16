@@ -21,19 +21,35 @@ function ler(row) {
   if (!row) return row;
   let accessToken = row.accessToken;
   try { accessToken = decrypt(accessToken); } catch { accessToken = ''; }
-  return { ...row, accessToken };
+  let instagrapiSettings = row.instagrapiSettings;
+  try { instagrapiSettings = decrypt(instagrapiSettings); } catch { instagrapiSettings = ''; }
+  let instagrapiProxy = row.instagrapiProxy;
+  try { instagrapiProxy = decrypt(instagrapiProxy); } catch { instagrapiProxy = ''; }
+  return { ...row, accessToken, instagrapiSettings, instagrapiProxy };
 }
 
+/** `instagrapiSettings` chega como objeto (a sessão devolvida pelo Python) e sai como texto cifrado. */
 function paraGravar(campos) {
-  if (!campos || campos.accessToken === undefined) return campos;
-  return { ...campos, accessToken: campos.accessToken ? encrypt(campos.accessToken) : '' };
+  if (!campos) return campos;
+  const out = { ...campos };
+  if (out.accessToken !== undefined) out.accessToken = out.accessToken ? encrypt(out.accessToken) : '';
+  if (out.instagrapiSettings !== undefined) {
+    const texto = typeof out.instagrapiSettings === 'string' ? out.instagrapiSettings : JSON.stringify(out.instagrapiSettings || {});
+    out.instagrapiSettings = texto && texto !== '{}' ? encrypt(texto) : '';
+  }
+  if (out.instagrapiProxy !== undefined) out.instagrapiProxy = out.instagrapiProxy ? encrypt(out.instagrapiProxy) : '';
+  return out;
 }
 
-/** A conta como o painel a recebe: sem o token, com o que ele precisa saber dele. */
+/** A conta como o painel a recebe: sem os segredos, com o que ele precisa saber dela. */
 function paraApi(conta) {
   if (!conta) return conta;
-  const { accessToken, ...resto } = conta;
-  return { ...resto, hasApiToken: !!(accessToken && conta.igUserId) };
+  const { accessToken, instagrapiSettings, instagrapiProxy, ...resto } = conta;
+  return {
+    ...resto,
+    hasApiToken: !!((accessToken || instagrapiSettings) && conta.igUserId),
+    temProxy: !!instagrapiProxy,
+  };
 }
 
 async function findById(id, db) { return ler(await base.findById(id, db)); }

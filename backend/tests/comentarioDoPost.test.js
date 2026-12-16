@@ -201,7 +201,7 @@ describe('a ligação com o worker', () => {
   test('nova tentativa só quando a Meta respondeu com erro, no máximo 3, e o motivo vai para o post', () => {
     expect(worker).toContain('const TENTATIVAS_DO_COMENTARIO = 3;');
     const trecho = worker.slice(worker.indexOf('async function processarComentarioFixado'));
-    expect(trecho).toMatch(/respondeu && !daConta && tentativa < TENTATIVAS_DO_COMENTARIO/);
+    expect(trecho).toMatch(/podeTentarDeNovo && tentativa < TENTATIVAS_DO_COMENTARIO/);
     expect(trecho).toContain('comentário não saiu');
   });
 

@@ -101,6 +101,7 @@ app.use('/jobs',          auth, require('./routes/jobRoutes'));
 app.use('/funil',         auth, funilRotas.painel);
 app.use('/presell',       auth, presellRotas.painel);
 app.use('/meta-apps',     auth, require('./routes/metaAppRoutes'));
+app.use('/instagrapi',    auth, require('./routes/instagrapiRoutes'));
 app.use('/convites',      auth, require('./routes/convitesRoutes'));
 app.use('/usuarios',      auth, auth.soAdmin, require('./routes/usuariosRoutes'));
 app.use('/preparos',      auth, require('./routes/preparosRoutes'));

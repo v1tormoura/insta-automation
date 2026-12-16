@@ -18,6 +18,7 @@ const { accounts, jobs, posts } = require('./repos');
 const fila = require('./queue');
 const { broadcast } = require('./events/broadcaster');
 const { publicar } = require('./services/publicar');
+const publicarInstagrapi = require('./services/publicarInstagrapi');
 const graph = require('./services/instagramAPI');
 const contas = require('./services/contas');
 const cotaDaApi = require('./services/cotaDaApi');
@@ -146,7 +147,8 @@ async function publicarNaConta(contaAlvo, post, { respeitarRitmo = true } = {}) 
   try {
     const postDaConta = tipo === 'story' ? post : require('./services/capaPorConta').aplicar(post, conta);
     console.log(`[Publicar] @${conta.username} — ${tipo} ${post.media}`);
-    const { mediaId, permalink, semLegenda, legendaNaoVerificada, hashtagsCortadas } = await publicar(conta, postDaConta);
+    const publicarNesteProvider = conta.provider === 'instagrapi' ? publicarInstagrapi.publicar : publicar;
+    const { mediaId, permalink, semLegenda, legendaNaoVerificada, hashtagsCortadas } = await publicarNesteProvider(conta, postDaConta);
 
     await accounts.update(conta.id, {
       postsToday: (conta.postsToday || 0) + 1, lastPostDate: new Date(), lastPostAt: new Date(),
@@ -532,13 +534,21 @@ async function anotarNoPost(postId, texto) {
 async function processarComentarioFixado({ accountId, mediaId, texto, postId = null, tentativa = 1 }) {
   const conta = await accounts.findById(accountId);
   if (!conta) return;
+  const viaSenha = conta.provider === 'instagrapi';
   try {
-    await graph.comentar(conta, mediaId, texto);
+    if (viaSenha) await publicarInstagrapi.comentar(conta, mediaId, texto);
+    else await graph.comentar(conta, mediaId, texto);
     console.log(`💬 [Comentário] @${conta.username}: publicado${tentativa > 1 ? ` (tentativa ${tentativa})` : ''}`);
   } catch (err) {
-    const respondeu = err instanceof graph.GraphError;
-    const daConta = !!contas.classificarErro(err);
-    if (respondeu && !daConta && tentativa < TENTATIVAS_DO_COMENTARIO) {
+    // Instagrapi: só tenta de novo em erro claramente passageiro (rede, "espere
+    // um pouco") — os outros (sessão expirada, ação bloqueada, sem sessão) não
+    // se resolvem tentando de novo. Oficial: tenta de novo quando a Meta
+    // respondeu com algo que não é da saúde da conta (classificarErro
+    // devolveria null).
+    const podeTentarDeNovo = viaSenha
+      ? ['RATE_LIMITED', 'NETWORK'].includes(err?.code)
+      : (err instanceof graph.GraphError) && !contas.classificarErro(err);
+    if (podeTentarDeNovo && tentativa < TENTATIVAS_DO_COMENTARIO) {
       console.log(`↻ [Comentário] @${conta.username}: ${err.message} — nova tentativa em ${2 * tentativa} min`);
       await fila.enfileirar('comentario_fixado', { accountId, mediaId, texto, postId, tentativa: tentativa + 1 }, { atrasoMs: 2 * tentativa * 60_000 });
       return;

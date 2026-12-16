@@ -32,13 +32,26 @@ services:
       # do .env (o Supabase antigo fica ignorado). O backend detecta "@db" como
       # local e dispensa SSL automaticamente.
       DATABASE_URL: postgresql://postgres:${DB_PASSWORD:?defina DB_PASSWORD no .env}@db:5432/insta
+      # Conectar contas por senha (instagrapi) — opcional, ao lado da API
+      # oficial. Sem INSTAGRAPI_TOKEN no .env, o serviço ainda sobe, mas
+      # qualquer chamada é recusada (401) — gere um com
+      # `openssl rand -hex 32` e ponha em .env antes de usar esse caminho.
+      INSTAGRAPI_SERVICE_URL: http://instagrapi:8000
+      INSTAGRAPI_TOKEN: ${INSTAGRAPI_TOKEN:-}
     volumes:
-      # Biblioteca de mídia e arquivos processados. A Meta baixa daqui.
+      # Biblioteca de mídia e arquivos processados. A Meta baixa daqui, e o
+      # instagrapi-service LÊ os mesmos arquivos (mesmo volume, mesmo caminho
+      # — é o que faz um caminho de arquivo que o Node calcula servir para os
+      # dois containers sem tradução).
       - uploads:/app/uploads
     # Só no localhost do servidor, para diagnóstico (curl). O público entra pelo web.
     # APP_PORT muda a porta local quando a 3000 já está em uso.
     ports:
       - "127.0.0.1:${APP_PORT:-3000}:3000"
+    # Só espera o banco — instagrapi-service é opcional e o backend já
+    # degrada sozinho (mensagem clara) se ele não estiver no ar; condicionar
+    # a subida do app inteiro a um build/serviço extra seria trocar
+    # confiabilidade por uma funcionalidade que a maioria não usa.
     depends_on:
       db:
         condition: service_healthy
@@ -57,6 +70,23 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  instagrapi:
+    <<: *log
+    build: ./instagrapi-service
+    restart: unless-stopped
+    environment:
+      INSTAGRAPI_TOKEN: ${INSTAGRAPI_TOKEN:-}
+    volumes:
+      - uploads:/app/uploads
+    # Sem porta publicada: só o `app` fala com ele, pela rede interna do
+    # compose (http://instagrapi:8000) — nunca exposto fora da VPS.
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
   web:
     <<: *log

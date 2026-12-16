@@ -13,6 +13,7 @@ import Toast from '../components/Toast';
 import ConfirmModal from '../components/ConfirmModal';
 import PortalModal from '../components/PortalModal';
 import ConectarPeloBM from '../components/ConectarPeloBM';
+import ConectarComSenha from '../components/ConectarComSenha';
 import PageShell from '../components/PageShell';
 import { EsqueletoLista } from '../components/Estados';
 import './Accounts.css';
@@ -39,6 +40,8 @@ const IcoCopy    = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="n
 const IcoConvite = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>;
 /* Maleta: o Business Manager (portfólio empresarial). */
 const IcoBM = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 13h20"/></svg>;
+/* Cadeado: entrar com usuário e senha. */
+const IcoSenha = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>;
 
 const PAGE_ICON = (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -100,6 +103,8 @@ export default function Accounts() {
   /* Convites de testador do app. */
   const [conviteModal,   setConviteModal]   = useState(false);
   const [bmAberto,       setBmAberto]       = useState(false);
+  const [senhaAberto,    setSenhaAberto]    = useState(false);
+  const [senhaConta,     setSenhaConta]     = useState(null);
   const [conviteArroba,  setConviteArroba]  = useState('');
   const [convites,       setConvites]       = useState([]);
   const [convitePainel,  setConvitePainel]  = useState({ appId: '', url: null });
@@ -239,6 +244,12 @@ export default function Accounts() {
     else if (oauth === 'error') { showToast('error', 'Erro na conexão', params.get('msg') || 'Falha no OAuth'); }
     window.history.replaceState({}, '', '/accounts');
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- roda só quando estes mudam, de propósito
+
+  /** Reconectar/editar: pela API oficial (OAuth) ou, se foi assim que a conta entrou, com a senha. */
+  function reconectar(account) {
+    if (account?.provider === 'instagrapi') { setSenhaConta(account); setSenhaAberto(true); return; }
+    openOAuthConnect(account);
+  }
 
   async function openOAuthConnect(account) {
     /* Sem App Meta cadastrado o servidor recusa o /oauth/url, e antes disso o
@@ -613,6 +624,12 @@ export default function Accounts() {
         metaAppIdPreferido={selectedAppId || null}
         aoConectar={msg => { loadAccounts(); if (msg) showToast('success', 'Contas do Facebook / BM', msg); }}
       />
+      <ConectarComSenha
+        aberto={senhaAberto}
+        aoFechar={() => setSenhaAberto(false)}
+        conta={senhaConta}
+        aoConectar={msg => { loadAccounts(); if (msg) showToast('success', 'Conectada por senha', msg); }}
+      />
       <ConfirmModal
         open={deleteModal}
         title="Excluir conta"
@@ -668,6 +685,12 @@ export default function Accounts() {
                 Facebook ou token do usuário do sistema). */}
             <button onClick={() => setBmAberto(true)} className="btn-ghost">
               <IcoBM /> Conectar pelo BM
+            </button>
+
+            {/* Caminho à parte, por usuário e senha — mais exposto a bloqueio
+                do Instagram do que os dois acima. Nunca é o padrão. */}
+            <button onClick={() => { setSenhaConta(null); setSenhaAberto(true); }} className="btn-ghost">
+              <IcoSenha /> Conectar com senha
             </button>
 
             <button onClick={() => { setConviteModal(true); setConviteErro(''); setConviteArroba(''); carregarConvites(); }}
@@ -901,7 +924,7 @@ export default function Accounts() {
                 onMouseLeave={e => { e.currentTarget.style.color='var(--mf-text-3)'; e.currentTarget.style.borderColor='var(--mf-border)'; }}
               ><IcoEye /> Ver</a>
 
-                <button onClick={() => openOAuthConnect(account)} disabled={isConnecting}
+                <button onClick={() => reconectar(account)} disabled={isConnecting}
                   style={{ flexGrow:1, minWidth:0, display:'flex', alignItems:'center', justifyContent:'center', gap:6, fontSize: 'var(--mf-t-xs)', fontWeight:700, padding:'4px 8px', borderRadius: 'var(--mf-r-sm)',
                     background:'color-mix(in oklch, var(--mf-mod-contas) 10%, transparent)', color:'var(--mf-mod, var(--mf-accent-500))', border:'1px solid color-mix(in oklch, var(--mf-mod-contas) 25%, transparent)', cursor:'pointer', whiteSpace:'nowrap', overflow:'hidden', transition:'all .15s' }}
                   onMouseEnter={e => e.currentTarget.style.background='color-mix(in oklch, var(--mf-mod-contas) 16%, transparent)'}
@@ -909,7 +932,7 @@ export default function Accounts() {
                 ><IcoPerson /> <span style={{ overflow:'hidden', textOverflow:'ellipsis' }}>{isConnecting ? '...' : 'Editar'}</span></button>
 
 
-              <button onClick={() => openOAuthConnect(account)} disabled={isConnecting}
+              <button onClick={() => reconectar(account)} disabled={isConnecting}
                 title={needsRecon ? 'Reconectar' : 'API ok'}
                 style={{ display:'flex', alignItems:'center', gap:4, fontSize: 'var(--mf-t-xs)', fontWeight:700, padding:'4px 8px', borderRadius: 'var(--mf-r-sm)', cursor:'pointer', whiteSpace:'nowrap', flexShrink:0, transition:'all .15s',
                   background: needsRecon ? 'color-mix(in oklch, var(--mf-danger-500) 12%, transparent)' : 'color-mix(in oklch, var(--mf-success-500) 10%, transparent)',
