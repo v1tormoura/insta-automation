@@ -146,6 +146,20 @@ describe('login', () => {
       .rejects.toThrow(/não é a sua senha/);
   });
 
+  test('código não reconhecido (UNKNOWN): mostra o texto real que o Instagram devolveu, não um genérico', async () => {
+    instagrapi.login.mockRejectedValue(Object.assign(
+      new Error('Suspicious login attempt blocked'), { code: 'UNKNOWN' },
+    ));
+    await expect(conexaoSenha.iniciarLogin({ usuarioId: banco.DONO_ID, username: 'f', password: 's' }))
+      .rejects.toThrow('Suspicious login attempt blocked');
+  });
+
+  test('código não reconhecido sem nenhuma mensagem: só aí cai no texto genérico', async () => {
+    instagrapi.login.mockRejectedValue(Object.assign(new Error(''), { code: 'UNKNOWN' }));
+    await expect(conexaoSenha.iniciarLogin({ usuarioId: banco.DONO_ID, username: 'f', password: 's' }))
+      .rejects.toThrow('O Instagram recusou o login.');
+  });
+
   test('conta conectada pela API oficial não aceita reconectar com senha', async () => {
     const conta = await banco.criarConta({ accessToken: 'tok', igUserId: '1', provider: 'oficial' });
     await expect(conexaoSenha.iniciarLogin({ usuarioId: banco.DONO_ID, username: 'f', password: 's', accountId: conta.id }))

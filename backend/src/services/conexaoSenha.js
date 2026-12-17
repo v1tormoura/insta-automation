@@ -89,8 +89,16 @@ const MENSAGENS = {
   UNKNOWN: 'O Instagram recusou o login.',
 };
 
+/**
+ * Para um código conhecido (BAD_PASSWORD, NEEDS_UPGRADE, ...) a explicação em
+ * português daqui vence — é mais clara que o texto técnico da biblioteca.
+ * Para UNKNOWN (nenhum código reconhecido bateu) é o oposto: o texto que o
+ * Instagram devolveu é a informação mais específica que existe, então ele
+ * vence; o texto genérico só aparece se nem isso vier.
+ */
 function mensagemDoErro(err) {
-  return MENSAGENS[err?.code] || err?.message || MENSAGENS.UNKNOWN;
+  if (err?.code && err.code !== 'UNKNOWN' && MENSAGENS[err.code]) return MENSAGENS[err.code];
+  return err?.message || MENSAGENS.UNKNOWN;
 }
 
 /** Depois de um login bem-sucedido: grava a sessão, o perfil e o avatar. */
