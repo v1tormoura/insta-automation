@@ -124,7 +124,10 @@ export default function ConectarComSenha({ aberto, aoFechar, aoConectar, conta =
                 <label htmlFor="senha-proxy" style={estilo.rotulo}>Proxy (opcional)</label>
                 <input id="senha-proxy" value={estado.proxy} spellCheck={false} autoComplete="off"
                   onChange={e => setEstado(s => ({ ...s, proxy: e.target.value }))}
-                  placeholder="http://usuario:senha@host:porta" style={{ ...estilo.campo, fontFamily: 'var(--mf-mono)', fontSize: 'var(--mf-t-xs)' }} />
+                  placeholder="host:porta:usuário:senha, ou uma URL" style={{ ...estilo.campo, fontFamily: 'var(--mf-mono)', fontSize: 'var(--mf-t-xs)' }} />
+                <p style={{ ...estilo.texto, fontSize: 'var(--mf-t-nano)', margin: '6px 0 0' }}>
+                  Cole do jeito que o provedor deu — <code>host:porta</code>, <code>host:porta:usuário:senha</code> ou uma URL (<code>http://</code>, <code>https://</code>, <code>socks5://</code>). O sistema reconhece o formato sozinho.
+                </p>
               </div>
             ) : (
               <button type="button" onClick={() => setMostrarProxy(true)}

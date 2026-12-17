@@ -77,6 +77,11 @@ services:
     restart: unless-stopped
     environment:
       INSTAGRAPI_TOKEN: ${INSTAGRAPI_TOKEN:-}
+      # Override do "perfil do app" que o login declara (ver .env.example) —
+      # vazio não muda nada; as três juntas, ou nenhuma.
+      IG_APP_VERSION: ${IG_APP_VERSION:-}
+      IG_VERSION_CODE: ${IG_VERSION_CODE:-}
+      IG_BLOKS_VERSIONING_ID: ${IG_BLOKS_VERSIONING_ID:-}
     volumes:
       - uploads:/app/uploads
     # Sem porta publicada: só o `app` fala com ele, pela rede interna do

@@ -95,6 +95,40 @@ def proxy_valido(url) -> str | None:
     return url
 
 
+# Override manual do "perfil do app" que o login declara ao Instagram
+# (app_version, version_code, bloks_versioning_id). A biblioteca já embute um
+# valor padrão e normalmente não precisa disto — mas o Instagram às vezes
+# deprecia esse valor antes de uma versão nova da biblioteca sair (histórico:
+# github.com/subzeroid/instagrapi, "Your version of Instagram is out of
+# date"/needs_upgrade; em 12/2026 havia um caso em aberto, sem correção
+# publicada, em TODA versão da biblioteca testada). Quando isso acontece, o
+# login falha com esse aviso ANTES de pedir senha — não é senha errada.
+#
+# Se/quando houver um valor atualizado confirmado (de uma versão nova da
+# biblioteca, ou extraído de um app Instagram real), coloque as TRÊS
+# variáveis — as três juntas, ou nenhuma:
+IG_APP_VERSION = os.environ.get('IG_APP_VERSION', '').strip()
+IG_VERSION_CODE = os.environ.get('IG_VERSION_CODE', '').strip()
+IG_BLOKS_VERSIONING_ID = os.environ.get('IG_BLOKS_VERSIONING_ID', '').strip()
+
+
+def _aplicar_app_version(client: Client) -> None:
+    valores = (IG_APP_VERSION, IG_VERSION_CODE, IG_BLOKS_VERSIONING_ID)
+    if not any(valores):
+        return
+    if not all(valores):
+        logger.warning(
+            "IG_APP_VERSION/IG_VERSION_CODE/IG_BLOKS_VERSIONING_ID: só parte das três está "
+            "definida — ignorando (as três juntas, ou nenhuma)."
+        )
+        return
+    client.set_app({
+        'app_version': IG_APP_VERSION,
+        'version_code': IG_VERSION_CODE,
+        'bloks_versioning_id': IG_BLOKS_VERSIONING_ID,
+    })
+
+
 def novo_client(proxy=None, settings=None) -> Client:
     client = Client()
     client.delay_range = [1, 3]          # pausa curta entre chamadas da mesma conta
@@ -104,6 +138,7 @@ def novo_client(proxy=None, settings=None) -> Client:
         client.set_country(PAIS)
         client.set_locale(IDIOMA)
         client.set_timezone_offset(FUSO_S)
+    _aplicar_app_version(client)
     if proxy:
         client.set_proxy(proxy)
     return client

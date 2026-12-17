@@ -30,11 +30,45 @@ const { broadcast } = require('../events/broadcaster');
 
 const PROXY_RE = /^(https?|socks5h?):\/\/\S+$/i;
 
+/**
+ * Formatos "crus" sem esquema, do jeito que a maioria dos provedores de
+ * proxy entrega: `host:porta` ou `host:porta:usuário:senha` (a ordem mais
+ * comum). A posição com só dígitos é a porta — é o que distingue dos
+ * provedores que invertem para `usuário:senha:host:porta`.
+ */
+function autoDetectarProxy(bruto) {
+  const partes = bruto.split(':').map(p => p.trim());
+  if (partes.length !== 2 && partes.length !== 4) return null;
+  const numero = i => /^\d{2,5}$/.test(partes[i]);
+
+  if (partes.length === 2) {
+    if (!numero(1)) return null; // host:porta
+    return `http://${partes[0]}:${partes[1]}`;
+  }
+  // 4 partes: descobre em qual posição está a porta.
+  if (numero(1)) { // host:porta:usuário:senha
+    const [host, porta, usuario, senha] = partes;
+    return `http://${encodeURIComponent(usuario)}:${encodeURIComponent(senha)}@${host}:${porta}`;
+  }
+  if (numero(3)) { // usuário:senha:host:porta
+    const [usuario, senha, host, porta] = partes;
+    return `http://${encodeURIComponent(usuario)}:${encodeURIComponent(senha)}@${host}:${porta}`;
+  }
+  return null;
+}
+
 function proxyValido(proxy) {
   const v = String(proxy || '').trim();
   if (!v) return null;
-  if (!PROXY_RE.test(v)) throw new Error('Proxy inválido — use http://, https:// ou socks5://');
-  return v;
+  if (PROXY_RE.test(v)) return v;
+  // Já tem usuário:senha mas faltou o esquema (`user:pass@host:porta`).
+  if (v.includes('@')) {
+    const comEsquema = `http://${v}`;
+    if (PROXY_RE.test(comEsquema)) return comEsquema;
+  }
+  const detectado = autoDetectarProxy(v);
+  if (detectado) return detectado;
+  throw new Error('Proxy inválido — cole no formato host:porta, host:porta:usuário:senha, ou uma URL (http://, https:// ou socks5://).');
 }
 
 /** A mensagem amigável para cada código de erro que o instagrapi-service devolve. */
@@ -47,6 +81,11 @@ const MENSAGENS = {
   ACTION_BLOCKED: 'O Instagram bloqueou esta ação nesta conta.',
   NETWORK: 'Não deu para falar com o Instagram agora — tente de novo em instantes.',
   SERVICE_UNREACHABLE: 'O serviço de conexão por senha não está disponível neste servidor.',
+  /* Não é a senha: a biblioteca usada aqui (instagrapi) declara ao Instagram
+     qual "versão do app" está entrando, e esse valor pode ficar desatualizado
+     antes de sair uma correção — aconteceu em dezembro/2026, sem previsão de
+     correção publicada. Acontece com a conta certa e a senha certa. */
+  NEEDS_UPGRADE: 'O Instagram recusou por uma versão desatualizada do aplicativo que esta conexão declara — não é a sua senha. É um problema atual da biblioteca usada aqui, sem correção publicada ainda; tente de novo mais tarde.',
   UNKNOWN: 'O Instagram recusou o login.',
 };
 
@@ -200,4 +239,4 @@ async function desconectar(usuarioId, accountId) {
   });
 }
 
-module.exports = { iniciarLogin, confirmarCodigo, conferirSessao, desconectar, mensagemDoErro };
+module.exports = { iniciarLogin, confirmarCodigo, conferirSessao, desconectar, mensagemDoErro, proxyValido };

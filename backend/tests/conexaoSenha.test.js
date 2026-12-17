@@ -114,6 +114,38 @@ describe('login', () => {
     expect(instagrapi.login).not.toHaveBeenCalled();
   });
 
+  test('proxy "cru" (sem http://) é reconhecido sozinho: host:porta:usuário:senha', async () => {
+    instagrapi.login.mockResolvedValue({ status: 'ok', settings: SETTINGS, profile: PERFIL });
+    await conexaoSenha.iniciarLogin({
+      usuarioId: banco.DONO_ID, username: 'fulana', password: 's3nha',
+      proxy: 'proxy.exemplo.com:11099:usuario-exemplo:senha-exemplo',
+    });
+    expect(instagrapi.login).toHaveBeenCalledWith(
+      expect.any(String), 'fulana', 's3nha',
+      'http://usuario-exemplo:senha-exemplo@proxy.exemplo.com:11099',
+    );
+  });
+
+  test('proxy "cru" só host:porta, sem usuário/senha', () => {
+    expect(conexaoSenha.proxyValido('proxy.exemplo.com:8080')).toBe('http://proxy.exemplo.com:8080');
+  });
+
+  test('proxy "cru" na ordem usuário:senha:host:porta (porta na última posição)', () => {
+    expect(conexaoSenha.proxyValido('usuario:senha:proxy.exemplo.com:8080'))
+      .toBe('http://usuario:senha@proxy.exemplo.com:8080');
+  });
+
+  test('proxy com usuário:senha@host:porta, só faltando o esquema', () => {
+    expect(conexaoSenha.proxyValido('usuario:senha@proxy.exemplo.com:8080'))
+      .toBe('http://usuario:senha@proxy.exemplo.com:8080');
+  });
+
+  test('versão do app desatualizada (instagrapi): mensagem explica que não é a senha', async () => {
+    instagrapi.login.mockRejectedValue(Object.assign(new Error('x'), { code: 'NEEDS_UPGRADE' }));
+    await expect(conexaoSenha.iniciarLogin({ usuarioId: banco.DONO_ID, username: 'f', password: 's' }))
+      .rejects.toThrow(/não é a sua senha/);
+  });
+
   test('conta conectada pela API oficial não aceita reconectar com senha', async () => {
     const conta = await banco.criarConta({ accessToken: 'tok', igUserId: '1', provider: 'oficial' });
     await expect(conexaoSenha.iniciarLogin({ usuarioId: banco.DONO_ID, username: 'f', password: 's', accountId: conta.id }))

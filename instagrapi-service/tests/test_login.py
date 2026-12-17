@@ -153,3 +153,80 @@ def test_evict_remove_sessao_e_login_pendente(cliente_http, isolar_instagrapi):
 
     cliente_http.post("/session/evict", json={"account_id": "c1"})
     assert cliente_http.get("/session/status", params={"account_id": "c1"}).json() == {"loaded": False, "pending": None}
+
+
+def test_override_de_app_version_inativo_sem_variaveis(monkeypatch):
+    """Sem as três variáveis, nada muda — é o caso normal (nenhuma definida):
+    só a chamada interna da própria biblioteca acontece, nunca uma nossa."""
+    monkeypatch.delenv('IG_APP_VERSION', raising=False)
+    monkeypatch.delenv('IG_VERSION_CODE', raising=False)
+    monkeypatch.delenv('IG_BLOKS_VERSIONING_ID', raising=False)
+    import importlib
+    from app import pool
+    importlib.reload(pool)
+
+    original = pool.Client.set_app
+    chamadas = []
+
+    def recorder(self, *a, **k):
+        chamadas.append((a, k))
+        return original(self, *a, **k)
+    pool.Client.set_app = recorder
+    pool.novo_client()
+    assert not any(not k for a, k in chamadas if a and isinstance(a[0], dict))
+
+
+def test_override_de_app_version_aplicado_com_as_tres(monkeypatch):
+    # set_app também é chamado pela PRÓPRIA biblioteca dentro de Client() (sem
+    # isto); o recorder aceita qualquer chamada (*a, **k) para não quebrar essa
+    # chamada interna — só confere, no fim, se a NOSSA chamada (um dict só,
+    # sem palavra-chave) está entre as registradas.
+    monkeypatch.setenv('IG_APP_VERSION', '450.0.0.0.00')
+    monkeypatch.setenv('IG_VERSION_CODE', '999999999')
+    monkeypatch.setenv('IG_BLOKS_VERSIONING_ID', 'abc123')
+    import importlib
+    from app import pool
+    importlib.reload(pool)
+
+    original = pool.Client.set_app
+    chamadas = []
+
+    def recorder(self, *a, **k):
+        chamadas.append((a, k))
+        return original(self, *a, **k)
+    pool.Client.set_app = recorder
+    pool.novo_client()
+    esperada = {'app_version': '450.0.0.0.00', 'version_code': '999999999', 'bloks_versioning_id': 'abc123'}
+    assert (esperada,) in [a for a, k in chamadas if not k]
+
+    monkeypatch.delenv('IG_APP_VERSION', raising=False)
+    monkeypatch.delenv('IG_VERSION_CODE', raising=False)
+    monkeypatch.delenv('IG_BLOKS_VERSIONING_ID', raising=False)
+    importlib.reload(pool)
+
+
+def test_override_de_app_version_parcial_e_ignorado(monkeypatch, caplog):
+    monkeypatch.setenv('IG_APP_VERSION', '450.0.0.0.00')
+    monkeypatch.delenv('IG_VERSION_CODE', raising=False)
+    monkeypatch.delenv('IG_BLOKS_VERSIONING_ID', raising=False)
+    import importlib
+    from app import pool
+    importlib.reload(pool)
+
+    original = pool.Client.set_app
+    chamadas = []
+
+    def recorder(self, *a, **k):
+        chamadas.append((a, k))
+        return original(self, *a, **k)
+    pool.Client.set_app = recorder
+    import logging
+    with caplog.at_level(logging.WARNING):
+        pool.novo_client()
+    # só a chamada interna da própria biblioteca (com seed=/hydrate_incomplete_profile=
+    # por palavra-chave) — nenhuma com um dict só, sem palavra-chave, que seria a nossa.
+    assert not any(not k for a, k in chamadas if a and isinstance(a[0], dict))
+    assert 'só parte das três' in caplog.text
+
+    monkeypatch.delenv('IG_APP_VERSION', raising=False)
+    importlib.reload(pool)
