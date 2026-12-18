@@ -167,6 +167,7 @@ export default function ApiMeta() {
   const [deleting, setDeleting]   = useState(null);
   const [copiedKey, setCopiedKey] = useState('');
   const [doServidor, setDoServidor] = useState(null);
+  const [chavesSalvas, setChavesSalvas] = useState({ meta: false, instagram: false });
 
   const loadApps = useCallback(async () => {
     try {
@@ -180,7 +181,7 @@ export default function ApiMeta() {
   useEffect(() => { loadApps(); }, [loadApps]);
   useEffect(() => { api.get('/meta-apps/config').then(r => setDoServidor(r.data)).catch(() => {}); }, []);
 
-  function openNew() { setEditId(null); setForm(EMPTY_FORM); setShowForm(true); }
+  function openNew() { setEditId(null); setForm(EMPTY_FORM); setChavesSalvas({ meta: false, instagram: false }); setShowForm(true); }
   function openEdit(app) {
     setEditId(app.id);
     setForm({
@@ -188,6 +189,11 @@ export default function ApiMeta() {
       instagramAppId: app.instagramAppId || '', loginConfigId: app.loginConfigId || '',
       fbLoginConfigId: app.fbLoginConfigId || '',
     });
+    /* O campo de chave secreta some ao reabrir editar — por segurança, nunca
+       volta pro formulário. Sem isto, o campo em branco de novo parece "não
+       salvou", quando na verdade é esperado (basta deixar em branco mesmo
+       pra manter a chave atual). */
+    setChavesSalvas({ meta: !!app.appSecret, instagram: !!app.instagramAppSecret });
     setShowForm(true);
   }
   function closeForm() { setShowForm(false); setEditId(null); setForm(EMPTY_FORM); }
@@ -409,9 +415,11 @@ export default function ApiMeta() {
 
             <FormField label="Nome do App" value={form.name} onChange={v => setForm(f => ({ ...f, name: v }))} placeholder="Ex: App Principal, App Backup, App KaiikyFlow..." required />
             <FormField label="Meta App ID" value={form.appId} onChange={v => setForm(f => ({ ...f, appId: v }))} placeholder="Ex: 1234567890123456" required hint="Meta Developers → Seu app → Configurações → Básico" />
-            <FormField label={editId ? 'Meta App Secret (vazio mantém a chave atual)' : 'Meta App Secret'} value={form.appSecret} onChange={v => setForm(f => ({ ...f, appSecret: v }))} placeholder="••••••••••••••••" type="password" required={!editId} />
+            <FormField label={editId ? 'Meta App Secret (vazio mantém a chave atual)' : 'Meta App Secret'} value={form.appSecret} onChange={v => setForm(f => ({ ...f, appSecret: v }))} placeholder="••••••••••••••••" type="password" required={!editId}
+              hint={editId ? (chavesSalvas.meta ? '✓ Já tem uma chave salva — o campo fica em branco por segurança, não significa que sumiu' : 'Nenhuma chave salva ainda') : undefined} />
             <FormField label="ID do app do Instagram (separado, se houver)" value={form.instagramAppId} onChange={v => setForm(f => ({ ...f, instagramAppId: v }))} placeholder="Ex: 1359535689293103" hint="Instagram → Configuração da API com login do Instagram" />
-            <FormField label={editId ? 'Chave secreta do app do Instagram (vazio mantém a chave atual)' : 'Chave secreta do app do Instagram'} value={form.instagramAppSecret} onChange={v => setForm(f => ({ ...f, instagramAppSecret: v }))} placeholder="••••••••••••••••" type="password" />
+            <FormField label={editId ? 'Chave secreta do app do Instagram (vazio mantém a chave atual)' : 'Chave secreta do app do Instagram'} value={form.instagramAppSecret} onChange={v => setForm(f => ({ ...f, instagramAppSecret: v }))} placeholder="••••••••••••••••" type="password"
+              hint={editId ? (chavesSalvas.instagram ? '✓ Já tem uma chave salva — o campo fica em branco por segurança, não significa que sumiu' : 'Nenhuma chave salva ainda') : undefined} />
             <FormField label="Meta Login Config ID (opcional)" value={form.loginConfigId} onChange={v => setForm(f => ({ ...f, loginConfigId: v }))} hint="Preencha se o app usa uma configuração de login personalizada" />
             <FormField label="Config ID do Login do Facebook para Empresas (opcional — conectar pelo BM)" value={form.fbLoginConfigId} onChange={v => setForm(f => ({ ...f, fbLoginConfigId: v }))} placeholder="Ex: 1122334455667788" hint="Login do Facebook para Empresas → Configurações. Sem ele, o login pede as permissões uma a uma." />
 
