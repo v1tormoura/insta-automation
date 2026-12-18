@@ -128,6 +128,18 @@ describe('URL do Login do Facebook', () => {
     expect(u.searchParams.get('scope')).toBeNull();
   });
 
+  test('com config_id, a URL sai SEM versão — igual à que a própria Meta mostra em Configurações; apps novos (só login unificado) recusam com "Invalid platform app" quando ela vem versionada', async () => {
+    await appComFacebook({ fbLoginConfigId: 'cfg-123' });
+    const { url } = await fb.urlDeAutorizacao({ usuarioId: banco.DONO_ID });
+    expect(url).toMatch(/^https:\/\/www\.facebook\.com\/dialog\/oauth\?/);
+  });
+
+  test('sem config_id (app clássico, por escopo), a URL continua versionada', async () => {
+    await appComFacebook();
+    const { url } = await fb.urlDeAutorizacao({ usuarioId: banco.DONO_ID });
+    expect(url).toMatch(new RegExp(`^https://www\\.facebook\\.com/${graph.VERSAO}/dialog/oauth\\?`));
+  });
+
   test('com dois apps, usa o escolhido — não o padrão — no login e na conexão guardada', async () => {
     await appComFacebook(); // o primeiro vira o padrão
     const outro = await metaApps.criar({ name: 'Automação', appId: '555', appSecret: 'segredo-555' }, banco.DONO_ID);

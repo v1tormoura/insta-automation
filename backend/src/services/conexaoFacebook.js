@@ -163,9 +163,15 @@ async function urlDeAutorizacao({ metaAppId = null, usuarioId }) {
   if (app.configId) {
     params.set('config_id', app.configId);
     params.set('override_default_response_type', 'true');
-  } else {
-    params.set('scope', ESCOPOS.join(','));
+    /* Com config_id, a própria Meta (no "URL de login" que ela mostra em
+       Login do Facebook para Empresas → Configurações) usa o endereço SEM
+       versão — /dialog/oauth, não /v25.0/dialog/oauth. Apps novos (só com o
+       login unificado, sem o produto clássico Facebook Login) recusam a
+       autorização com "Invalid platform app" quando o caminho vem com
+       versão; o sem versão é o que a própria Meta gera e funciona. */
+    return { url: `https://www.facebook.com/dialog/oauth?${params}`, metaAppId: app.id };
   }
+  params.set('scope', ESCOPOS.join(','));
   return { url: `https://www.facebook.com/${graph.VERSAO}/dialog/oauth?${params}`, metaAppId: app.id };
 }
 
