@@ -123,14 +123,41 @@ function MediaCard({ file, index, onRemove }) {
     }
     objectUrl = URL.createObjectURL(file);
     const video = document.createElement('video');
+    /* O Safari do iPhone/iPad não decodifica o vídeo se o elemento nunca
+       entra na página — `onloadeddata`/`onseeked` simplesmente não disparam,
+       e a miniatura nunca sai (o cartão ficava só com o ícone genérico,
+       sempre, em todo vídeo, só no celular). Por isso ele entra no DOM,
+       fora da tela — não `display:none`, que pelo mesmo motivo do iOS some
+       com a decodificação. Os atributos (não só a propriedade JS) importam:
+       o Safari confere `muted`/`playsinline` como atributo em algumas
+       versões antes de permitir o vídeo tocar sem gesto do usuário. */
+    video.setAttribute('muted', '');
+    video.setAttribute('playsinline', '');
+    video.setAttribute('webkit-playsinline', '');
     video.muted = true;
     video.playsInline = true;
     video.preload = 'metadata';
+    Object.assign(video.style, { position: 'fixed', left: '-9999px', top: '0', width: '1px', height: '1px', opacity: '0' });
+    document.body.appendChild(video);
+    let cancelado = false;
+    /* Sem isto, um vídeo que nunca dispara loadeddata/seeked (arquivo
+       atípico, navegador que não decodifica de jeito nenhum) deixava o
+       cartão esperando pra sempre — sem travar nada, mas sem nunca desistir
+       e mostrar o ícone como resposta final. */
+    const tempoEsgotado = setTimeout(() => { cancelado = true; limpar(); }, 6000);
+    function limpar() {
+      clearTimeout(tempoEsgotado);
+      video.remove();
+      URL.revokeObjectURL(objectUrl);
+    }
     video.src = objectUrl;
+    video.load();
     video.onloadeddata = () => {
+      if (cancelado) return;
       video.currentTime = Math.min(1, (video.duration || 0) * 0.05);
     };
     video.onseeked = () => {
+      if (cancelado) return;
       try {
         const W = 270, H = 480;
         const canvas = document.createElement('canvas');
@@ -144,10 +171,10 @@ function MediaCard({ file, index, onRemove }) {
         ctx.drawImage(video, sx, sy, sw, sh, 0, 0, W, H);
         setThumb(canvas.toDataURL('image/jpeg', 0.75));
       } catch { /* canvas tainted ou erro */ }
-      URL.revokeObjectURL(objectUrl);
+      limpar();
     };
-    video.onerror = () => URL.revokeObjectURL(objectUrl);
-    return () => { video.src = ''; URL.revokeObjectURL(objectUrl); };
+    video.onerror = limpar;
+    return () => { cancelado = true; video.src = ''; limpar(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- roda só quando estes mudam, de propósito
 
   return (
