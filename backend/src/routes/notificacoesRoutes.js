@@ -86,9 +86,19 @@ router.put('/config', async (req, res) => {
   try {
     const { thresholds: marcos, ativos, exibicao, mensagens } = req.body || {};
 
-    if (mensagens && typeof mensagens === 'object') {
+    /* Filtra para os tipos que ainda existem antes de validar e gravar. Sem
+       isso, um tipo removido (ex.: "resumo", apagado na migração 016) que
+       ficou esquecido dentro de `mensagens` de quem já tinha salvo trava TODO
+       salvamento futuro pra sempre — a validação cai no dicionário inteiro
+       (sem tipo reconhecido) e rejeita variáveis que só existiam naquele
+       aviso extinto. Descartar aqui também limpa o lixo do registro salvo. */
+    const mensagensValidas = mensagens && typeof mensagens === 'object'
+      ? Object.fromEntries(Object.entries(mensagens).filter(([metrica]) => templates.VARIAVEIS_POR_TIPO[metrica]))
+      : mensagens;
+
+    if (mensagensValidas && typeof mensagensValidas === 'object') {
       const invalidas = [];
-      for (const [metrica, modelo] of Object.entries(mensagens)) {
+      for (const [metrica, modelo] of Object.entries(mensagensValidas)) {
         for (const campo of ['titulo', 'mensagem']) {
           /* Valida contra as variáveis DAQUELE aviso, não contra o dicionário
              inteiro. `{{presas}}` existe no sistema e não existe num aviso de
@@ -130,7 +140,7 @@ router.put('/config', async (req, res) => {
       ...(Object.keys(marcosLimpos).length ? { thresholds: marcosLimpos } : {}),
       ...(ativos   ? { ativos }   : {}),
       ...(exibicao ? { exibicao } : {}),
-      ...(mensagens ? { mensagens } : {}),
+      ...(mensagensValidas ? { mensagens: mensagensValidas } : {}),
     };
 
     await settings.gravar(thresholds.chaveDo(req.user.id), valor);
