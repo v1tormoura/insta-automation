@@ -140,6 +140,25 @@ describe('URL do Login do Facebook', () => {
     expect(url).toMatch(new RegExp(`^https://www\\.facebook\\.com/${graph.VERSAO}/dialog/oauth\\?`));
   });
 
+  test('com a URL de login colada, usa ela de modelo — troca só redirect_uri e state, mantém o resto (display, prompt…) do jeito que a Meta gerou', async () => {
+    const colada = 'https://www.facebook.com/dialog/oauth?client_id=926948010507658&config_id=3373557296367084'
+      + '&display=popup&override_default_response_type=true&redirect_uri=https%3A%2F%2Foutro.exemplo.com%2Fx'
+      + '&response_type=code&state=PLACEHOLDER&prompt=login';
+    await appComFacebook({ fbLoginConfigId: 'cfg-123', loginUrlTemplate: colada });
+    const u = new URL((await fb.urlDeAutorizacao({ usuarioId: banco.DONO_ID })).url);
+    expect(u.searchParams.get('client_id')).toBe('926948010507658');
+    expect(u.searchParams.get('config_id')).toBe('3373557296367084');
+    expect(u.searchParams.get('display')).toBe('popup');
+    expect(u.searchParams.get('prompt')).toBe('login');
+    expect(u.searchParams.get('redirect_uri')).toBe('https://painel.exemplo.com/oauth-callback');
+    expect(conexao.lerState(u.searchParams.get('state'))).toMatchObject({ alvo: 'facebook' });
+  });
+
+  test('URL de login colada inválida: erro claro em vez de travar', async () => {
+    await appComFacebook({ loginUrlTemplate: 'não é uma url' });
+    await expect(fb.urlDeAutorizacao({ usuarioId: banco.DONO_ID })).rejects.toThrow(/URL de login salva/);
+  });
+
   test('com dois apps, usa o escolhido — não o padrão — no login e na conexão guardada', async () => {
     await appComFacebook(); // o primeiro vira o padrão
     const outro = await metaApps.criar({ name: 'Automação', appId: '555', appSecret: 'segredo-555' }, banco.DONO_ID);

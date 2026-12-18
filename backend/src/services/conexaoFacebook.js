@@ -154,11 +154,27 @@ async function credenciais(metaAppId, usuarioId) {
 async function urlDeAutorizacao({ metaAppId = null, usuarioId }) {
   if (!usuarioId) throw new Error('urlDeAutorizacao: usuário obrigatório');
   const app = await credenciais(metaAppId, usuarioId);
+  const state = signState(`${ALVO}__mapp_${app.id}__dono_${usuarioId}`);
+
+  /* Em vez de o sistema remontar a URL (e divergir em algum detalhe que só a
+     própria Meta acerta — foi o que aconteceu com a versão no caminho), quem
+     colou a "URL de login" exata da tela de Configurações usa ela de modelo:
+     só trocamos redirect_uri e state pelos de verdade, o resto (caminho,
+     display, prompt, config_id…) sai exatamente como a Meta gerou. */
+  if (app.loginUrlTemplate) {
+    let u;
+    try { u = new URL(app.loginUrlTemplate); } catch { throw new Error('A URL de login salva para este app está inválida — edite o app em API Meta e cole a URL de novo.'); }
+    u.searchParams.set('redirect_uri', config.oauthRedirectUri);
+    u.searchParams.set('state', state);
+    if (!u.searchParams.get('response_type')) u.searchParams.set('response_type', 'code');
+    return { url: u.toString(), metaAppId: app.id };
+  }
+
   const params = new URLSearchParams({
     client_id: app.appId,
     redirect_uri: config.oauthRedirectUri,
     response_type: 'code',
-    state: signState(`${ALVO}__mapp_${app.id}__dono_${usuarioId}`),
+    state,
   });
   if (app.configId) {
     params.set('config_id', app.configId);

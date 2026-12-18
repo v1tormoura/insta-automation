@@ -45,12 +45,12 @@ async function listar(usuarioId = null, { incluirCompartilhados = false } = {}) 
   return apps.map(a => ({ ...paraApi(a), contas: mapa.get(a.id)?.contas || 0, comProblema: mapa.get(a.id)?.comProblema || 0 }));
 }
 
-async function criar({ name, appId, appSecret, loginConfigId = '', fbLoginConfigId = '', instagramAppId = '', instagramAppSecret = '' }, usuarioId = null) {
+async function criar({ name, appId, appSecret, loginConfigId = '', fbLoginConfigId = '', instagramAppId = '', instagramAppSecret = '', loginUrlTemplate = '' }, usuarioId = null) {
   return sql.begin(async tx => {
     await tx`lock table meta_apps in share row exclusive mode`;
     const n = await base.count({ usuarioId }, tx);
     return paraApi(await base.insert({
-      name, appId, loginConfigId, fbLoginConfigId, instagramAppId, usuarioId,
+      name, appId, loginConfigId, fbLoginConfigId, instagramAppId, usuarioId, loginUrlTemplate,
       appSecret: encrypt(appSecret),
       instagramAppSecret: instagramAppSecret ? encrypt(instagramAppSecret) : '',
       isDefault: Number(n) === 0,
@@ -146,7 +146,10 @@ async function credenciaisDoFacebook(metaAppId = null, usuarioId = null) {
   if (!temAppDoFacebook(app)) {
     return { erro: 'Para conectar pelo Facebook/BM, cadastre na página API Meta o ID e a chave secreta do APP DA META (developers.facebook.com → seu app → Configurações do app → Básico) — não os do Instagram.' };
   }
-  return { id: app.id, appId: app.appId, appSecret: decrypt(app.appSecret), configId: app.fbLoginConfigId || '' };
+  return {
+    id: app.id, appId: app.appId, appSecret: decrypt(app.appSecret), configId: app.fbLoginConfigId || '',
+    loginUrlTemplate: app.loginUrlTemplate || '',
+  };
 }
 
 module.exports = { listar, criar, atualizar, definirPadrao, remover, credenciais, credenciaisDoFacebook, temAppDoFacebook, findById: base.findById };

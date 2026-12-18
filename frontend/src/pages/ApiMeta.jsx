@@ -8,7 +8,7 @@ import { EsqueletoLista } from '../components/Estados';
 
 
 /* Só o app do Instagram (Meta Developers → Instagram → "Configuração da API com login do Instagram"). */
-const EMPTY_FORM = { name: '', appId: '', appSecret: '', instagramAppId: '', instagramAppSecret: '', loginConfigId: '', fbLoginConfigId: '' };
+const EMPTY_FORM = { name: '', appId: '', appSecret: '', instagramAppId: '', instagramAppSecret: '', loginConfigId: '', fbLoginConfigId: '', loginUrlTemplate: '' };
 
 function IcoPlus()  { return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>; }
 function IcoKey()   { return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="M21 2l-9.6 9.6M15.5 7.5l3 3M17 6l3 3"/></svg>; }
@@ -17,25 +17,36 @@ function IcoTrash() { return <svg width="14" height="14" viewBox="0 0 24 24" fil
 function IcoEdit()  { return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>; }
 function IcoCopy()  { return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>; }
 
-function FormField({ label, value, onChange, placeholder, type = 'text', hint, required }) {
+function FormField({ label, value, onChange, placeholder, type = 'text', hint, required, multiline }) {
+  const estiloCampo = {
+    width: '100%', boxSizing: 'border-box', padding: '8px 12px',
+    borderRadius: 'var(--mf-r-md)', border: '1px solid var(--border)',
+    background: 'var(--bg3)', color: 'var(--mf-text)', fontSize: 'var(--mf-t-sm)',
+    fontFamily: 'var(--mf-mono)', outline: 'none',
+  };
   return (
     <div style={{ marginBottom: 14 }}>
       <label style={{ fontSize: 'var(--mf-t-micro)', fontWeight: 700, color: 'var(--mf-text-3)', letterSpacing: .5, textTransform: 'uppercase', display: 'block', marginBottom: 5 }}>
         {label}{required && <span style={{ color: 'var(--mf-mod, var(--mf-accent-500))', marginLeft: 3 }}>*</span>}
       </label>
-      <input
-        type={type}
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        placeholder={placeholder}
-        autoComplete="off"
-        style={{
-          width: '100%', boxSizing: 'border-box', padding: '8px 12px',
-          borderRadius: 'var(--mf-r-md)', border: '1px solid var(--border)',
-          background: 'var(--bg3)', color: 'var(--mf-text)', fontSize: 'var(--mf-t-sm)',
-          fontFamily: 'var(--mf-mono)', outline: 'none',
-        }}
-      />
+      {multiline ? (
+        <textarea
+          value={value}
+          onChange={e => onChange(e.target.value)}
+          placeholder={placeholder}
+          rows={3}
+          style={{ ...estiloCampo, resize: 'vertical', lineHeight: 1.5 }}
+        />
+      ) : (
+        <input
+          type={type}
+          value={value}
+          onChange={e => onChange(e.target.value)}
+          placeholder={placeholder}
+          autoComplete="off"
+          style={estiloCampo}
+        />
+      )}
       {hint && <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', marginTop: 4 }}>{hint}</div>}
     </div>
   );
@@ -187,7 +198,7 @@ export default function ApiMeta() {
     setForm({
       ...EMPTY_FORM, name: app.name, appId: app.appId || '',
       instagramAppId: app.instagramAppId || '', loginConfigId: app.loginConfigId || '',
-      fbLoginConfigId: app.fbLoginConfigId || '',
+      fbLoginConfigId: app.fbLoginConfigId || '', loginUrlTemplate: app.loginUrlTemplate || '',
     });
     /* O campo de chave secreta some ao reabrir editar — por segurança, nunca
        volta pro formulário. Sem isto, o campo em branco de novo parece "não
@@ -422,6 +433,9 @@ export default function ApiMeta() {
               hint={editId ? (chavesSalvas.instagram ? '✓ Já tem uma chave salva — o campo fica em branco por segurança, não significa que sumiu' : 'Nenhuma chave salva ainda') : undefined} />
             <FormField label="Meta Login Config ID (opcional)" value={form.loginConfigId} onChange={v => setForm(f => ({ ...f, loginConfigId: v }))} hint="Preencha se o app usa uma configuração de login personalizada" />
             <FormField label="Config ID do Login do Facebook para Empresas (opcional — conectar pelo BM)" value={form.fbLoginConfigId} onChange={v => setForm(f => ({ ...f, fbLoginConfigId: v }))} placeholder="Ex: 1122334455667788" hint="Login do Facebook para Empresas → Configurações. Sem ele, o login pede as permissões uma a uma." />
+            <FormField label="URL de login completa (opcional — substitui os campos acima)" value={form.loginUrlTemplate} onChange={v => setForm(f => ({ ...f, loginUrlTemplate: v }))} multiline
+              placeholder="https://www.facebook.com/dialog/oauth?client_id=...&config_id=...&display=popup&..."
+              hint="Cole aqui a 'URL de login' exata que a Meta mostra em Login do Facebook para Empresas → Configurações. Com isto preenchido, usamos essa URL ao pé da letra (só trocando redirect_uri e state pelos de verdade) em vez de remontar — evita diferenças que a Meta recusa, como a versão no caminho." />
 
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20 }}>
               <button onClick={closeForm} style={{ padding: '8px 16px', borderRadius: 'var(--mf-r-md)', border: '1px solid var(--border)', background: 'transparent', color: 'var(--mf-text-2)', fontSize: 'var(--mf-t-sm)', fontWeight: 600, cursor: 'pointer' }}>Cancelar</button>

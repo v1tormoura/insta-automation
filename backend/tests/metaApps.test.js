@@ -97,6 +97,22 @@ describe('a rota de cadastro', () => {
     expect((await chamar('post', '/', { body: { name: 'X', instagramAppId: '1' } })).corpo.error).toMatch(/Chave secreta do app do Instagram/);
   });
 
+  test('URL de login: aceita colar, recusa texto que não é URL, aceita apagar', async () => {
+    const colada = 'https://www.facebook.com/dialog/oauth?client_id=1&config_id=2&display=popup';
+    const { code, corpo: app } = await chamar('post', '/', { body: { name: 'A', appId: '1', appSecret: 's', loginUrlTemplate: colada } });
+    expect(code).toBe(201);
+    expect(app.loginUrlTemplate).toBe(colada);
+    expect((await metaApps.credenciaisDoFacebook(app.id, banco.DONO_ID)).loginUrlTemplate).toBe(colada);
+
+    const invalida = await chamar('patch', '/:id', { params: { id: app.id }, body: { loginUrlTemplate: 'isso não é url' } });
+    expect(invalida.code).toBe(400);
+    expect(invalida.corpo.error).toMatch(/URL de login inválida/);
+
+    const apagada = await chamar('patch', '/:id', { params: { id: app.id }, body: { loginUrlTemplate: '' } });
+    expect(apagada.code).toBe(200);
+    expect(apagada.corpo.loginUrlTemplate).toBe('');
+  });
+
   test('editar o ID do Instagram leva junto a coluna antiga', async () => {
     const { corpo: app } = await chamar('post', '/', { body: { name: 'A', instagramAppId: '1', instagramAppSecret: 's1' } });
     await chamar('patch', '/:id', { params: { id: app.id }, body: { instagramAppId: '2', instagramAppSecret: 's2' } });

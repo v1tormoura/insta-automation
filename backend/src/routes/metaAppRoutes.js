@@ -7,6 +7,27 @@ const donoDoCadastro = req => req.user.papel === 'admin' ? null : req.user.id;
 
 const aparado = v => String(v ?? '').trim();
 
+/* A "URL de login" que a Meta mostra em Login do Facebook para Empresas →
+   Configurações. Guardada como modelo: na hora de conectar, só trocamos
+   redirect_uri e state por de verdade — o resto (caminho com/sem versão,
+   display, prompt, config_id…) sai exatamente como a Meta gerou, sem o
+   sistema tentar adivinhar algum detalhe e divergir (foi o que causou
+   "Invalid platform app" com a versão da API no caminho). */
+const ERRO_URL_DE_LOGIN = 'URL de login inválida — cole a URL inteira, começando com https://';
+
+/** @returns {{ok: true, valor: string}|{ok: false}} */
+function urlDeLoginValida(v) {
+  const texto = aparado(v);
+  if (!texto) return { ok: true, valor: '' };
+  try {
+    const u = new URL(texto);
+    if (u.protocol !== 'https:') throw new Error();
+    return { ok: true, valor: texto };
+  } catch {
+    return { ok: false };
+  }
+}
+
 router.get('/', async (req, res) => {
   if (req.query?.gerenciar === '1') return res.json(await metaApps.listar(donoDoCadastro(req)));
   const lista = await metaApps.listar(req.user.id, { incluirCompartilhados: true });
@@ -42,7 +63,7 @@ router.get('/config', (req, res) => {
 
 /* Aceita o par da Meta, o par do Instagram ou ambos. Cada chave fica com seu ID. */
 router.post('/', async (req, res) => {
-  const { name, appId, appSecret, loginConfigId, fbLoginConfigId, instagramAppId, instagramAppSecret } = req.body || {};
+  const { name, appId, appSecret, loginConfigId, fbLoginConfigId, instagramAppId, instagramAppSecret, loginUrlTemplate } = req.body || {};
   const metaId = aparado(appId);
   const metaSegredo = aparado(appSecret);
   const igId = aparado(instagramAppId);
@@ -52,12 +73,15 @@ router.post('/', async (req, res) => {
   if (igId && !igSegredo) return res.status(400).json({ error: 'Chave secreta do app do Instagram obrigatória' });
   if (metaId && !metaSegredo) return res.status(400).json({ error: 'Meta App Secret obrigatório' });
   if (metaSegredo && !metaId) return res.status(400).json({ error: 'Meta App ID obrigatório' });
+  const urlLogin = urlDeLoginValida(loginUrlTemplate);
+  if (!urlLogin.ok) return res.status(400).json({ error: ERRO_URL_DE_LOGIN });
   const app = await metaApps.criar({
     name: aparado(name),
     instagramAppId: igId, instagramAppSecret: igSegredo,
     appId: metaId || igId, appSecret: metaSegredo || igSegredo,
     loginConfigId: aparado(loginConfigId),
     fbLoginConfigId: aparado(fbLoginConfigId),
+    loginUrlTemplate: urlLogin.valor,
   }, donoDoCadastro(req));
   res.status(201).json(app);
 });
@@ -66,6 +90,11 @@ router.patch('/:id', async (req, res) => {
   const campos = {};
   for (const k of ['name', 'appId', 'appSecret', 'loginConfigId', 'fbLoginConfigId', 'instagramAppId', 'instagramAppSecret']) {
     if (req.body?.[k] !== undefined) campos[k] = aparado(req.body[k]);
+  }
+  if (req.body?.loginUrlTemplate !== undefined) {
+    const urlLogin = urlDeLoginValida(req.body.loginUrlTemplate);
+    if (!urlLogin.ok) return res.status(400).json({ error: ERRO_URL_DE_LOGIN });
+    campos.loginUrlTemplate = urlLogin.valor;
   }
   // Trocar o app do Instagram sem mandar os da Meta: as colunas antigas acompanham.
   if (campos.instagramAppId && campos.appId === undefined) campos.appId = campos.instagramAppId;

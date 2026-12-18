@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import api from '../services/api';
 
+function IcoCopy() { return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>; }
+
 /**
  * Conectar pelo Facebook / Business Manager.
  *
@@ -103,6 +105,9 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, apps = []
   const [ocupado, setOcupado] = useState('');
   const [erro, setErro] = useState('');
   const [resumo, setResumo] = useState(null);
+  const [urlParaCopiar, setUrlParaCopiar] = useState('');
+  const [urlCopiada, setUrlCopiada] = useState(false);
+  const [urlDeRetorno, setUrlDeRetorno] = useState('');
 
   const carregarConexoes = useCallback(() => {
     api.get('/oauth/facebook/conexoes').then(r => setConexoes(Array.isArray(r.data) ? r.data : [])).catch(() => {});
@@ -111,6 +116,7 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, apps = []
   useEffect(() => {
     if (!aberto) return;
     setErro(''); setResumo(null);
+    setUrlParaCopiar(''); setUrlCopiada(false); setUrlDeRetorno('');
     carregarConexoes();
     api.get('/meta-apps/config').then(r => setRedirectUri(r.data?.redirectUri || '')).catch(() => {});
   }, [aberto, carregarConexoes]);
@@ -138,6 +144,34 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, apps = []
       if (r.data?.aviso) { setErro(r.data.aviso); setOcupado(''); return; }
       window.location.assign(r.data.url);
     } catch (e) { falhou(e); setOcupado(''); }
+  }
+
+  /* Pra quem autoriza num navegador isolado (AdsPower, Multilogin…), que não
+     é este — o mesmo caminho que o fluxo clássico já tem, só que pro Login
+     do Facebook: copia a URL, autoriza lá, cola a URL de retorno aqui. O
+     backend já aceita os dois (o `alvo` vem no `state`, assinado). */
+  async function copiarUrlDeLogin() {
+    setErro(''); setOcupado('login'); setUrlCopiada(false);
+    try {
+      const r = await api.get('/oauth/facebook/url', { params: metaAppId ? { metaAppId } : {} });
+      if (r.data?.aviso) { setErro(r.data.aviso); setOcupado(''); return; }
+      setUrlParaCopiar(r.data.url);
+      try { await navigator.clipboard.writeText(r.data.url); setUrlCopiada(true); setTimeout(() => setUrlCopiada(false), 2500); } catch { /* copia manual pelo campo */ }
+    } catch (e) { falhou(e); } finally { setOcupado(''); }
+  }
+
+  async function concluirComUrlDeRetorno() {
+    if (!urlDeRetorno.trim()) return;
+    setErro(''); setOcupado('retorno');
+    try {
+      const state = new URL(urlDeRetorno.trim()).searchParams.get('state');
+      if (!state) throw new Error('A URL não tem o `state` da autorização. Cole a URL inteira depois de autorizar.');
+      const r = await api.post(`/oauth/connect/${state}`, { pastedUrl: urlDeRetorno.trim() });
+      setResumo(r.data?.resumo || null);
+      setUrlParaCopiar(''); setUrlDeRetorno('');
+      if (aoConectar) aoConectar(r.data?.message || '');
+      carregarConexoes();
+    } catch (e) { falhou(e); } finally { setOcupado(''); }
   }
 
   async function buscarPrevia() {
@@ -308,10 +342,41 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, apps = []
               ou na hora com "Buscar contas novas". O acesso vale <strong>60 dias</strong>; depois, é só entrar de novo por aqui.
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button type="button" className="btn-ghost" onClick={copiarUrlDeLogin} disabled={!!ocupado || !metaAppId}>
+                {ocupado === 'login' && !urlParaCopiar ? <span className="mf-spin" /> : <IcoCopy />} {urlCopiada ? 'URL copiada!' : 'Copiar URL (perfil isolado)'}
+              </button>
               <button className="btn-primary" onClick={entrarComFacebook} disabled={!!ocupado || !metaAppId}>
                 {ocupado === 'login' ? <span className="mf-spin" /> : null} Entrar com o Facebook
               </button>
             </div>
+
+            {urlParaCopiar && (
+              <div style={{ ...estilo.caixa, padding: 14, marginTop: 14 }}>
+                <label style={estilo.rotulo}>1. Cole esta URL no navegador isolado (AdsPower, Multilogin…) e autorize</label>
+                <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+                  <div style={{ flex: 1, background: 'var(--mf-surface-2)', border: '1px solid var(--mf-border)', borderRadius: 'var(--mf-r-md)', padding: '8px 12px', fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', fontFamily: 'var(--mf-mono)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {urlParaCopiar}
+                  </div>
+                  <button type="button" className="btn-ghost" onClick={() => { navigator.clipboard.writeText(urlParaCopiar).catch(() => {}); setUrlCopiada(true); setTimeout(() => setUrlCopiada(false), 2500); }}>
+                    <IcoCopy /> {urlCopiada ? 'Copiado!' : 'Copiar'}
+                  </button>
+                </div>
+                <label htmlFor="bm-retorno" style={estilo.rotulo}>2. Depois de autorizar, cole aqui a URL de retorno (a da barra de endereços)</label>
+                <textarea id="bm-retorno" value={urlDeRetorno} onChange={e => { setUrlDeRetorno(e.target.value); setErro(''); }}
+                  placeholder="https://instaflow.pro/oauth-callback?code=...&state=..." rows={2} spellCheck={false} autoComplete="off"
+                  style={{ width: '100%', boxSizing: 'border-box', resize: 'vertical', padding: '9px 12px', borderRadius: 'var(--mf-r-md)',
+                    border: '1px solid var(--mf-border)', background: 'var(--mf-surface-2)', color: 'var(--mf-text)',
+                    fontFamily: 'var(--mf-mono)', fontSize: 'var(--mf-t-xs)', outline: 'none', wordBreak: 'break-all', marginBottom: 10 }} />
+                <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', marginBottom: 10 }}>
+                  O navegador isolado não alcança este servidor — por isso precisa colar a URL de retorno à mão.
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button className="btn-primary" onClick={concluirComUrlDeRetorno} disabled={!urlDeRetorno.trim() || !!ocupado}>
+                    {ocupado === 'retorno' ? <span className="mf-spin" /> : null} Concluir conexão
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
