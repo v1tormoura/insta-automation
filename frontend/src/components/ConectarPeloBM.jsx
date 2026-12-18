@@ -233,7 +233,7 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, apps = []
           <label htmlFor="bm-app" style={estilo.rotulo}>App da Meta usado na conexão</label>
           {apps.length ? (
             <select id="bm-app" value={metaAppId} disabled={!!ocupado}
-              onChange={e => { setMetaAppId(e.target.value); setPrevia(null); setErro(''); }}
+              onChange={e => { setMetaAppId(e.target.value); setPrevia(null); setErro(''); setUrlParaCopiar(''); setUrlDeRetorno(''); setUrlCopiada(false); }}
               style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: 'var(--mf-r-md)',
                 border: '1px solid var(--mf-border)', background: 'var(--mf-surface-2)', color: 'var(--mf-text)', fontSize: 'var(--mf-t-sm)' }}>
               {!metaAppId && <option value="">Nenhum app pronto para o Facebook</option>}
