@@ -45,6 +45,11 @@ const ESCOPOS = [
 /* Sem estas o token não lista as contas ou não publica. As outras faltando
    viram aviso, não bloqueio. */
 const ESCOPOS_ESSENCIAIS = ['instagram_basic', 'instagram_content_publish', 'pages_show_list'];
+/* Com config_id (login unificado), quem decide as permissões é a configuração
+   cadastrada na Meta, não `ESCOPOS` — e ela não inclui `pages_show_list` (não
+   tem Página nesse fluxo). Conferir contra a lista de cima acusaria falta de
+   uma permissão que nunca foi pedida. */
+const ESCOPOS_ESSENCIAIS_UNIFICADO = ['instagram_basic', 'instagram_content_publish'];
 
 const CAMPOS_IG = 'id,username,name,profile_picture_url,followers_count,follows_count,media_count';
 const CAMPOS_PAGINA = `id,name,instagram_business_account{${CAMPOS_IG}}`;
@@ -114,6 +119,35 @@ async function descobrir(token) {
   }
 
   return { contas: [...contas.values()], semInstagram: [...semInstagram.values()], avisos };
+}
+
+/**
+ * As contas do Instagram de um login UNIFICADO (config_id — Login do Facebook
+ * para Empresas / API do Instagram com login unificado). Esse fluxo não passa
+ * por Página nenhuma: a pessoa escolhe o portfólio de negócios e as contas do
+ * Instagram direto na tela de autorização, e o token (de usuário do sistema de
+ * integração) já enxerga só o que ela compartilhou. `/me/accounts` (Páginas)
+ * não existe pra esse tipo de token — por isso `descobrir()` não serve aqui;
+ * a Meta tem um endpoint próprio para isto: `/me/assigned_instagram_accounts`.
+ */
+async function descobrirUnificado(token) {
+  const contas = [];
+  for (const c of await todas('/me/assigned_instagram_accounts', { fields: CAMPOS_IG }, token)) {
+    if (!c?.id) continue;
+    contas.push({
+      igUserId: String(c.id),
+      username: c.username || '',
+      name: c.name || c.username || '',
+      avatarUrl: c.profile_picture_url || '',
+      followers: c.followers_count ?? null,
+      following: c.follows_count ?? null,
+      postsCount: c.media_count ?? null,
+      paginaId: '',
+      paginaNome: '',
+      negocioNome: '',
+    });
+  }
+  return { contas, semInstagram: [], avisos: [] };
 }
 
 /**
@@ -192,11 +226,12 @@ async function urlDeAutorizacao({ metaAppId = null, usuarioId }) {
 }
 
 /** Quem é o dono do token e por quanto tempo ele vale. */
-async function identificar(token, app) {
+async function identificar(token, app, { unificado = false } = {}) {
   const quem = await graph.get('/me', { fields: 'id,name' }, token);
   const info = await graph.depurarToken(token, app);
   if (info && !info.valido) throw new Error('A Meta diz que este token não é mais válido. Gere um novo.');
-  const faltam = info?.escopos?.length ? ESCOPOS_ESSENCIAIS.filter(e => !info.escopos.includes(e)) : [];
+  const essenciais = unificado ? ESCOPOS_ESSENCIAIS_UNIFICADO : ESCOPOS_ESSENCIAIS;
+  const faltam = info?.escopos?.length ? essenciais.filter(e => !info.escopos.includes(e)) : [];
   return {
     fbId: String(quem?.id || ''),
     nome: quem?.name || '',
@@ -251,11 +286,11 @@ async function gravarConta(c, conexao) {
  * prévia; `soNovas` (a busca automática) não toca nas que já estão no painel.
  * @returns {Promise<object>} resumo para o painel
  */
-async function importar(conexao, { igIds = null, soNovas = false } = {}) {
+async function importar(conexao, { igIds = null, soNovas = false, unificado = false } = {}) {
   const resumo = { conectadas: [], atualizadas: [], ignoradas: [], semInstagram: [], avisos: [] };
   let achadas;
   try {
-    achadas = await descobrir(conexao.token);
+    achadas = await (unificado ? descobrirUnificado : descobrir)(conexao.token);
   } catch (err) {
     await conexoes.atualizar(conexao.id, { ultimaBusca: new Date(), ultimoErro: err.message }, conexao.usuarioId).catch(() => {});
     throw new Error(`A Meta recusou a busca das contas: ${err.message}`, { cause: err });
@@ -263,7 +298,10 @@ async function importar(conexao, { igIds = null, soNovas = false } = {}) {
   const filtro = Array.isArray(igIds) ? new Set(igIds.map(String)) : null;
   resumo.semInstagram = achadas.semInstagram;
   resumo.avisos = achadas.avisos;
-  if (!soNovas) {
+  /* `explicarSemInstagram` lê Páginas — não existe Página no login unificado,
+     então a pergunta nem faz sentido aqui (se não veio conta, a pessoa só não
+     compartilhou nenhuma na tela de autorização). */
+  if (!soNovas && !unificado) {
     const porque = await explicarSemInstagram(conexao.token, achadas, conexao.metaAppId, conexao.usuarioId).catch(() => null);
     if (porque) resumo.avisos.unshift(porque);
   }
@@ -313,7 +351,7 @@ function resumoEmTexto(r) {
   if (r.conectadas.length) partes.push(`${r.conectadas.length} conta${r.conectadas.length > 1 ? 's' : ''} nova${r.conectadas.length > 1 ? 's' : ''}`);
   if (r.atualizadas.length) partes.push(`${r.atualizadas.length} atualizada${r.atualizadas.length > 1 ? 's' : ''}`);
   if (r.ignoradas.length) partes.push(`${r.ignoradas.length} ignorada${r.ignoradas.length > 1 ? 's' : ''}`);
-  return partes.length ? partes.join(', ') : 'nenhuma conta do Instagram encontrada nas Páginas';
+  return partes.length ? partes.join(', ') : 'nenhuma conta do Instagram encontrada';
 }
 
 // ── Os três jeitos de chegar aqui ───────────────────────────────────────────
@@ -321,6 +359,12 @@ function resumoEmTexto(r) {
 /** Retorno do Login do Facebook: código → token de 60 dias → todas as contas. */
 async function conectarPorCodigo(code, stateLido) {
   const app = await credenciais(stateLido.metaAppId, stateLido.usuarioId);
+  /* Com config_id (de um `fbLoginConfigId` cadastrado ou de uma URL de login
+     colada), a autorização já passou pelo login unificado — a pessoa escolheu
+     o portfólio de negócios e as contas do Instagram na própria tela, sem
+     Página nenhuma. As contas saem por `/me/assigned_instagram_accounts`,
+     não pelas Páginas do perfil. */
+  const unificado = !!(app.configId || app.loginUrlTemplate);
   const curto = await graph.trocarCodigoDoFacebook(code, app, config.oauthRedirectUri);
   let token = curto;
   let expiraEm = new Date(Date.now() + 60 * 60 * 1000);
@@ -329,12 +373,12 @@ async function conectarPorCodigo(code, stateLido) {
   } catch (err) {
     console.warn(`⚠️ [Facebook] token de 60 dias não saiu, guardando o curto: ${err.message}`);
   }
-  const quem = await identificar(token, app);
+  const quem = await identificar(token, app, { unificado });
   const conexao = await conexoes.salvar({
     usuarioId: stateLido.usuarioId, metaAppId: app.id, tipo: 'login',
     fbId: quem.fbId, nome: quem.nome, token, expiraEm: quem.expiraEm === undefined ? expiraEm : quem.expiraEm,
   });
-  const resumo = await importar(conexao);
+  const resumo = await importar(conexao, { unificado });
   if (quem.faltam.length) resumo.avisos.unshift(`Permissões que faltaram na autorização: ${quem.faltam.join(', ')}.`);
   return { ...resumo, conexao: conexoes.paraApi(conexao) };
 }
@@ -439,5 +483,5 @@ function iniciarBuscaAutomatica() {
 
 module.exports = {
   ALVO, ESCOPOS, urlDeAutorizacao, conectarPorCodigo, previa, conectarPorToken, buscarNovas,
-  descobrir, importar, resumoEmTexto, buscarNovasDeTodos, iniciarBuscaAutomatica, BUSCA_MIN,
+  descobrir, descobrirUnificado, importar, resumoEmTexto, buscarNovasDeTodos, iniciarBuscaAutomatica, BUSCA_MIN,
 };

@@ -38,6 +38,7 @@ function metaPadrao() {
     ],
     paginas2: [{ id: 'P3', name: 'Loja Três', instagram_business_account: ig('1784003', 'loja.tres') }],
     negocios: [{ id: 'B1', name: 'Meu BM' }],
+    atribuidas: [ig('1784005', 'loja.cinco')],
     doBM: {
       B1: [
         { id: 'P4', name: 'Loja Quatro', instagram_business_account: ig('1784004', 'loja.quatro') },
@@ -73,6 +74,7 @@ beforeEach(async () => {
       if (url.searchParams.get('after') === 'pg2') return responder({ data: meta.paginas2 });
       return responder({ data: meta.paginas, paging: { next: 'https://graph.facebook.com/v25.0/me/accounts?after=pg2&access_token=' + token } });
     }
+    if (caminho === '/me/assigned_instagram_accounts') return responder({ data: meta.atribuidas });
     if (caminho === '/me/businesses') {
       return meta.negociosFalham ? responder({ error: { message: 'Requires business_management permission', code: 200 } }, 400) : responder({ data: meta.negocios });
     }
@@ -299,6 +301,46 @@ describe('Login do Facebook (retorno com código)', () => {
     });
     expect(code).toBe(200);
     expect(corpo).toMatchObject({ success: true, facebook: true, message: '3 contas novas' });
+  });
+});
+
+describe('Login unificado (config_id): contas por /me/assigned_instagram_accounts, não por Página', () => {
+  test('descobrirUnificado lê direto as contas atribuídas, sem Página nem Business Manager', async () => {
+    const r = await fb.descobrirUnificado('EAAqualquer');
+    expect(r).toEqual({ contas: [expect.objectContaining({ igUserId: '1784005', username: 'loja.cinco', paginaId: '', paginaNome: '', negocioNome: '' })], semInstagram: [], avisos: [] });
+    expect(chamadas.some(c => c.url.pathname.includes('/me/accounts'))).toBe(false);
+    expect(chamadas.some(c => c.url.pathname.includes('/me/businesses'))).toBe(false);
+  });
+
+  test('conectarPorCodigo com fbLoginConfigId usa o caminho unificado, não Páginas', async () => {
+    const app = await appComFacebook({ fbLoginConfigId: 'cfg-123' });
+    meta.debug = { is_valid: true, type: 'USER', expires_at: 0, scopes: ['instagram_basic', 'instagram_content_publish'] };
+    const state = conexao.lerState(signState(`facebook__mapp_${app.id}__dono_${banco.DONO_ID}`));
+    const r = await fb.conectarPorCodigo('codigo-unificado', state);
+    expect(r.conectadas).toEqual(['loja.cinco']);
+    expect(chamadas.some(c => c.url.pathname.includes('/me/accounts'))).toBe(false);
+    expect(chamadas.some(c => c.url.pathname.includes('/me/assigned_instagram_accounts'))).toBe(true);
+    const [conta] = await banco.sql`select fb_page_id, fb_page_nome from accounts where ig_user_id = '1784005'`;
+    expect(conta).toEqual({ fbPageId: '', fbPageNome: '' });
+    // pages_show_list nunca foi pedido nesse fluxo — não deve virar "permissão faltando".
+    expect(r.avisos.join(' ')).not.toMatch(/pages_show_list/);
+  });
+
+  test('conectarPorCodigo com loginUrlTemplate colado também usa o caminho unificado', async () => {
+    const app = await appComFacebook({ loginUrlTemplate: 'https://www.facebook.com/dialog/oauth?client_id=999&config_id=cfg-x&display=popup' });
+    const state = conexao.lerState(signState(`facebook__mapp_${app.id}__dono_${banco.DONO_ID}`));
+    const r = await fb.conectarPorCodigo('codigo-template', state);
+    expect(r.conectadas).toEqual(['loja.cinco']);
+    expect(chamadas.some(c => c.url.pathname.includes('/me/accounts'))).toBe(false);
+  });
+
+  test('zero contas atribuídas: aviso genérico, sem citar Páginas', async () => {
+    meta.atribuidas = [];
+    const app = await appComFacebook({ fbLoginConfigId: 'cfg-123' });
+    const state = conexao.lerState(signState(`facebook__mapp_${app.id}__dono_${banco.DONO_ID}`));
+    const r = await fb.conectarPorCodigo('sem-contas', state);
+    expect(r.conectadas).toEqual([]);
+    expect(fb.resumoEmTexto(r)).toBe('nenhuma conta do Instagram encontrada');
   });
 });
 
