@@ -128,6 +128,7 @@ describe('URL do Login do Facebook', () => {
     const u = new URL((await fb.urlDeAutorizacao({ usuarioId: banco.DONO_ID })).url);
     expect(u.searchParams.get('config_id')).toBe('cfg-123');
     expect(u.searchParams.get('scope')).toBeNull();
+    expect(u.searchParams.get('prompt')).toBe('login');
   });
 
   test('com config_id, a URL sai SEM versão — igual à que a própria Meta mostra em Configurações; apps novos (só login unificado) recusam com "Invalid platform app" quando ela vem versionada', async () => {
@@ -140,12 +141,13 @@ describe('URL do Login do Facebook', () => {
     await appComFacebook();
     const { url } = await fb.urlDeAutorizacao({ usuarioId: banco.DONO_ID });
     expect(url).toMatch(new RegExp(`^https://www\\.facebook\\.com/${graph.VERSAO}/dialog/oauth\\?`));
+    expect(new URL(url).searchParams.get('prompt')).toBeNull();
   });
 
-  test('com a URL de login colada, usa ela de modelo — troca só redirect_uri e state, mantém o resto (display, prompt…) do jeito que a Meta gerou', async () => {
+  test('com a URL de Login Unificado colada, mostra a escolha de conta e mantém a configuração e o display', async () => {
     const colada = 'https://www.facebook.com/dialog/oauth?client_id=926948010507658&config_id=3373557296367084'
       + '&display=popup&override_default_response_type=true&redirect_uri=https%3A%2F%2Foutro.exemplo.com%2Fx'
-      + '&response_type=code&state=PLACEHOLDER&prompt=login';
+      + '&response_type=code&state=PLACEHOLDER';
     await appComFacebook({ fbLoginConfigId: 'cfg-123', loginUrlTemplate: colada });
     const u = new URL((await fb.urlDeAutorizacao({ usuarioId: banco.DONO_ID })).url);
     expect(u.searchParams.get('client_id')).toBe('926948010507658');
@@ -154,6 +156,18 @@ describe('URL do Login do Facebook', () => {
     expect(u.searchParams.get('prompt')).toBe('login');
     expect(u.searchParams.get('redirect_uri')).toBe('https://painel.exemplo.com/oauth-callback');
     expect(conexao.lerState(u.searchParams.get('state'))).toMatchObject({ alvo: 'facebook' });
+  });
+
+  test('a configuração unificada cadastrada tem prioridade sobre um link clássico salvo', async () => {
+    await appComFacebook({
+      fbLoginConfigId: 'cfg-123',
+      loginUrlTemplate: 'https://www.facebook.com/v25.0/dialog/oauth?client_id=999&scope=pages_show_list',
+    });
+    const u = new URL((await fb.urlDeAutorizacao({ usuarioId: banco.DONO_ID })).url);
+    expect(u.pathname).toBe('/dialog/oauth');
+    expect(u.searchParams.get('config_id')).toBe('cfg-123');
+    expect(u.searchParams.get('prompt')).toBe('login');
+    expect(u.searchParams.get('scope')).toBeNull();
   });
 
   test('URL de login colada inválida: erro claro em vez de travar', async () => {
