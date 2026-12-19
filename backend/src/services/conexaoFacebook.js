@@ -185,23 +185,31 @@ async function credenciais(metaAppId, usuarioId) {
  * URL do Login do Facebook. Com a configuração do "Login do Facebook para
  * Empresas" cadastrada (config_id), as permissões vêm dela; sem, vão por escopo.
  */
-async function urlDeAutorizacao({ metaAppId = null, usuarioId }) {
+async function urlDeAutorizacao({ metaAppId = null, usuarioId, exigirUnificado = false }) {
   if (!usuarioId) throw new Error('urlDeAutorizacao: usuário obrigatório');
   const app = await credenciais(metaAppId, usuarioId);
   const state = signState(`${ALVO}__mapp_${app.id}__dono_${usuarioId}`);
 
+  let modelo;
   if (app.loginUrlTemplate) {
-    let u;
-    try { u = new URL(app.loginUrlTemplate); } catch { throw new Error('A URL de login salva para este app está inválida — edite o app em API Meta e cole a URL de novo.'); }
-    const configIdDoLink = u.searchParams.get('config_id');
-    // Um link clássico antigo não deve substituir a configuração unificada cadastrada.
-    if (configIdDoLink || !app.configId) {
-      u.searchParams.set('redirect_uri', config.oauthRedirectUri);
-      u.searchParams.set('state', state);
-      if (!u.searchParams.get('response_type')) u.searchParams.set('response_type', 'code');
-      if (configIdDoLink) u.searchParams.set('prompt', 'login');
-      return { url: u.toString(), metaAppId: app.id };
-    }
+    try { modelo = new URL(app.loginUrlTemplate); } catch { throw new Error('A URL de login salva para este app está inválida — edite o app em API Meta e cole a URL de novo.'); }
+  }
+  const configIdDoLink = modelo?.searchParams.get('config_id');
+  const configId = exigirUnificado ? configIdDoLink || app.configId : app.configId;
+  if (exigirUnificado && !/^\d+$/.test(configId || '')) {
+    throw new Error('Em API Meta, edite este app e preencha Config ID do Login Unificado com o ID de uma configuração compatível com Instagram.');
+  }
+  if (exigirUnificado && configIdDoLink && modelo.searchParams.get('client_id') !== app.appId) {
+    throw new Error('A URL de login salva pertence a outro Meta App ID. Em API Meta, cole a URL gerada para este app ou use o Config ID dele.');
+  }
+
+  // Um link clássico antigo não deve substituir a configuração unificada cadastrada.
+  if (modelo && !exigirUnificado && (configIdDoLink || !app.configId)) {
+    modelo.searchParams.set('redirect_uri', config.oauthRedirectUri);
+    modelo.searchParams.set('state', state);
+    if (!modelo.searchParams.get('response_type')) modelo.searchParams.set('response_type', 'code');
+    if (configIdDoLink) modelo.searchParams.set('prompt', 'login');
+    return { url: modelo.toString(), metaAppId: app.id };
   }
 
   const params = new URLSearchParams({
@@ -210,8 +218,9 @@ async function urlDeAutorizacao({ metaAppId = null, usuarioId }) {
     response_type: 'code',
     state,
   });
-  if (app.configId) {
-    params.set('config_id', app.configId);
+  if (configId) {
+    params.set('config_id', configId);
+    if (exigirUnificado) params.set('display', 'popup');
     // A sessão do Facebook pode ocultar a opção de entrar pelo Instagram.
     params.set('prompt', 'login');
     params.set('override_default_response_type', 'true');

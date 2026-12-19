@@ -104,7 +104,7 @@ function GuiaDaMeta({ cfg, copiar, copiado }) {
         <div style={tituloCartao}>Configurar o Login Unificado</div>
         <ol style={{ ...textoCartao, margin: '10px 0 14px', paddingLeft: 20, listStyle: 'decimal' }}>
           <li>Na Meta, abra <strong style={forte}>Gerenciar mensagens e conteúdo no Instagram → Configuração da API com Login Unificado</strong>.</li>
-          <li>Selecione uma configuração compatível com Instagram e salve a URL de retorno abaixo no campo <strong style={forte}>Redirect URL</strong>.</li>
+          <li>Selecione uma configuração com o selo <strong style={forte}>Instagram Login Compatible</strong> e salve a URL de retorno abaixo no campo <strong style={forte}>Redirect URL</strong>.</li>
           <li>Em <strong style={forte}>Adicionar App</strong>, cadastre o Meta App ID, o Meta App Secret e o ID dessa configuração. Você também pode colar a URL de login gerada pela Meta.</li>
           <li>Abra <a href="/accounts" style={{ color: 'var(--mf-primary-500)' }}>Contas</a>, clique em <strong style={forte}>Conectar com Login Unificado</strong> e selecione o app cadastrado.</li>
         </ol>
@@ -442,8 +442,8 @@ export default function ApiMeta() {
             <FormField label="ID do app do Instagram (separado, se houver)" value={form.instagramAppId} onChange={v => setForm(f => ({ ...f, instagramAppId: v }))} placeholder="Ex: 1359535689293103" hint="Instagram → Configuração da API com login do Instagram" />
             <FormField label={editId ? 'Chave secreta do app do Instagram (vazio mantém a chave atual)' : 'Chave secreta do app do Instagram'} value={form.instagramAppSecret} onChange={v => setForm(f => ({ ...f, instagramAppSecret: v }))} placeholder="••••••••••••••••" type="password"
               hint={editId ? (chavesSalvas.instagram ? '✓ Já tem uma chave salva — o campo fica em branco por segurança, não significa que sumiu' : 'Nenhuma chave salva ainda') : undefined} />
-            <FormField label="Meta Login Config ID (opcional)" value={form.loginConfigId} onChange={v => setForm(f => ({ ...f, loginConfigId: v }))} hint="Preencha se o app usa uma configuração de login personalizada" />
-            <FormField label="Config ID do Login Unificado (Facebook para Empresas)" value={form.fbLoginConfigId} onChange={v => setForm(f => ({ ...f, fbLoginConfigId: v }))} placeholder="Ex: 1122334455667788" hint="Copie o ID da configuração compatível com Instagram. O campo é opcional para o login clássico." />
+            <FormField label="Config ID do Instagram Login clássico (opcional)" value={form.loginConfigId} onChange={v => setForm(f => ({ ...f, loginConfigId: v }))} hint="Use este campo para uma configuração personalizada do Instagram Login clássico." />
+            <FormField label="Config ID do Login Unificado (Facebook para Empresas)" value={form.fbLoginConfigId} onChange={v => setForm(f => ({ ...f, fbLoginConfigId: v }))} placeholder="Ex: 1122334455667788" hint="Na Meta, copie o ID da configuração com o selo Instagram Login Compatible." />
             <FormField label="URL de login gerada pela Meta (opcional)" value={form.loginUrlTemplate} onChange={v => setForm(f => ({ ...f, loginUrlTemplate: v }))} multiline
               placeholder="https://www.facebook.com/dialog/oauth?client_id=...&config_id=...&display=popup&..."
               hint="Cole a URL exibida na configuração do Login Unificado. O painel usa essa configuração com a URL de retorno do servidor." />
