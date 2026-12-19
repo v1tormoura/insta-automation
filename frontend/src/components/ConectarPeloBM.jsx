@@ -217,9 +217,9 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, apps = []
         style={{ width: 'min(640px,100%)', maxHeight: 'min(88vh, 900px)', overflowY: 'auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
           <div>
-            <h3 id="bm-titulo" style={{ margin: 0, fontSize: 'var(--mf-t-h2)', fontWeight: 800 }}>Conectar pelo Facebook / BM</h3>
+            <h3 id="bm-titulo" style={{ margin: 0, fontSize: 'var(--mf-t-h2)', fontWeight: 800 }}>Conectar com Login Unificado</h3>
             <div style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', marginTop: 4 }}>
-              Todas as contas do Instagram ligadas às Páginas do seu BM, de uma vez
+              Autorize suas contas profissionais pela Meta. O mesmo fluxo aceita configurações clássicas do Facebook / BM.
             </div>
           </div>
           <button onClick={aoFechar} aria-label="Fechar" disabled={!!ocupado}
@@ -248,14 +248,13 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, apps = []
           )}
           {metaAppId && redirectUri && (
             <div style={{ ...estilo.texto, fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', marginTop: 6 }}>
-              No painel da Meta, este app precisa ter <code style={{ fontFamily: 'var(--mf-mono)', color: 'var(--mf-text-2)' }}>{redirectUri}</code> em
-              Login do Facebook → Configurações → URIs de redirecionamento do OAuth válidos.
+              No painel da Meta, salve <code style={{ fontFamily: 'var(--mf-mono)', color: 'var(--mf-text-2)' }}>{redirectUri}</code> como URL de retorno da configuração de Login Unificado deste app.
             </div>
           )}
         </div>
 
         <div role="tablist" style={{ display: 'flex', gap: 6, padding: 4, margin: '14px 0 14px', ...estilo.caixa, background: 'var(--mf-surface-2)' }}>
-          <Aba ativa={aba === 'facebook'} onClick={() => setAba('facebook')}>Entrar com o Facebook (recomendado)</Aba>
+          <Aba ativa={aba === 'facebook'} onClick={() => setAba('facebook')}>Autorizar na Meta</Aba>
           <Aba ativa={aba === 'token'} onClick={() => setAba('token')}>Token do BM</Aba>
         </div>
 
@@ -333,20 +332,19 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, apps = []
         ) : (
           <div>
             <p style={{ ...estilo.texto, margin: '0 0 10px' }}>
-              Entre com o seu perfil do Facebook, marque as Páginas/contas e aceite. Todas as contas do Instagram
-              ligadas a esse Facebook entram de uma vez.
+              No Login Unificado, entre com Instagram ou Facebook, selecione o portfólio empresarial e marque
+              as contas profissionais do Instagram que você quer compartilhar.
             </p>
             <p style={{ ...estilo.texto, margin: '0 0 12px' }}>
-              <strong>Conta nova depois:</strong> crie no Instagram e ligue ao Facebook pelo app
-              (Editar perfil → Página, criando a Página ali mesmo). Ela aparece aqui <strong>sozinha em até 15 minutos</strong>,
-              ou na hora com "Buscar contas novas". O acesso vale <strong>60 dias</strong>; depois, é só entrar de novo por aqui.
+              Se você usa a configuração clássica do Facebook, a Meta também pede para selecionar
+              as Páginas vinculadas às contas que quer conectar.
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button type="button" className="btn-ghost" onClick={copiarUrlDeLogin} disabled={!!ocupado || !metaAppId}>
                 {ocupado === 'login' && !urlParaCopiar ? <span className="mf-spin" /> : <IcoCopy />} {urlCopiada ? 'URL copiada!' : 'Copiar URL (perfil isolado)'}
               </button>
               <button className="btn-primary" onClick={entrarComFacebook} disabled={!!ocupado || !metaAppId}>
-                {ocupado === 'login' ? <span className="mf-spin" /> : null} Entrar com o Facebook
+                {ocupado === 'login' ? <span className="mf-spin" /> : null} Autorizar na Meta
               </button>
             </div>
 
