@@ -10,6 +10,7 @@
 
 process.env.ENCRYPTION_KEY = '0'.repeat(63) + '1';
 process.env.FRONTEND_URL = 'https://painel.exemplo.com';
+process.env.JWT_SECRET = 'chave-de-teste-isolado-do-login-unificado';
 
 jest.mock('../src/services/contas', () => ({ sincronizar: jest.fn(async () => null) }));
 jest.mock('../src/services/insightSyncService', () => ({ syncAccountInsights: jest.fn(async () => null) }));
