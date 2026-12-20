@@ -3,23 +3,25 @@
  * antigo (compose: ScheduleSection, DistributionPanel, PackagesPanel,
  * PlanSummary), no modelo de rodadas deste painel:
  *
- *   1. Identificação      nome e etiqueta do envio
- *   2. Quando começar     agora · data e hora (com atalhos) · em sequência
+ *   1. Quando começar     agora · data e hora (com atalhos) · em sequência
  *                         (depois do último envio dessas contas) · daqui X horas
- *   3. Ritmo              intervalo entre posts (min/h/dias, ou sem intervalo),
- *                         intervalo entre contas e posts por rodada
- *   4. Intervalos salvos  um toque para usar; o ativo já vem escolhido
- *   5. Distribuição       todas recebem todos · rodízio · em blocos · dividir
+ *   2. Ritmo              intervalo entre posts (desligado por padrão — min/h/
+ *                         dias quem ligar), intervalo entre contas e posts por rodada
+ *   3. Intervalos salvos  um toque para usar; o ativo já vem escolhido
+ *   4. Distribuição       todas recebem todos · rodízio · em blocos · dividir
  *                         (teste) · fila deslocada · personalizada (mídia a mídia)
  *                         e a ordem de envio (na ordem da lista ou embaralhar)
- *   6. Total do envio     publicações, rodadas, horários mínimos estimados,
+ *   5. Total do envio     publicações, rodadas, horários mínimos estimados,
  *                         pico por conta em 24 h e os avisos de limite
+ *
+ * Sem identificação (nome/etiqueta do envio): não servia pra nada no uso real
+ * — a Fila já identifica pelo conteúdo e pelas contas.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarClock, Check, ChevronLeft, ChevronRight, Clock, Layers, ListOrdered, Pencil, Plus, Save, Send,
-  Shuffle, SlidersHorizontal, Tag, Timer, Trash2, Users, Zap, AlertTriangle, Ban, Hourglass, Star,
+  Shuffle, SlidersHorizontal, Timer, Trash2, Users, Zap, AlertTriangle, Ban, Hourglass, Star,
 } from 'lucide-react';
 import api from '../../services/api';
 import {
@@ -382,7 +384,6 @@ const HORAS_DEPOIS = [2, 3, 4, 5, 6, 8, 10, 12, 18, 24, 36, 48];
 
 export default function ConfiguracoesDeEnvio(p) {
   const {
-    nome, onNome, etiqueta, onEtiqueta,
     inicioModo, onInicioModo, agendadoEm, onAgendadoEm, horasDepois, onHorasDepois, inicioCalculado, fimDaFila,
     intervaloMin, onIntervaloMin, intervaloLigado, onIntervaloLigado,
     entreContasMin, onEntreContasMin, porRodada, onPorRodada,
@@ -432,19 +433,7 @@ export default function ConfiguracoesDeEnvio(p) {
   return (
     <div className="post-configuracoes" style={{ display: 'grid', gap: 'var(--mf-6)' }} data-testid="configuracoes-de-envio">
 
-      <Secao n={1} titulo="Identificação" icone={Tag} sub="Aparece em Jobs, na Fila e nas notificações">
-        <input className="inp" value={nome} onChange={e => onNome(e.target.value)} placeholder="Nome do envio (ex.: Reels da semana)" style={{ height: 40 }} />
-        <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
-          {['Original', 'Repost', 'Licenciado', 'Teste'].map(s => (
-            <button key={s} type="button" aria-pressed={etiqueta === s} onClick={() => onEtiqueta(etiqueta === s ? '' : s)} style={chip(etiqueta === s)}>{s}</button>
-          ))}
-          <input className="inp" value={etiqueta} onChange={e => onEtiqueta(e.target.value)} maxLength={40}
-            placeholder="ou um tema…" aria-label="Etiqueta do conteúdo" style={{ flex: '1 1 110px', height: 28 }} />
-        </div>
-        <Ajuda>A etiqueta agrupa o envio no Comparativo de conteúdo (Performance).</Ajuda>
-      </Secao>
-
-      <Secao n={2} titulo="Quando começar" icone={CalendarClock}>
+      <Secao n={1} titulo="Quando começar" icone={CalendarClock}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
           {INICIOS.map(i => (
             <CartaoEscolha key={i.id} ativo={inicioModo === i.id} onClick={() => onInicioModo(i.id)} icone={i.icone}
@@ -480,7 +469,7 @@ export default function ConfiguracoesDeEnvio(p) {
         </Ajuda>
       </Secao>
 
-      <Secao n={3} titulo="Ritmo" icone={Clock}>
+      <Secao n={2} titulo="Ritmo" icone={Clock}>
         <div className="post-config-row" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 11px', borderRadius: 'var(--mf-r-md)', background: 'var(--mf-surface-2)', border: '1px solid var(--mf-border)' }}>
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ fontSize: 'var(--mf-t-sm)', fontWeight: 750, color: 'var(--mf-text)' }}>Intervalo entre posts</div>
@@ -544,12 +533,12 @@ export default function ConfiguracoesDeEnvio(p) {
         </div>
       </Secao>
 
-      <Secao n={4} titulo="Intervalos salvos" icone={Timer}>
+      <Secao n={3} titulo="Intervalos salvos" icone={Timer}>
         <IntervalosSalvos intervaloMin={intervaloLigado ? intervaloMin : 1} entreContasMin={entreContasMin} postsPorRodada={porRodada}
           onUsar={usarIntervalo} selecionado={intervaloSalvoId} onIntervaloSalvo={onIntervaloSalvo} />
       </Secao>
 
-      <Secao n={5} titulo="Distribuição entre as contas" icone={Shuffle}
+      <Secao n={4} titulo="Distribuição entre as contas" icone={Shuffle}
         sub={distribuicaoVale ? `${itens.length} mídia(s) em ${ids.length} contas` : 'Escolha mídias e mais de uma conta'}>
         {distribuicaoVale ? (
           <>
@@ -576,7 +565,7 @@ export default function ConfiguracoesDeEnvio(p) {
         </div>
       </Secao>
 
-      <Secao n={6} titulo="Total do envio" icone={Send}>
+      <Secao n={5} titulo="Total do envio" icone={Send}>
         <div className="post-summary-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }} data-testid="total-do-envio">
           {[
             ['Mídias', itens.length, Layers],

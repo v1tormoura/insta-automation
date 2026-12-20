@@ -327,9 +327,9 @@ export default function Posts() {
   const tarefaDeEnvio = useTarefa('postar');
   const posting = tarefaDeEnvio?.fase === 'rodando';
   const [posted, setPosted]   = useState(false);
-  /* Comentário fixado: ligado por padrão, com o texto padrão da pessoa. */
+  /* Comentário fixado: desligado por padrão — só liga quem quiser, com o texto padrão da pessoa pronto se ligar. */
   const [ctaComment, setCtaComment]       = useState(ctaPadrao);
-  const [comentarioAtivo, setComentarioAtivo] = useState(true);
+  const [comentarioAtivo, setComentarioAtivo] = useState(false);
   const [mediaSource, setMediaSource]     = useState('upload');
   const [libraryMedia, setLibraryMedia]   = useState([]);
   const [showLibPicker, setShowLibPicker] = useState(false);
@@ -355,8 +355,10 @@ export default function Posts() {
   const [rotuloDoEnvio,   setRotuloDoEnvio]   = useState('');
   const [inicioEscolhido, setInicioEscolhido] = useState('agora');
   const [horasDepois,     setHorasDepois]     = useState(3);
-  /* Configurações de envio do Nexora antigo (ConfiguracoesDeEnvio.jsx). */
-  const [intervaloLigado, setIntervaloLigado] = useState(true);
+  /* Configurações de envio do Nexora antigo (ConfiguracoesDeEnvio.jsx).
+     Desligado por padrão: ninguém deveria ser surpreendido por um intervalo
+     já escolhido por nós — só liga (e escolhe o tempo) quem quiser. */
+  const [intervaloLigado, setIntervaloLigado] = useState(false);
   const [distribuicao,    setDistribuicao]    = useState('todas');
   const [personalizadas,  setPersonalizadas]  = useState({});
   const [intervaloSalvoId, setIntervaloSalvoId] = useState(undefined);
@@ -1300,8 +1302,6 @@ export default function Posts() {
               </div>
               <div style={cardBodyStyle}>
                 <ConfiguracoesDeEnvio
-                  nome={nomeDoEnvio} onNome={setNomeDoEnvio}
-                  etiqueta={rotuloDoEnvio} onEtiqueta={setRotuloDoEnvio}
                   inicioModo={inicioEscolhido}
                   onInicioModo={id => { setInicioEscolhido(id); if (id !== 'escolher') setScheduledAt(''); }}
                   agendadoEm={scheduledAt} onAgendadoEm={setScheduledAt}
