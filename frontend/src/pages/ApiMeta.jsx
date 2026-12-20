@@ -101,7 +101,18 @@ function GuiaDaMeta({ cfg, copiar, copiado }) {
   return (
     <>
       <div style={cartao}>
-        <div style={tituloCartao}>URL obrigatória no Meta (Invalid redirect_uri)</div>
+        <div style={tituloCartao}>Configurar o Login Unificado</div>
+        <ol style={{ ...textoCartao, margin: '10px 0 14px', paddingLeft: 20, listStyle: 'decimal' }}>
+          <li>Na Meta, abra <strong style={forte}>Gerenciar mensagens e conteúdo no Instagram → Configuração da API com Login Unificado</strong>.</li>
+          <li>Selecione uma configuração com o selo <strong style={forte}>Instagram Login Compatible</strong> e salve a URL de retorno abaixo no campo <strong style={forte}>Redirect URL</strong>.</li>
+          <li>Em <strong style={forte}>Adicionar App</strong>, cadastre o Meta App ID, o Meta App Secret e o ID dessa configuração. Você também pode colar a URL de login gerada pela Meta.</li>
+          <li>Abra <a href="/accounts" style={{ color: 'var(--mf-primary-500)' }}>Contas</a>, clique em <strong style={forte}>Conectar com Login Unificado</strong> e selecione o app cadastrado.</li>
+        </ol>
+        <LinhaCopiar rotulo="URL de retorno do Login Unificado" valor={cfg?.redirectUri} copiar={copiar} copiado={copiado} />
+      </div>
+
+      <div style={cartao}>
+        <div style={tituloCartao}>URL de retorno do Instagram Login</div>
         <div style={textoCartao}>O Instagram só aceita o login se esta URL estiver salva no <strong style={forte}>seu</strong> app. Cole no lugar certo e clique em Salvar:</div>
         <ol style={{ ...textoCartao, margin: '10px 0 14px', paddingLeft: 20, listStyle: 'decimal' }}>
           <li>Abra <a href="https://developers.facebook.com/apps" target="_blank" rel="noreferrer" style={{ color: 'var(--mf-primary-500)' }}>developers.facebook.com/apps</a> e entre no app</li>
@@ -418,7 +429,7 @@ export default function ApiMeta() {
               boxShadow: 'var(--mf-shadow-3)', padding: '20px 22px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
               <div>
-                <h3 style={{ margin: 0 }}>{editId ? 'Editar app do Instagram' : 'Novo app do Instagram'}</h3>
+                <h3 style={{ margin: 0 }}>{editId ? 'Editar app Meta' : 'Novo app Meta'}</h3>
                 <div style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)', marginTop: 3 }}>Use as credenciais do aplicativo no Meta Developers</div>
               </div>
               <button onClick={closeForm} style={{ background: 'none', border: 'none', color: 'var(--mf-text-2)', fontSize: 'var(--mf-t-h1)', cursor: 'pointer', lineHeight: 1 }}>×</button>
@@ -431,11 +442,11 @@ export default function ApiMeta() {
             <FormField label="ID do app do Instagram (separado, se houver)" value={form.instagramAppId} onChange={v => setForm(f => ({ ...f, instagramAppId: v }))} placeholder="Ex: 1359535689293103" hint="Instagram → Configuração da API com login do Instagram" />
             <FormField label={editId ? 'Chave secreta do app do Instagram (vazio mantém a chave atual)' : 'Chave secreta do app do Instagram'} value={form.instagramAppSecret} onChange={v => setForm(f => ({ ...f, instagramAppSecret: v }))} placeholder="••••••••••••••••" type="password"
               hint={editId ? (chavesSalvas.instagram ? '✓ Já tem uma chave salva — o campo fica em branco por segurança, não significa que sumiu' : 'Nenhuma chave salva ainda') : undefined} />
-            <FormField label="Meta Login Config ID (opcional)" value={form.loginConfigId} onChange={v => setForm(f => ({ ...f, loginConfigId: v }))} hint="Preencha se o app usa uma configuração de login personalizada" />
-            <FormField label="Config ID do Login do Facebook para Empresas (opcional — conectar pelo BM)" value={form.fbLoginConfigId} onChange={v => setForm(f => ({ ...f, fbLoginConfigId: v }))} placeholder="Ex: 1122334455667788" hint="Login do Facebook para Empresas → Configurações. Sem ele, o login pede as permissões uma a uma." />
-            <FormField label="URL de login completa (opcional — substitui os campos acima)" value={form.loginUrlTemplate} onChange={v => setForm(f => ({ ...f, loginUrlTemplate: v }))} multiline
+            <FormField label="Config ID do Instagram Login clássico (opcional)" value={form.loginConfigId} onChange={v => setForm(f => ({ ...f, loginConfigId: v }))} hint="Use este campo para uma configuração personalizada do Instagram Login clássico." />
+            <FormField label="Config ID do Login Unificado (Facebook para Empresas)" value={form.fbLoginConfigId} onChange={v => setForm(f => ({ ...f, fbLoginConfigId: v }))} placeholder="Ex: 1122334455667788" hint="Na Meta, copie o ID da configuração com o selo Instagram Login Compatible." />
+            <FormField label="URL de login gerada pela Meta (opcional)" value={form.loginUrlTemplate} onChange={v => setForm(f => ({ ...f, loginUrlTemplate: v }))} multiline
               placeholder="https://www.facebook.com/dialog/oauth?client_id=...&config_id=...&display=popup&..."
-              hint="Cole aqui a 'URL de login' exata que a Meta mostra em Login do Facebook para Empresas → Configurações. Com isto preenchido, usamos essa URL ao pé da letra (só trocando redirect_uri e state pelos de verdade) em vez de remontar — evita diferenças que a Meta recusa, como a versão no caminho." />
+              hint="Cole a URL exibida na configuração do Login Unificado. O painel usa essa configuração com a URL de retorno do servidor." />
 
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20 }}>
               <button onClick={closeForm} style={{ padding: '8px 16px', borderRadius: 'var(--mf-r-md)', border: '1px solid var(--border)', background: 'transparent', color: 'var(--mf-text-2)', fontSize: 'var(--mf-t-sm)', fontWeight: 600, cursor: 'pointer' }}>Cancelar</button>

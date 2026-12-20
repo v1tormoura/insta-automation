@@ -41,9 +41,9 @@ const estilo = {
   caixa: { border: '1px solid var(--mf-border)', borderRadius: 'var(--mf-r-md)', background: 'var(--mf-surface-1)' },
 };
 
-function Aba({ ativa, onClick, children }) {
+function Aba({ ativa, onClick, disabled, children }) {
   return (
-    <button type="button" onClick={onClick} role="tab" aria-selected={ativa}
+    <button type="button" onClick={onClick} disabled={disabled} role="tab" aria-selected={ativa}
       style={{
         flex: 1, minWidth: 0, padding: '9px 10px', borderRadius: 'var(--mf-r-md)', cursor: 'pointer',
         fontSize: 'var(--mf-t-xs)', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
@@ -95,7 +95,7 @@ function appInicial(apps, preferido) {
 }
 
 export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, apps = [], metaAppIdPreferido = null }) {
-  const [aba, setAba] = useState('facebook');
+  const [aba, setAba] = useState('unificado');
   const [metaAppId, setMetaAppId] = useState('');
   const [redirectUri, setRedirectUri] = useState('');
   const [conexoes, setConexoes] = useState([]);
@@ -115,7 +115,7 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, apps = []
 
   useEffect(() => {
     if (!aberto) return;
-    setErro(''); setResumo(null);
+    setAba('unificado'); setErro(''); setResumo(null);
     setUrlParaCopiar(''); setUrlCopiada(false); setUrlDeRetorno('');
     carregarConexoes();
     api.get('/meta-apps/config').then(r => setRedirectUri(r.data?.redirectUri || '')).catch(() => {});
@@ -136,11 +136,24 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, apps = []
   if (!aberto) return null;
 
   const falhou = e => setErro(e.response?.data?.error || e.message || 'Falha ao falar com a Meta');
+  const unificado = aba === 'unificado';
+  const paramsDeAutorizacao = {
+    ...(metaAppId ? { metaAppId } : {}),
+    ...(unificado ? { modo: 'unificado' } : {}),
+  };
+
+  function trocarAba(novaAba) {
+    setAba(novaAba);
+    setErro('');
+    setUrlParaCopiar('');
+    setUrlCopiada(false);
+    setUrlDeRetorno('');
+  }
 
   async function entrarComFacebook() {
     setErro(''); setOcupado('login');
     try {
-      const r = await api.get('/oauth/facebook/url', { params: metaAppId ? { metaAppId } : {} });
+      const r = await api.get('/oauth/facebook/url', { params: paramsDeAutorizacao });
       if (r.data?.aviso) { setErro(r.data.aviso); setOcupado(''); return; }
       window.location.assign(r.data.url);
     } catch (e) { falhou(e); setOcupado(''); }
@@ -153,7 +166,7 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, apps = []
   async function copiarUrlDeLogin() {
     setErro(''); setOcupado('login'); setUrlCopiada(false);
     try {
-      const r = await api.get('/oauth/facebook/url', { params: metaAppId ? { metaAppId } : {} });
+      const r = await api.get('/oauth/facebook/url', { params: paramsDeAutorizacao });
       if (r.data?.aviso) { setErro(r.data.aviso); setOcupado(''); return; }
       setUrlParaCopiar(r.data.url);
       try { await navigator.clipboard.writeText(r.data.url); setUrlCopiada(true); setTimeout(() => setUrlCopiada(false), 2500); } catch { /* copia manual pelo campo */ }
@@ -217,9 +230,9 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, apps = []
         style={{ width: 'min(640px,100%)', maxHeight: 'min(88vh, 900px)', overflowY: 'auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
           <div>
-            <h3 id="bm-titulo" style={{ margin: 0, fontSize: 'var(--mf-t-h2)', fontWeight: 800 }}>Conectar pelo Facebook / BM</h3>
+            <h3 id="bm-titulo" style={{ margin: 0, fontSize: 'var(--mf-t-h2)', fontWeight: 800 }}>Conectar com Login Unificado</h3>
             <div style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', marginTop: 4 }}>
-              Todas as contas do Instagram ligadas às Páginas do seu BM, de uma vez
+              Autorize suas contas profissionais pela Meta. O mesmo fluxo aceita configurações clássicas do Facebook / BM.
             </div>
           </div>
           <button onClick={aoFechar} aria-label="Fechar" disabled={!!ocupado}
@@ -248,15 +261,15 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, apps = []
           )}
           {metaAppId && redirectUri && (
             <div style={{ ...estilo.texto, fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', marginTop: 6 }}>
-              No painel da Meta, este app precisa ter <code style={{ fontFamily: 'var(--mf-mono)', color: 'var(--mf-text-2)' }}>{redirectUri}</code> em
-              Login do Facebook → Configurações → URIs de redirecionamento do OAuth válidos.
+              No painel da Meta, salve <code style={{ fontFamily: 'var(--mf-mono)', color: 'var(--mf-text-2)' }}>{redirectUri}</code> como URL de retorno da configuração de Login Unificado deste app.
             </div>
           )}
         </div>
 
         <div role="tablist" style={{ display: 'flex', gap: 6, padding: 4, margin: '14px 0 14px', ...estilo.caixa, background: 'var(--mf-surface-2)' }}>
-          <Aba ativa={aba === 'facebook'} onClick={() => setAba('facebook')}>Entrar com o Facebook (recomendado)</Aba>
-          <Aba ativa={aba === 'token'} onClick={() => setAba('token')}>Token do BM</Aba>
+          <Aba ativa={unificado} disabled={!!ocupado} onClick={() => trocarAba('unificado')}>Login Unificado</Aba>
+          <Aba ativa={aba === 'facebook'} disabled={!!ocupado} onClick={() => trocarAba('facebook')}>Facebook / BM</Aba>
+          <Aba ativa={aba === 'token'} disabled={!!ocupado} onClick={() => trocarAba('token')}>Token do BM</Aba>
         </div>
 
         {aba === 'token' ? (
@@ -332,21 +345,17 @@ export default function ConectarPeloBM({ aberto, aoFechar, aoConectar, apps = []
           </div>
         ) : (
           <div>
-            <p style={{ ...estilo.texto, margin: '0 0 10px' }}>
-              Entre com o seu perfil do Facebook, marque as Páginas/contas e aceite. Todas as contas do Instagram
-              ligadas a esse Facebook entram de uma vez.
-            </p>
             <p style={{ ...estilo.texto, margin: '0 0 12px' }}>
-              <strong>Conta nova depois:</strong> crie no Instagram e ligue ao Facebook pelo app
-              (Editar perfil → Página, criando a Página ali mesmo). Ela aparece aqui <strong>sozinha em até 15 minutos</strong>,
-              ou na hora com "Buscar contas novas". O acesso vale <strong>60 dias</strong>; depois, é só entrar de novo por aqui.
+              {unificado
+                ? <>Use o Config ID de uma configuração com o selo <strong>Instagram Login Compatible</strong>. Na Meta, escolha Instagram ou Facebook e selecione as contas profissionais que quer compartilhar.</>
+                : <>Entre com seu perfil do Facebook e selecione as Páginas vinculadas às contas profissionais que quer conectar.</>}
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button type="button" className="btn-ghost" onClick={copiarUrlDeLogin} disabled={!!ocupado || !metaAppId}>
                 {ocupado === 'login' && !urlParaCopiar ? <span className="mf-spin" /> : <IcoCopy />} {urlCopiada ? 'URL copiada!' : 'Copiar URL (perfil isolado)'}
               </button>
               <button className="btn-primary" onClick={entrarComFacebook} disabled={!!ocupado || !metaAppId}>
-                {ocupado === 'login' ? <span className="mf-spin" /> : null} Entrar com o Facebook
+                {ocupado === 'login' ? <span className="mf-spin" /> : null} Autorizar na Meta
               </button>
             </div>
 

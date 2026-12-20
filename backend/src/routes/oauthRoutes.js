@@ -147,7 +147,10 @@ function responderErro(res, err, contexto) {
 
 router.get('/facebook/url', auth, async (req, res) => {
   try {
-    const r = await conexaoFacebook.urlDeAutorizacao({ metaAppId: req.query.metaAppId || null, usuarioId: req.user.id });
+    const r = await conexaoFacebook.urlDeAutorizacao({
+      metaAppId: req.query.metaAppId || null, usuarioId: req.user.id,
+      exigirUnificado: req.query.modo === 'unificado',
+    });
     const aviso = avisoDoRedirect(config.oauthRedirectUri, config.frontendUrl);
     res.json({ ...r, redirectUri: config.oauthRedirectUri, ...(aviso ? { aviso } : {}) });
   } catch (err) { responderErro(res, err, 'url'); }

@@ -617,13 +617,6 @@ export default function Accounts() {
   return (
     <>
       <Toast toast={toast} onClose={() => setToast(null)} />
-      <ConectarPeloBM
-        aberto={bmAberto}
-        aoFechar={() => setBmAberto(false)}
-        apps={metaApps}
-        metaAppIdPreferido={selectedAppId || null}
-        aoConectar={msg => { loadAccounts(); if (msg) showToast('success', 'Contas do Facebook / BM', msg); }}
-      />
       <ConectarComSenha
         aberto={senhaAberto}
         aoFechar={() => setSenhaAberto(false)}
@@ -681,10 +674,8 @@ export default function Accounts() {
               <span className="so-no-celular">{linkCopiado ? 'Link copiado' : 'Copiar link'}</span>
             </button>
 
-            {/* Todas as contas das Páginas do BM de uma vez (Login do
-                Facebook ou token do usuário do sistema). */}
             <button onClick={() => setBmAberto(true)} className="btn-ghost">
-              <IcoBM /> Conectar pelo BM
+              <IcoBM /> Conectar com Login Unificado
             </button>
 
             {/* Caminho à parte, por usuário e senha — mais exposto a bloqueio
@@ -1157,6 +1148,13 @@ export default function Accounts() {
           de qualquer ancestral com container-type/transform, para nunca abrirem
           "colados no topo". Ver components/PortalModal.jsx. */}
       <PortalModal>
+      <ConectarPeloBM
+        aberto={bmAberto}
+        aoFechar={() => setBmAberto(false)}
+        apps={metaApps}
+        metaAppIdPreferido={selectedAppId || null}
+        aoConectar={msg => { loadAccounts(); if (msg) showToast('success', 'Contas conectadas pela Meta', msg); }}
+      />
       {/* ── Falta cadastrar o App Meta ─────────────────────────────────────
           O OAuth usa SÓ apps cadastrados aqui (o app padrão do .env foi
           removido de propósito — era compartilhado, e app compartilhado que

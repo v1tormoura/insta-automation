@@ -10,6 +10,7 @@
 
 process.env.ENCRYPTION_KEY = '0'.repeat(63) + '1';
 process.env.FRONTEND_URL = 'https://painel.exemplo.com';
+process.env.JWT_SECRET = 'chave-de-teste-isolado-do-login-unificado';
 
 jest.mock('../src/services/contas', () => ({ sincronizar: jest.fn(async () => null) }));
 jest.mock('../src/services/insightSyncService', () => ({ syncAccountInsights: jest.fn(async () => null) }));
@@ -23,6 +24,12 @@ const fb = require('../src/services/conexaoFacebook');
 const conexao = require('../src/services/conexao');
 const { signState } = require('../src/services/csrfState');
 const oauthRoutes = require('../src/routes/oauthRoutes');
+const { sign } = require('jsonwebtoken');
+const { jwtSecret } = require('../src/config');
+
+function cabecalhoDoDono() {
+  return { authorization: 'Bearer ' + sign({ sub: banco.DONO_ID }, jwtSecret) };
+}
 
 const ig = (id, username, extra = {}) => ({ id, username, name: username.toUpperCase(), followers_count: 100, follows_count: 5, media_count: 9, ...extra });
 
@@ -128,6 +135,7 @@ describe('URL do Login do Facebook', () => {
     const u = new URL((await fb.urlDeAutorizacao({ usuarioId: banco.DONO_ID })).url);
     expect(u.searchParams.get('config_id')).toBe('cfg-123');
     expect(u.searchParams.get('scope')).toBeNull();
+    expect(u.searchParams.get('prompt')).toBe('login');
   });
 
   test('com config_id, a URL sai SEM versão — igual à que a própria Meta mostra em Configurações; apps novos (só login unificado) recusam com "Invalid platform app" quando ela vem versionada', async () => {
@@ -140,12 +148,13 @@ describe('URL do Login do Facebook', () => {
     await appComFacebook();
     const { url } = await fb.urlDeAutorizacao({ usuarioId: banco.DONO_ID });
     expect(url).toMatch(new RegExp(`^https://www\\.facebook\\.com/${graph.VERSAO}/dialog/oauth\\?`));
+    expect(new URL(url).searchParams.get('prompt')).toBeNull();
   });
 
-  test('com a URL de login colada, usa ela de modelo — troca só redirect_uri e state, mantém o resto (display, prompt…) do jeito que a Meta gerou', async () => {
+  test('com a URL de Login Unificado colada, mostra a escolha de conta e mantém a configuração e o display', async () => {
     const colada = 'https://www.facebook.com/dialog/oauth?client_id=926948010507658&config_id=3373557296367084'
       + '&display=popup&override_default_response_type=true&redirect_uri=https%3A%2F%2Foutro.exemplo.com%2Fx'
-      + '&response_type=code&state=PLACEHOLDER&prompt=login';
+      + '&response_type=code&state=PLACEHOLDER';
     await appComFacebook({ fbLoginConfigId: 'cfg-123', loginUrlTemplate: colada });
     const u = new URL((await fb.urlDeAutorizacao({ usuarioId: banco.DONO_ID })).url);
     expect(u.searchParams.get('client_id')).toBe('926948010507658');
@@ -154,6 +163,59 @@ describe('URL do Login do Facebook', () => {
     expect(u.searchParams.get('prompt')).toBe('login');
     expect(u.searchParams.get('redirect_uri')).toBe('https://painel.exemplo.com/oauth-callback');
     expect(conexao.lerState(u.searchParams.get('state'))).toMatchObject({ alvo: 'facebook' });
+  });
+
+  test('a configuração unificada cadastrada tem prioridade sobre um link clássico salvo', async () => {
+    await appComFacebook({
+      fbLoginConfigId: 'cfg-123',
+      loginUrlTemplate: 'https://www.facebook.com/v25.0/dialog/oauth?client_id=999&scope=pages_show_list',
+    });
+    const u = new URL((await fb.urlDeAutorizacao({ usuarioId: banco.DONO_ID })).url);
+    expect(u.pathname).toBe('/dialog/oauth');
+    expect(u.searchParams.get('config_id')).toBe('cfg-123');
+    expect(u.searchParams.get('prompt')).toBe('login');
+    expect(u.searchParams.get('scope')).toBeNull();
+  });
+
+  test('a rota do Login Unificado exige o Config ID da configuração do Facebook para Empresas', async () => {
+    const app = await appComFacebook({ loginConfigId: '123456789012345' });
+    const req = { headers: cabecalhoDoDono(), query: { metaAppId: app.id, modo: 'unificado' } };
+    const bloqueada = await chamarRota(oauthRoutes, 'get', '/facebook/url', req);
+    expect(bloqueada.code).toBe(400);
+    expect(bloqueada.corpo).toEqual({ error: expect.stringContaining('Config ID do Login Unificado') });
+
+    const classica = await chamarRota(oauthRoutes, 'get', '/facebook/url', {
+      ...req, query: { metaAppId: app.id },
+    });
+    expect(classica.code).toBe(200);
+    expect(new URL(classica.corpo.url).searchParams.has('scope')).toBe(true);
+  });
+
+  test('a rota do Login Unificado gera a URL oficial e pede a escolha entre Instagram e Facebook', async () => {
+    const app = await appComFacebook({
+      loginUrlTemplate: 'https://www.facebook.com/v25.0/dialog/oauth?client_id=999&config_id=123456789012345&response_type=token',
+    });
+    const r = await chamarRota(oauthRoutes, 'get', '/facebook/url', {
+      headers: cabecalhoDoDono(), query: { metaAppId: app.id, modo: 'unificado' },
+    });
+    expect(r.code).toBe(200);
+    const u = new URL(r.corpo.url);
+    expect(u.origin + u.pathname).toBe('https://www.facebook.com/dialog/oauth');
+    expect(Object.fromEntries(u.searchParams)).toMatchObject({
+      client_id: '999', config_id: '123456789012345',
+      redirect_uri: 'https://painel.exemplo.com/oauth-callback',
+      response_type: 'code', prompt: 'login', display: 'popup',
+    });
+    expect(u.searchParams.has('scope')).toBe(false);
+    expect(conexao.lerState(u.searchParams.get('state'))).toMatchObject({ alvo: 'facebook', metaAppId: app.id });
+  });
+
+  test('a escolha explícita do Login Unificado rejeita um link de outro app', async () => {
+    await appComFacebook({
+      loginUrlTemplate: 'https://www.facebook.com/dialog/oauth?client_id=7777&config_id=123456789012345',
+    });
+    await expect(fb.urlDeAutorizacao({ usuarioId: banco.DONO_ID, exigirUnificado: true }))
+      .rejects.toThrow(/outro Meta App ID/);
   });
 
   test('URL de login colada inválida: erro claro em vez de travar', async () => {
