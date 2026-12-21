@@ -7,8 +7,11 @@
  * de duplicar o que já funciona, não desenhar de novo.
  *
  * Em uso:
- *   import { Button, Switch, TextField } from '../design/components';
+ *   import { Button, Switch, TextField, Card, Badge, Dialog } from '../design/components';
  */
 export { default as Button } from './Button';
 export { default as Switch } from './Switch';
 export { default as TextField } from './TextField';
+export { default as Card } from './Card';
+export { default as Badge } from './Badge';
+export { default as Dialog } from './Dialog';

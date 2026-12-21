@@ -1,0 +1,99 @@
+/* Mesma base visual e as mesmas animações de ConfirmModal.css — o produto
+   fala uma língua só para "isto abriu por cima da tela", seja pergunta de
+   sim/não ou formulário. O que muda aqui: corpo rolável (conteúdo arbitrário
+   pode passar da tela) e um X para fechar, em vez do par cancelar/confirmar. */
+
+.mf-dialog__fundo {
+  position: fixed;
+  inset: 0;
+  z-index: var(--mf-z-modal, 1000);
+  display: grid;
+  place-items: center;
+  padding: var(--mf-4);
+  background: color-mix(in oklch, var(--mf-bg) 72%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: mf-dialog-fundo 160ms var(--mf-ease-out, ease-out);
+}
+
+.mf-dialog {
+  position: relative;
+  width: min(var(--mf-dialog-w, 520px), 100%);
+  max-height: min(88vh, 900px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--mf-surface-1);
+  border: 1px solid var(--mf-border);
+  border-radius: var(--mf-r-lg);
+  box-shadow: var(--mf-shadow-3, 0 24px 64px rgba(0, 0, 0, .5));
+  animation: mf-dialog-entra 200ms var(--mf-ease-spring, cubic-bezier(.34, 1.3, .64, 1));
+}
+.mf-dialog::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 14px; right: 14px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in oklch, var(--mf-primary-500) 42%, transparent), transparent);
+}
+
+.mf-dialog__topo {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--mf-3);
+  padding: var(--mf-5) var(--mf-5) var(--mf-4);
+  flex-shrink: 0;
+}
+.mf-dialog__titulo {
+  margin: 0;
+  font-size: var(--mf-t-h2);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--mf-text);
+}
+.mf-dialog__fechar {
+  flex-shrink: 0;
+  width: 28px; height: 28px;
+  display: grid; place-items: center;
+  border-radius: var(--mf-r-sm);
+  color: var(--mf-text-3);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: background var(--mf-fast) var(--mf-ease-out), color var(--mf-fast) var(--mf-ease-out);
+}
+.mf-dialog__fechar:hover { background: var(--mf-surface-2); color: var(--mf-text); }
+
+.mf-dialog__corpo {
+  padding: 0 var(--mf-5) var(--mf-5);
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+/* Sem título, o corpo carrega o respiro do topo que o header levaria. */
+.mf-dialog:not(:has(.mf-dialog__topo)) .mf-dialog__corpo { padding-top: var(--mf-5); }
+
+.mf-dialog__rodape {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--mf-2);
+  padding: var(--mf-3) var(--mf-5) var(--mf-5);
+  border-top: 1px solid var(--mf-border);
+  background: color-mix(in oklch, var(--mf-surface-2) 40%, transparent);
+  flex-shrink: 0;
+}
+
+@keyframes mf-dialog-fundo { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mf-dialog-entra {
+  from { opacity: 0; transform: translateY(8px) scale(.97); }
+  to   { opacity: 1; transform: none; }
+}
+
+@media (max-width: 480px) {
+  .mf-dialog__rodape { flex-direction: column-reverse; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-dialog, .mf-dialog__fundo { animation: none; }
+}

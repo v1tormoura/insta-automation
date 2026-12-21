@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import PortalModal from './PortalModal';
+import { Button } from '../design/components';
 
 /**
  * "Nova versão disponível — Atualizar".
@@ -77,10 +78,7 @@ export default function AvisoDeVersao() {
         color: 'var(--mf-text)', fontSize: 'var(--mf-t-xs)',
       }}>
         <span><strong>Nova versão disponível.</strong> <span style={{ color: 'var(--mf-text-3)' }}>Atualize para pegar as correções.</span></span>
-        <button type="button" onClick={() => window.location.reload()} style={{
-          padding: '6px 12px', borderRadius: 'var(--mf-r-sm)', border: 'none', cursor: 'pointer',
-          background: 'var(--mf-primary-500)', color: 'var(--mf-bg)', fontWeight: 700, fontSize: 'var(--mf-t-xs)', whiteSpace: 'nowrap',
-        }}>Atualizar</button>
+        <Button variant="primary" size="sm" onClick={() => window.location.reload()}>Atualizar</Button>
       </div>
     </PortalModal>
   );
