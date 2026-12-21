@@ -1,0 +1,55 @@
+/* O gatilho tem a MESMA forma de `.inp` (altura, raio, borda) — um select ao
+   lado de um campo de texto precisa alinhar sem calço, exatamente pelo
+   motivo que o comentário de `.inp` em ponte.css já registra pros botões. */
+/* Largura pelo conteúdo, não 100% — diferente de `.inp`. Um select aparece
+   mais como filtro/ordenação compacto num cabeçalho de tela (foi daí que
+   este veio) do que como campo que preenche a linha de um formulário; quem
+   precisar da largura cheia envolve num container que a defina. */
+[data-mf] .mf-select-trigger {
+  width: auto; min-width: 120px; box-sizing: border-box;
+  height: 36px; padding: 0 var(--mf-3);
+  display: inline-flex; align-items: center; justify-content: space-between; gap: var(--mf-2);
+  border-radius: var(--mf-r-md);
+  background: var(--mf-surface-2);
+  border: 1px solid var(--mf-border);
+  color: var(--mf-text);
+  font-family: var(--mf-font);
+  font-size: var(--mf-t-sm);
+  cursor: pointer;
+  transition: border-color var(--mf-fast) var(--mf-ease-out), background var(--mf-fast) var(--mf-ease-out);
+}
+[data-mf] .mf-select-trigger:hover:not([data-disabled]) { background: var(--mf-surface-3); }
+[data-mf] .mf-select-trigger[data-placeholder] { color: var(--mf-text-3); }
+[data-mf] .mf-select-trigger[data-disabled] { opacity: .45; cursor: not-allowed; }
+[data-mf] .mf-select-trigger__icone { color: var(--mf-text-3); flex-shrink: 0; display: flex; }
+
+/* O menu flutuante: mesma superfície e sombra de `.mf-card`, mas com raio
+   menor (md, não lg) — um menu que aparece junto do gatilho lê mais como
+   controle do que como cartão de conteúdo quando o canto é mais fechado. */
+[data-mf] .mf-select-content {
+  z-index: var(--mf-z-command, 100);
+  min-width: var(--radix-select-trigger-width);
+  max-height: var(--radix-select-content-available-height, 320px);
+  overflow: hidden;
+  background: var(--mf-surface-1);
+  border: 1px solid var(--mf-border);
+  border-radius: var(--mf-r-md);
+  box-shadow: var(--mf-shadow-2);
+  padding: var(--mf-1);
+}
+[data-mf] .mf-select-viewport { padding: 2px; }
+
+[data-mf] .mf-select-item {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--mf-2);
+  height: 32px; padding: 0 var(--mf-2);
+  border-radius: var(--mf-r-sm);
+  font-size: var(--mf-t-sm);
+  color: var(--mf-text-2);
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+}
+[data-mf] .mf-select-item[data-highlighted] { background: var(--mf-surface-3); color: var(--mf-text); }
+[data-mf] .mf-select-item[data-state='checked'] { color: var(--mf-text); font-weight: 700; }
+[data-mf] .mf-select-item[data-disabled] { opacity: .4; cursor: not-allowed; }
+[data-mf] .mf-select-item__check { color: var(--mf-primary-500); display: flex; flex-shrink: 0; }

@@ -1,0 +1,44 @@
+/* Mesma pista e mesma pastilha deslizante de components/Segmentado.jsx —
+   calculadas aqui com `--mf-tabs-n`/`--mf-tabs-idx` (o componente já sabe os
+   dois, da mesma lista `tabs` que desenha os gatilhos) em vez de JS medindo
+   a caixa: zero layout thrashing, e a pastilha nunca fica um quadro atrás do
+   texto que ela acompanha. */
+[data-mf] .mf-tabs-list {
+  position: relative;
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+  width: 100%;
+  padding: 3px;
+  background: var(--mf-surface-2);
+  border: 1px solid var(--mf-border);
+  border-radius: var(--mf-r-md);
+  outline: none;
+}
+[data-mf] .mf-tabs-list__indicador {
+  position: absolute;
+  top: 3px; bottom: 3px; left: 3px;
+  width: calc((100% - 6px) / var(--mf-tabs-n, 1));
+  transform: translateX(calc(var(--mf-tabs-idx, 0) * 100%));
+  border-radius: calc(var(--mf-r-md) - 3px);
+  background: color-mix(in oklch, var(--mf-primary-500) 18%, transparent);
+  border: 1px solid color-mix(in oklch, var(--mf-primary-500) 36%, transparent);
+  transition: transform var(--mf-normal) var(--mf-ease-out);
+}
+[data-mf] .mf-tabs-trigger {
+  position: relative; z-index: 1; min-width: 0;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--mf-1);
+  padding: 7px 8px;
+  border: none; background: none; cursor: pointer;
+  border-radius: calc(var(--mf-r-md) - 3px);
+  font-size: var(--mf-t-xs); font-weight: 600; white-space: nowrap;
+  color: var(--mf-text-3);
+  transition: color var(--mf-fast) var(--mf-ease-out);
+}
+[data-mf] .mf-tabs-trigger[data-state='active'] { color: var(--mf-primary-500); }
+[data-mf] .mf-tabs-trigger:disabled { opacity: .4; cursor: not-allowed; }
+
+[data-mf] .mf-tabs-content { outline: none; }
+[data-mf] .mf-tabs-content[data-state='inactive'] { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-mf] .mf-tabs-list__indicador { transition: none; }
+}
