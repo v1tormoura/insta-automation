@@ -24,6 +24,7 @@ import {
   Shuffle, SlidersHorizontal, Timer, Trash2, Users, Zap, AlertTriangle, Ban, Hourglass, Star,
 } from 'lucide-react';
 import api from '../../services/api';
+import { Switch } from '../../design/components';
 import {
   DISTRIBUICOES, MINUTOS_DA_UNIDADE, atalhosDeHorario, contasDeCadaMidia, plano, rotuloDeMinutos,
   semearPersonalizada, separarMinutos,
@@ -105,16 +106,6 @@ function CartaoEscolha({ ativo, onClick, icone: Icone, titulo, sub }) {
         <span style={{ display: 'block', fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', marginTop: 2, lineHeight: 1.35 }}>{sub}</span>
       </span>
       {ativo && <Check size={13} style={{ position: 'absolute', top: 8, right: 8, color: cor }} />}
-    </button>
-  );
-}
-
-function Interruptor({ ligado, onChange, rotulo }) {
-  return (
-    <button type="button" role="switch" aria-checked={ligado} aria-label={rotulo} onClick={() => onChange(!ligado)}
-      style={{ width: 38, height: 22, borderRadius: 11, flexShrink: 0, cursor: 'pointer', position: 'relative', padding: 0,
-        background: ligado ? cor : 'var(--mf-surface-3)', border: `1px solid ${ligado ? tinta(cor, 60) : 'var(--mf-border)'}`, transition: 'background var(--mf-fast)' }}>
-      <span style={{ position: 'absolute', top: 2, left: ligado ? 18 : 2, width: 16, height: 16, borderRadius: '50%', background: 'white', transition: 'left var(--mf-fast) var(--mf-ease-out)' }} />
     </button>
   );
 }
@@ -477,7 +468,7 @@ export default function ConfiguracoesDeEnvio(p) {
             ? 'Tempo mínimo entre rodadas. A Meta pode fazer o envio demorar mais.'
             : 'Desligado usa o mínimo de 1 min entre rodadas; o sistema respeita esse piso para publicar.'}</Ajuda>
           </div>
-          <Interruptor ligado={intervaloLigado} onChange={v => { onIntervaloLigado(v); onIntervaloSalvo(null); }} rotulo="Intervalo entre posts" />
+          <Switch checked={intervaloLigado} onChange={v => { onIntervaloLigado(v); onIntervaloSalvo(null); }} label="Intervalo entre posts" />
         </div>
         {intervaloLigado && (
           <>

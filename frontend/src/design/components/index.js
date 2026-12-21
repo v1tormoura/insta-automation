@@ -1,0 +1,14 @@
+/**
+ * Componentes compartilhados do design system — a primeira leva.
+ *
+ * Cada um envolve uma classe CSS que já existia em `design/` (`.mf-btn*`,
+ * `.inp`) ou consolida um padrão copiado à mão em mais de uma tela
+ * (`.mf-switch`, novo aqui). Nenhum reescreve a aparência: a ideia é parar
+ * de duplicar o que já funciona, não desenhar de novo.
+ *
+ * Em uso:
+ *   import { Button, Switch, TextField } from '../design/components';
+ */
+export { default as Button } from './Button';
+export { default as Switch } from './Switch';
+export { default as TextField } from './TextField';

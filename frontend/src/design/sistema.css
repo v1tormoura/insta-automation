@@ -60,3 +60,38 @@
   cursor: not-allowed;
   opacity: .45;
 }
+
+/* ── Switch ─────────────────────────────────────────────────────────────
+   Trilho de 38×22 com a bolinha de 16: a folga de 2px (track - thumb) nos
+   dois lados é o que dá o espaço de "afundar" no :active sem a bolinha
+   encostar na borda. `data-on` troca o lugar do thumb num seletor de
+   atributo — não `aria-checked`, que já carrega o significado semântico e
+   não deveria também ser o gancho de estilo (um leitor de tela não lê CSS,
+   mas separar os dois evita a tentação de estilizar por `[aria-checked]` e
+   um dia esquecer que isso also muda o que o leitor de tela anuncia). */
+[data-mf] .mf-switch {
+  width: 38px; height: 22px;
+  border-radius: var(--mf-r-full);
+  flex-shrink: 0;
+  position: relative;
+  padding: 0;
+  background: var(--mf-surface-3);
+  border: 1px solid var(--mf-border);
+  transition: background var(--mf-fast) var(--mf-ease-out), border-color var(--mf-fast) var(--mf-ease-out);
+}
+[data-mf] .mf-switch[data-on] {
+  background: var(--mf-primary-500);
+  border-color: color-mix(in oklch, var(--mf-primary-500) 60%, transparent);
+}
+[data-mf] .mf-switch-thumb {
+  position: absolute;
+  top: 2px; left: 2px;
+  width: 16px; height: 16px;
+  border-radius: 50%;
+  background: white;
+  transition: left var(--mf-fast) var(--mf-ease-out);
+}
+[data-mf] .mf-switch[data-on] .mf-switch-thumb { left: 18px; }
+[data-mf] .mf-switch[data-size='sm']          { width: 30px; height: 18px; }
+[data-mf] .mf-switch[data-size='sm'] .mf-switch-thumb { width: 12px; height: 12px; }
+[data-mf] .mf-switch[data-size='sm'][data-on] .mf-switch-thumb { left: 14px; }
