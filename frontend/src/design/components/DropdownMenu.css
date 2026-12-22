@@ -1,0 +1,28 @@
+/* Mesma superfície/sombra de .mf-select-content — os dois são "flutua perto
+   do gatilho", só o papel ARIA muda (menu de ações vs. lista de valores). */
+[data-mf] .mf-menu {
+  z-index: var(--mf-z-command, 100);
+  min-width: 180px;
+  overflow: hidden;
+  background: var(--mf-surface-1);
+  border: 1px solid var(--mf-border);
+  border-radius: var(--mf-r-md);
+  box-shadow: var(--mf-shadow-2);
+  padding: var(--mf-1);
+}
+[data-mf] .mf-menu__item {
+  display: flex; align-items: center; gap: var(--mf-2);
+  height: 32px; padding: 0 var(--mf-2);
+  border-radius: var(--mf-r-sm);
+  font-size: var(--mf-t-sm);
+  color: var(--mf-text-2);
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+}
+[data-mf] .mf-menu__item[data-highlighted] { background: var(--mf-surface-3); color: var(--mf-text); }
+[data-mf] .mf-menu__item[data-disabled] { opacity: .4; cursor: not-allowed; }
+[data-mf] .mf-menu__item--perigo { color: var(--mf-danger-500); }
+[data-mf] .mf-menu__item--perigo[data-highlighted] { background: var(--mf-danger-bg); color: var(--mf-danger-500); }
+[data-mf] .mf-menu__icone { display: flex; flex-shrink: 0; color: inherit; }
+[data-mf] .mf-menu__sep { height: 1px; margin: var(--mf-1) 4px; background: var(--mf-border); }
