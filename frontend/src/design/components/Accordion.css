@@ -1,0 +1,45 @@
+[data-mf] .mf-accordion { display: flex; flex-direction: column; }
+[data-mf] .mf-accordion__item {
+  border-bottom: 1px solid var(--mf-border);
+}
+[data-mf] .mf-accordion__item:last-child { border-bottom: none; }
+[data-mf] .mf-accordion__cabecalho { display: flex; }
+[data-mf] .mf-accordion__gatilho {
+  flex: 1;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--mf-3);
+  padding: var(--mf-3) var(--mf-1);
+  background: none; border: none;
+  font-size: var(--mf-t-sm); font-weight: 650;
+  color: var(--mf-text);
+  text-align: left;
+  cursor: pointer;
+}
+[data-mf] .mf-accordion__gatilho:disabled { opacity: .45; cursor: not-allowed; }
+[data-mf] .mf-accordion__seta {
+  flex-shrink: 0; color: var(--mf-text-3);
+  transition: transform var(--mf-normal) var(--mf-ease-out);
+}
+[data-mf] .mf-accordion__gatilho[data-state='open'] .mf-accordion__seta { transform: rotate(180deg); }
+
+/* A altura real vem do Radix (--radix-accordion-content-height, medida no
+   conteúdo) — animar pra ela em vez de uma altura fixa é o que faz uma
+   seção curta e uma longa abrirem na MESMA velocidade percebida, não a
+   longa "de repente" terminando rápido demais por tempo igual a menos px. */
+[data-mf] .mf-accordion__conteudo { overflow: hidden; }
+[data-mf] .mf-accordion__conteudo[data-state='open'] { animation: mf-accordion-abre var(--mf-normal) var(--mf-ease-out); }
+[data-mf] .mf-accordion__conteudo[data-state='closed'] { animation: mf-accordion-fecha var(--mf-normal) var(--mf-ease-out); }
+[data-mf] .mf-accordion__corpo { padding: 0 var(--mf-1) var(--mf-3); color: var(--mf-text-2); font-size: var(--mf-t-sm); line-height: 1.6; }
+
+@keyframes mf-accordion-abre {
+  from { height: 0; }
+  to   { height: var(--radix-accordion-content-height); }
+}
+@keyframes mf-accordion-fecha {
+  from { height: var(--radix-accordion-content-height); }
+  to   { height: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-mf] .mf-accordion__conteudo[data-state='open'],
+  [data-mf] .mf-accordion__conteudo[data-state='closed'] { animation: none; }
+}

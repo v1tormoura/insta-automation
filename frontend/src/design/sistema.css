@@ -157,3 +157,19 @@
   font-size: var(--mf-t-sm);
 }
 [data-mf] .mf-checkbox-rotulo[data-disabled] { opacity: .5; cursor: not-allowed; }
+
+/* ── Pagination ─────────────────────────────────────────────────────────── */
+[data-mf] .mf-pagination {
+  display: flex; align-items: center; gap: var(--mf-2);
+  flex-wrap: wrap;
+}
+[data-mf] .mf-pagination__contador {
+  font-size: var(--mf-t-xs); color: var(--mf-text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+[data-mf] .mf-pagination__porpagina {
+  display: inline-flex; align-items: center; gap: var(--mf-2);
+  margin-left: auto;
+  font-size: var(--mf-t-xs); color: var(--mf-text-3);
+}

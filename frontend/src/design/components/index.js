@@ -8,7 +8,7 @@
  *
  * Em uso:
  *   import { Button, Switch, TextField, Card, Badge, Dialog, Select, Tabs,
- *     Tooltip, DropdownMenu, Avatar, Progress, Checkbox } from '../design/components';
+ *     Tooltip, DropdownMenu, Avatar, Progress, Checkbox, Pagination, Accordion } from '../design/components';
  */
 export { default as Button } from './Button';
 export { default as Switch } from './Switch';
@@ -23,3 +23,5 @@ export { default as DropdownMenu } from './DropdownMenu';
 export { default as Avatar } from './Avatar';
 export { default as Progress } from './Progress';
 export { default as Checkbox } from './Checkbox';
+export { default as Pagination } from './Pagination';
+export { default as Accordion } from './Accordion';
