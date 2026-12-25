@@ -7,7 +7,8 @@
  * de duplicar o que já funciona, não desenhar de novo.
  *
  * Em uso:
- *   import { Button, Switch, TextField, Card, Badge, Dialog, Select, Tabs, Tooltip, DropdownMenu } from '../design/components';
+ *   import { Button, Switch, TextField, Card, Badge, Dialog, Select, Tabs,
+ *     Tooltip, DropdownMenu, Avatar, Progress, Checkbox } from '../design/components';
  */
 export { default as Button } from './Button';
 export { default as Switch } from './Switch';
@@ -19,3 +20,6 @@ export { default as Select } from './Select';
 export { default as Tabs } from './Tabs';
 export { default as Tooltip } from './Tooltip';
 export { default as DropdownMenu } from './DropdownMenu';
+export { default as Avatar } from './Avatar';
+export { default as Progress } from './Progress';
+export { default as Checkbox } from './Checkbox';

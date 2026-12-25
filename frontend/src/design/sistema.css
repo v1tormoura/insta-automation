@@ -95,3 +95,65 @@
 [data-mf] .mf-switch[data-size='sm']          { width: 30px; height: 18px; }
 [data-mf] .mf-switch[data-size='sm'] .mf-switch-thumb { width: 12px; height: 12px; }
 [data-mf] .mf-switch[data-size='sm'][data-on] .mf-switch-thumb { left: 14px; }
+
+/* ── Avatar ─────────────────────────────────────────────────────────────
+   Iniciais na cor do módulo (--mf-mod, a mesma convenção de ChaveDeOpcao e
+   Segmentado) — sem foto, o círculo ainda identifica a área do produto de
+   onde ele veio. */
+[data-mf] .mf-avatar {
+  flex-shrink: 0;
+  border-radius: var(--mf-r-full);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  background: color-mix(in oklch, var(--mf-mod) 14%, transparent);
+  color: var(--mf-mod);
+}
+[data-mf] .mf-avatar img { width: 100%; height: 100%; object-fit: cover; }
+
+/* ── Progress ───────────────────────────────────────────────────────────
+   Indeterminada: a tira mede 40% do trilho e desliza — nunca "enche e
+   esvazia" de ponta a ponta, que lê como progresso de verdade quando não é. */
+[data-mf] .mf-progress__trilho {
+  width: 100%; height: 6px;
+  border-radius: var(--mf-r-full);
+  background: var(--mf-surface-3);
+  overflow: hidden;
+}
+[data-mf] .mf-progress__barra {
+  height: 100%;
+  border-radius: var(--mf-r-full);
+  background: var(--mf-primary-500);
+  transition: width var(--mf-normal) var(--mf-ease-out);
+}
+[data-mf] .mf-progress[data-indeterminada] .mf-progress__barra {
+  width: 40%;
+  animation: mf-progress-desliza 1.1s var(--mf-ease-inout) infinite;
+}
+@keyframes mf-progress-desliza {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(250%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-mf] .mf-progress[data-indeterminada] .mf-progress__barra { animation: none; width: 40%; }
+}
+
+/* ── Checkbox ───────────────────────────────────────────────────────────
+   `accent-color` cobre a marcação em si; a área de 18px (maior que os ~13px
+   nativos) é só alvo de toque — sem ela, marcar no celular exige acerto
+   milimétrico que o navegador não garante sozinho. */
+[data-mf] .mf-checkbox {
+  width: 18px; height: 18px;
+  accent-color: var(--mf-mod);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+[data-mf] .mf-checkbox:disabled { cursor: not-allowed; }
+[data-mf] .mf-checkbox-rotulo {
+  display: inline-flex; align-items: center; gap: var(--mf-2);
+  cursor: pointer;
+  color: var(--mf-text-2);
+  font-size: var(--mf-t-sm);
+}
+[data-mf] .mf-checkbox-rotulo[data-disabled] { opacity: .5; cursor: not-allowed; }
