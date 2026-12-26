@@ -646,49 +646,48 @@ export default function Accounts() {
         accent="cyan"
         actions={
           <>
-            <button onClick={syncAll} disabled={syncing} className="btn-ghost">
-              {syncing ? <span className="mf-spin" /> : <IcoSync />} {syncing ? 'Sincronizando…' : 'Sincronizar'}
-            </button>
+            <Button variant="ghost" onClick={syncAll} loading={syncing}>
+              {!syncing && <IcoSync />} {syncing ? 'Sincronizando…' : 'Sincronizar'}
+            </Button>
 
-            <button onClick={() => navigate('/api-meta')} className="btn-ghost">API Meta</button>
+            <Button variant="ghost" onClick={() => navigate('/api-meta')}>API Meta</Button>
 
             {/* As formas de trazer uma conta: a autorização da API oficial e,
                 para quem não conseguiu por ela, o convite de testador. */}
-            <button onClick={() => openOAuthConnect(null)} disabled={!!connecting['new']} className="btn-primary">
-              {connecting['new'] ? <span className="mf-spin" /> : <IcoLink />} {connecting['new'] ? 'Aguarde…' : 'Conectar Contas (OAuth)'}
-            </button>
+            <Button variant="primary" onClick={() => openOAuthConnect(null)} loading={!!connecting['new']}>
+              {!connecting['new'] && <IcoLink />} {connecting['new'] ? 'Aguarde…' : 'Conectar Contas (OAuth)'}
+            </Button>
 
             {/* Atalho do link de autorização: o mesmo link da etapa 1 do modal,
                 para quem já sabe o que fazer com ele. `title` porque um ícone
                 sozinho não diz o que faz. */}
-            <button onClick={copiarLinkOAuth} className="btn-ghost" aria-label="Copiar link de autorização"
+            <Button variant="ghost" onClick={copiarLinkOAuth} aria-label="Copiar link de autorização"
               title="Copiar link de autorização — cole no navegador onde a conta está logada"
               style={{ padding:'0 10px', ...(linkCopiado ? {
                 background:'color-mix(in oklch, var(--mf-success-500) 14%, transparent)',
                 color:'var(--mf-success-500)',
                 borderColor:'color-mix(in oklch, var(--mf-success-500) 34%, transparent)',
-              } : {}) }}>
+              } : null) }}>
               {linkCopiado ? <IcoCheck /> : <IcoCopy />}
               {/* No celular este botão ocupa uma linha inteira como os outros,
                   e um ícone sozinho no meio de uma faixa larga não se lê como
                   botão. O rótulo aparece só nessa largura. */}
               <span className="so-no-celular">{linkCopiado ? 'Link copiado' : 'Copiar link'}</span>
-            </button>
+            </Button>
 
-            <button onClick={() => setBmAberto(true)} className="btn-ghost">
+            <Button variant="ghost" onClick={() => setBmAberto(true)}>
               <IcoBM /> Conectar com Login Unificado
-            </button>
+            </Button>
 
             {/* Caminho à parte, por usuário e senha — mais exposto a bloqueio
                 do Instagram do que os dois acima. Nunca é o padrão. */}
-            <button onClick={() => { setSenhaConta(null); setSenhaAberto(true); }} className="btn-ghost">
+            <Button variant="ghost" onClick={() => { setSenhaConta(null); setSenhaAberto(true); }}>
               <IcoSenha /> Conectar com senha
-            </button>
+            </Button>
 
-            <button onClick={() => { setConviteModal(true); setConviteErro(''); setConviteArroba(''); carregarConvites(); }}
-              className="btn-ghost">
+            <Button variant="ghost" onClick={() => { setConviteModal(true); setConviteErro(''); setConviteArroba(''); carregarConvites(); }}>
               <IcoConvite /> Pedir acesso via convite
-            </button>
+            </Button>
           </>
         }
       >
@@ -740,12 +739,12 @@ export default function Accounts() {
               )}
             </div>
             <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
-              <button className="btn-primary" onClick={() => abrirAutorizacaoEmJanela(janelaOAuth.url)}>
+              <Button variant="primary" onClick={() => abrirAutorizacaoEmJanela(janelaOAuth.url)}>
                 + Conectar próxima conta
-              </button>
-              <button className="btn-ghost" onClick={() => { setJanelaOAuth(null); setOauthWaiting(false); }}>
+              </Button>
+              <Button variant="ghost" onClick={() => { setJanelaOAuth(null); setOauthWaiting(false); }}>
                 Terminei
-              </button>
+              </Button>
             </div>
           </motion.div>
         )}
@@ -1091,9 +1090,9 @@ export default function Accounts() {
                 {safeAccounts.length === 0 ? 'Clique em "Conectar Contas (OAuth)" para adicionar sua primeira conta.' : 'Ajuste o filtro ou a busca.'}
               </div>
               {safeAccounts.length === 0 && (
-                <button onClick={() => openOAuthConnect(null)} className="btn-primary" style={{ marginTop:4 }}>
+                <Button variant="primary" onClick={() => openOAuthConnect(null)} style={{ marginTop:4 }}>
                   <IcoLink /> Conectar primeira conta
-                </button>
+                </Button>
               )}
             </div>
           )}
@@ -1119,17 +1118,10 @@ export default function Accounts() {
                 background:'color-mix(in oklch, var(--mf-primary-500) 15%, transparent)', padding:'2px 8px', borderRadius: 'var(--mf-r-xl)', border:'1px solid color-mix(in oklch, var(--mf-primary-500) 25%, transparent)' }}>
                 {selectedIds.size} selecionada{selectedIds.size !== 1 ? 's' : ''}
               </span>
-              <button onClick={() => { setSelectedIds(new Set()); setSelectMode(false); }} style={{
-                fontSize: 'var(--mf-t-xs)', fontWeight:600, padding:'4px 12px', borderRadius: 'var(--mf-r-sm)',
-                background:'var(--mf-border)', color:'var(--mf-text-2)',
-                border:'1px solid var(--mf-border-strong)', cursor:'pointer', transition:'all .15s',
-              }}>Desmarcar</button>
-              <button onClick={() => setBulkDeleteModal(true)} disabled={bulkDeleting} style={{
-                fontSize: 'var(--mf-t-xs)', fontWeight:700, padding:'4px 12px', borderRadius: 'var(--mf-r-sm)',
-                background:'color-mix(in oklch, var(--mf-danger-500) 15%, transparent)', color:'var(--mf-danger-500)',
-                border:'1px solid color-mix(in oklch, var(--mf-danger-500) 30%, transparent)', cursor:'pointer',
-                display:'flex', alignItems:'center', gap:6, transition:'all .15s',
-              }}><IcoTrash /> Excluir {selectedIds.size}</button>
+              <Button variant="secondary" size="sm" onClick={() => { setSelectedIds(new Set()); setSelectMode(false); }}>Desmarcar</Button>
+              <Button variant="danger" size="sm" onClick={() => setBulkDeleteModal(true)} loading={bulkDeleting}>
+                {!bulkDeleting && <IcoTrash />} Excluir {selectedIds.size}
+              </Button>
             </motion.div>
           )}
         </AnimatePresence>
@@ -1137,9 +1129,9 @@ export default function Accounts() {
         {/* Pagination */}
         {pagination && pagination.pages > 1 && (
           <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'4px 0' }}>
-            <button className="btn-ghost" style={{ fontSize: 'var(--mf-t-xs)', padding:'4px 12px', opacity:page<=1?.4:1 }} disabled={page<=1} onClick={() => goToPage(page-1)}>← Anterior</button>
+            <Button variant="ghost" size="sm" disabled={page<=1} onClick={() => goToPage(page-1)}>← Anterior</Button>
             <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-micro)', color:'var(--mf-text-3)' }}>Página {pagination.page} de {pagination.pages} · {pagination.total} contas</span>
-            <button className="btn-ghost" style={{ fontSize: 'var(--mf-t-xs)', padding:'4px 12px', opacity:page>=pagination.pages?.4:1 }} disabled={page>=pagination.pages} onClick={() => goToPage(page+1)}>Próxima →</button>
+            <Button variant="ghost" size="sm" disabled={page>=pagination.pages} onClick={() => goToPage(page+1)}>Próxima →</Button>
           </div>
         )}
 
