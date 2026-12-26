@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
-import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import PageShell from '../components/PageShell';
 import api from '../services/api';
 import { toast } from 'sonner';
 import { EsqueletoLista } from '../components/Estados';
+import { Button, Dialog, TextField } from '../design/components';
 
 
 /* Só o app do Instagram (Meta Developers → Instagram → "Configuração da API com login do Instagram"). */
@@ -18,36 +18,20 @@ function IcoEdit()  { return <svg width="14" height="14" viewBox="0 0 24 24" fil
 function IcoCopy()  { return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>; }
 
 function FormField({ label, value, onChange, placeholder, type = 'text', hint, required, multiline }) {
-  const estiloCampo = {
-    width: '100%', boxSizing: 'border-box', padding: '8px 12px',
-    borderRadius: 'var(--mf-r-md)', border: '1px solid var(--border)',
-    background: 'var(--bg3)', color: 'var(--mf-text)', fontSize: 'var(--mf-t-sm)',
-    fontFamily: 'var(--mf-mono)', outline: 'none',
-  };
   return (
     <div style={{ marginBottom: 14 }}>
-      <label style={{ fontSize: 'var(--mf-t-micro)', fontWeight: 700, color: 'var(--mf-text-3)', letterSpacing: .5, textTransform: 'uppercase', display: 'block', marginBottom: 5 }}>
-        {label}{required && <span style={{ color: 'var(--mf-mod, var(--mf-accent-500))', marginLeft: 3 }}>*</span>}
-      </label>
-      {multiline ? (
-        <textarea
-          value={value}
-          onChange={e => onChange(e.target.value)}
-          placeholder={placeholder}
-          rows={3}
-          style={{ ...estiloCampo, resize: 'vertical', lineHeight: 1.5 }}
-        />
-      ) : (
-        <input
-          type={type}
-          value={value}
-          onChange={e => onChange(e.target.value)}
-          placeholder={placeholder}
-          autoComplete="off"
-          style={estiloCampo}
-        />
-      )}
-      {hint && <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', marginTop: 4 }}>{hint}</div>}
+      <TextField
+        label={label}
+        required={required}
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        placeholder={placeholder}
+        type={type}
+        multiline={multiline}
+        rows={multiline ? 3 : undefined}
+        hint={hint}
+        style={{ fontFamily: 'var(--mf-mono)' }}
+      />
     </div>
   );
 }
@@ -67,10 +51,10 @@ function LinhaCopiar({ rotulo, valor, copiar, copiado }) {
         <div style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 700, color: 'var(--mf-text-3)', letterSpacing: '.05em', textTransform: 'uppercase', marginBottom: 2 }}>{rotulo}</div>
         <div style={{ ...codigo, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{valor || '—'}</div>
       </div>
-      <button type="button" onClick={() => valor && copiar(valor, rotulo)}
-        style={{ flexShrink: 0, padding: '4px 8px', borderRadius: 'var(--mf-r-sm)', border: '1px solid var(--border)', background: feito ? 'color-mix(in oklch, var(--mf-success-500) 15%, transparent)' : 'var(--bg2)', color: feito ? 'var(--mf-success-500)' : 'var(--mf-text-3)', fontSize: 'var(--mf-t-micro)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}>
+      <Button variant="ghost" size="sm" onClick={() => valor && copiar(valor, rotulo)}
+        style={feito ? { color: 'var(--mf-success-500)' } : undefined}>
         {feito ? <><IcoCheck /> Copiado</> : <><IcoCopy /> Copiar</>}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -282,12 +266,9 @@ export default function ApiMeta() {
       subtitle="Apps Meta"
       accent="purple"
       actions={
-        <button
-          onClick={openNew}
-          style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 16px', borderRadius: 'var(--mf-r-md)', border: 'none', background: 'var(--mf-mod-publicar)', color: 'var(--mf-text)', fontSize: 'var(--mf-t-sm)', fontWeight: 700, cursor: 'pointer' }}
-        >
+        <Button variant="primary" onClick={openNew}>
           <IcoPlus /> Adicionar App
-        </button>
+        </Button>
       }
     >
 
@@ -305,7 +286,7 @@ export default function ApiMeta() {
           <div style={{ fontSize: 'var(--mf-t-display)', marginBottom: 12 }}>🔑</div>
           <div style={{ fontSize: 'var(--mf-t-h2)', fontWeight: 700, color: 'var(--mf-text)', marginBottom: 6 }}>Nenhum app configurado</div>
           <div style={{ fontSize: 'var(--mf-t-sm)', color: 'var(--mf-text-3)', marginBottom: 20 }}>Adicione pelo menos um app Meta para usar o fluxo OAuth.</div>
-          <button onClick={openNew} style={{ padding: '8px 24px', borderRadius: 'var(--mf-r-md)', border: 'none', background: 'var(--mf-mod-publicar)', color: 'var(--mf-text)', fontSize: 'var(--mf-t-sm)', fontWeight: 700, cursor: 'pointer' }}>Adicionar primeiro app</button>
+          <Button variant="primary" onClick={openNew}>Adicionar primeiro app</Button>
         </motion.div>
       )}
 
@@ -373,28 +354,16 @@ export default function ApiMeta() {
                   {/* actions */}
                   <div style={{ display: 'flex', gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>
                     {!app.isDefault && (
-                      <button
-                        onClick={() => setDefault(app.id)}
-                        style={{ padding: '4px 12px', borderRadius: 'var(--mf-r-sm)', border: '1px solid color-mix(in oklch, var(--mf-mod-publicar) 35%, transparent)', background: 'color-mix(in oklch, var(--mf-mod-publicar) 8%, transparent)', color: 'var(--mf-mod-publicar)', fontSize: 'var(--mf-t-micro)', fontWeight: 700, cursor: 'pointer' }}
-                      >
+                      <Button variant="secondary" size="sm" onClick={() => setDefault(app.id)}>
                         Usar como padrão
-                      </button>
+                      </Button>
                     )}
-                    <button
-                      onClick={() => openEdit(app)}
-                      style={{ width: 32, height: 32, borderRadius: 'var(--mf-r-sm)', border: '1px solid var(--border)', background: 'var(--bg3)', color: 'var(--mf-text-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                      title="Editar"
-                    >
+                    <Button variant="secondary" icon onClick={() => openEdit(app)} title="Editar" aria-label="Editar">
                       <IcoEdit />
-                    </button>
-                    <button
-                      onClick={() => deleteApp(app.id, app.name)}
-                      disabled={deleting === app.id}
-                      style={{ width: 32, height: 32, borderRadius: 'var(--mf-r-sm)', border: '1px solid color-mix(in oklch, var(--mf-danger-500) 30%, transparent)', background: 'color-mix(in oklch, var(--mf-danger-500) 6%, transparent)', color: 'var(--mf-danger-500)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: deleting === app.id ? .5 : 1 }}
-                      title="Remover"
-                    >
+                    </Button>
+                    <Button variant="danger" icon onClick={() => deleteApp(app.id, app.name)} loading={deleting === app.id} title="Remover" aria-label="Remover">
                       <IcoTrash />
-                    </button>
+                    </Button>
                   </div>
                 </div>
               </div>
@@ -412,56 +381,33 @@ export default function ApiMeta() {
 
       <GuiaDaMeta cfg={doServidor} copiar={copy} copiado={copiedKey} />
 
-      {/* ── Modal: Criar / Editar ──────────────────────────────
-          Renderizado por PORTAL no <body> (com `data-mf` para os tokens
-          resolverem): escapa do `isolation: isolate` do `.mf-app` e de qualquer
-          contêiner de rolagem do PageShell, que era o que deixava tudo bugado
-          ao abrir. Estilos explícitos (fixed/centralizado/rolável) em vez de
-          depender do cascade das classes .modal, que aqui vinha sem padding e
-          sem scroll próprio. */}
-      {showForm && createPortal(
-        <div data-mf onClick={closeForm}
-          style={{ position: 'fixed', inset: 0, zIndex: 4000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
-            background: 'var(--mf-overlay, oklch(0.10 0.03 259 / 0.82))', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}>
-          <div onClick={e => e.stopPropagation()}
-            style={{ width: 'min(540px,100%)', maxHeight: '88vh', overflowY: 'auto',
-              background: 'var(--mf-surface-1)', border: '1px solid var(--mf-border)', borderRadius: 'var(--mf-r-lg)',
-              boxShadow: 'var(--mf-shadow-3)', padding: '20px 22px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-              <div>
-                <h3 style={{ margin: 0 }}>{editId ? 'Editar app Meta' : 'Novo app Meta'}</h3>
-                <div style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)', marginTop: 3 }}>Use as credenciais do aplicativo no Meta Developers</div>
-              </div>
-              <button onClick={closeForm} style={{ background: 'none', border: 'none', color: 'var(--mf-text-2)', fontSize: 'var(--mf-t-h1)', cursor: 'pointer', lineHeight: 1 }}>×</button>
-            </div>
+      <Dialog
+        open={showForm}
+        onClose={closeForm}
+        width={540}
+        title={editId ? 'Editar app Meta' : 'Novo app Meta'}
+        footer={<>
+          <Button variant="ghost" onClick={closeForm}>Cancelar</Button>
+          <Button variant="primary" onClick={saveForm} loading={saving}>
+            {editId ? 'Salvar alterações' : 'Criar app'}
+          </Button>
+        </>}
+      >
+        <div style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)', margin: '-8px 0 16px' }}>Use as credenciais do aplicativo no Meta Developers</div>
 
-            <FormField label="Nome do App" value={form.name} onChange={v => setForm(f => ({ ...f, name: v }))} placeholder="Ex: App Principal, App Backup, App KaiikyFlow..." required />
-            <FormField label="Meta App ID" value={form.appId} onChange={v => setForm(f => ({ ...f, appId: v }))} placeholder="Ex: 1234567890123456" required hint="Meta Developers → Seu app → Configurações → Básico" />
-            <FormField label={editId ? 'Meta App Secret (vazio mantém a chave atual)' : 'Meta App Secret'} value={form.appSecret} onChange={v => setForm(f => ({ ...f, appSecret: v }))} placeholder="••••••••••••••••" type="password" required={!editId}
-              hint={editId ? (chavesSalvas.meta ? '✓ Já tem uma chave salva — o campo fica em branco por segurança, não significa que sumiu' : 'Nenhuma chave salva ainda') : undefined} />
-            <FormField label="ID do app do Instagram (separado, se houver)" value={form.instagramAppId} onChange={v => setForm(f => ({ ...f, instagramAppId: v }))} placeholder="Ex: 1359535689293103" hint="Instagram → Configuração da API com login do Instagram" />
-            <FormField label={editId ? 'Chave secreta do app do Instagram (vazio mantém a chave atual)' : 'Chave secreta do app do Instagram'} value={form.instagramAppSecret} onChange={v => setForm(f => ({ ...f, instagramAppSecret: v }))} placeholder="••••••••••••••••" type="password"
-              hint={editId ? (chavesSalvas.instagram ? '✓ Já tem uma chave salva — o campo fica em branco por segurança, não significa que sumiu' : 'Nenhuma chave salva ainda') : undefined} />
-            <FormField label="Config ID do Instagram Login clássico (opcional)" value={form.loginConfigId} onChange={v => setForm(f => ({ ...f, loginConfigId: v }))} hint="Use este campo para uma configuração personalizada do Instagram Login clássico." />
-            <FormField label="Config ID do Login Unificado (Facebook para Empresas)" value={form.fbLoginConfigId} onChange={v => setForm(f => ({ ...f, fbLoginConfigId: v }))} placeholder="Ex: 1122334455667788" hint="Na Meta, copie o ID da configuração com o selo Instagram Login Compatible." />
-            <FormField label="URL de login gerada pela Meta (opcional)" value={form.loginUrlTemplate} onChange={v => setForm(f => ({ ...f, loginUrlTemplate: v }))} multiline
-              placeholder="https://www.facebook.com/dialog/oauth?client_id=...&config_id=...&display=popup&..."
-              hint="Cole a URL exibida na configuração do Login Unificado. O painel usa essa configuração com a URL de retorno do servidor." />
-
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20 }}>
-              <button onClick={closeForm} style={{ padding: '8px 16px', borderRadius: 'var(--mf-r-md)', border: '1px solid var(--border)', background: 'transparent', color: 'var(--mf-text-2)', fontSize: 'var(--mf-t-sm)', fontWeight: 600, cursor: 'pointer' }}>Cancelar</button>
-              <button
-                onClick={saveForm}
-                disabled={saving}
-                style={{ padding: '8px 24px', borderRadius: 'var(--mf-r-md)', border: 'none', background: 'var(--mf-mod-publicar)', color: 'var(--mf-text)', fontSize: 'var(--mf-t-sm)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 7 }}
-              >
-                {saving ? <><span style={{ width:14, height:14, border:'2px solid var(--mf-border-strong)', borderTopColor:'var(--mf-text)', borderRadius: 'var(--mf-r-full)', display:'inline-block', animation:'spin .7s linear infinite' }} /> Salvando...</> : `${editId ? 'Salvar alterações' : 'Criar app'}`}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+        <FormField label="Nome do App" value={form.name} onChange={v => setForm(f => ({ ...f, name: v }))} placeholder="Ex: App Principal, App Backup, App KaiikyFlow..." required />
+        <FormField label="Meta App ID" value={form.appId} onChange={v => setForm(f => ({ ...f, appId: v }))} placeholder="Ex: 1234567890123456" required hint="Meta Developers → Seu app → Configurações → Básico" />
+        <FormField label={editId ? 'Meta App Secret (vazio mantém a chave atual)' : 'Meta App Secret'} value={form.appSecret} onChange={v => setForm(f => ({ ...f, appSecret: v }))} placeholder="••••••••••••••••" type="password" required={!editId}
+          hint={editId ? (chavesSalvas.meta ? '✓ Já tem uma chave salva — o campo fica em branco por segurança, não significa que sumiu' : 'Nenhuma chave salva ainda') : undefined} />
+        <FormField label="ID do app do Instagram (separado, se houver)" value={form.instagramAppId} onChange={v => setForm(f => ({ ...f, instagramAppId: v }))} placeholder="Ex: 1359535689293103" hint="Instagram → Configuração da API com login do Instagram" />
+        <FormField label={editId ? 'Chave secreta do app do Instagram (vazio mantém a chave atual)' : 'Chave secreta do app do Instagram'} value={form.instagramAppSecret} onChange={v => setForm(f => ({ ...f, instagramAppSecret: v }))} placeholder="••••••••••••••••" type="password"
+          hint={editId ? (chavesSalvas.instagram ? '✓ Já tem uma chave salva — o campo fica em branco por segurança, não significa que sumiu' : 'Nenhuma chave salva ainda') : undefined} />
+        <FormField label="Config ID do Instagram Login clássico (opcional)" value={form.loginConfigId} onChange={v => setForm(f => ({ ...f, loginConfigId: v }))} hint="Use este campo para uma configuração personalizada do Instagram Login clássico." />
+        <FormField label="Config ID do Login Unificado (Facebook para Empresas)" value={form.fbLoginConfigId} onChange={v => setForm(f => ({ ...f, fbLoginConfigId: v }))} placeholder="Ex: 1122334455667788" hint="Na Meta, copie o ID da configuração com o selo Instagram Login Compatible." />
+        <FormField label="URL de login gerada pela Meta (opcional)" value={form.loginUrlTemplate} onChange={v => setForm(f => ({ ...f, loginUrlTemplate: v }))} multiline
+          placeholder="https://www.facebook.com/dialog/oauth?client_id=...&config_id=...&display=popup&..."
+          hint="Cole a URL exibida na configuração do Login Unificado. O painel usa essa configuração com a URL de retorno do servidor." />
+      </Dialog>
     </PageShell>
   );
 }

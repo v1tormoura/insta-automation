@@ -6,6 +6,7 @@ import api from '../services/api';
 import { avisar } from '../services/avisos';
 import { useServerEvents } from '../services/useServerEvents';
 import { fmtNum, real, pct, quandoFoi, quando } from '../services/formatoWebhook';
+import { Button, Select, TextField } from '../design/components';
 
 /**
  * Webhook — o que o bot de vendas (ApexVIP, SharkBot, checkout…) conta para o
@@ -35,10 +36,10 @@ function Segmentado({ opcoes, valor, onMudar, rotulo }) {
 function Copiar({ texto, rotulo = 'Copiar' }) {
   const [ok, setOk] = useState(false);
   return (
-    <button type="button" className="btn btn-ghost btn-sm" style={{ gap: 5, flexShrink: 0 }}
+    <Button variant="ghost" size="sm" style={{ flexShrink: 0 }}
       onClick={() => { navigator.clipboard?.writeText(texto).catch(() => {}); setOk(true); setTimeout(() => setOk(false), 1500); }}>
       {ok ? <Check size={13} /> : <Copy size={13} />} {ok ? 'Copiado' : rotulo}
-    </button>
+    </Button>
   );
 }
 
@@ -199,7 +200,7 @@ export default function Webhook() {
               <span style={{ fontSize: 'var(--mf-t-sm)', color: 'var(--mf-text-2)', flex: 1, minWidth: 220 }}>
                 Nenhum evento recebido ainda. Cole a URL do webhook no seu bot e faça um teste.
               </span>
-              <button type="button" className="btn-primary" onClick={() => setAba('config')}>Configurar</button>
+              <Button variant="primary" onClick={() => setAba('config')}>Configurar</Button>
             </div>
           )}
 
@@ -384,7 +385,7 @@ export default function Webhook() {
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '8px 10px', borderRadius: 'var(--mf-r-sm)', background: 'var(--mf-surface-2)', border: '1px solid var(--mf-border)' }}>
                 <code className="mf-trunc" style={{ flex: 1, minWidth: 0, fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text)' }} data-webhook-url>{config.webhook}</code>
                 <Copiar texto={config.webhook} />
-                <button type="button" className="btn btn-ghost btn-sm" onClick={novoToken} title="Gerar URL nova (a antiga para de funcionar)" aria-label="Gerar URL nova"><RefreshCw size={13} /></button>
+                <Button variant="ghost" size="sm" icon onClick={novoToken} title="Gerar URL nova (a antiga para de funcionar)" aria-label="Gerar URL nova"><RefreshCw size={13} /></Button>
               </div>
             )}
             <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', marginTop: 8, lineHeight: 1.6 }}>
@@ -418,14 +419,17 @@ export default function Webhook() {
               Um link por conta (bio) ou por post. Ele abre o bot com <code>?start=código</code> — é assim que cada lead fica ligado à conta de onde veio.
             </div>
             <div style={{ display: 'grid', gap: 8, marginBottom: 'var(--mf-3)' }}>
-              <input className="inp" value={novo.destino} onChange={ev => setNovo(n => ({ ...n, destino: ev.target.value }))} placeholder="Link do bot — https://t.me/seubot" aria-label="Link do bot" />
+              <TextField value={novo.destino} onChange={ev => setNovo(n => ({ ...n, destino: ev.target.value }))} placeholder="Link do bot — https://t.me/seubot" aria-label="Link do bot" />
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <select className="inp" value={novo.accountId} onChange={ev => setNovo(n => ({ ...n, accountId: ev.target.value }))} aria-label="Conta" style={{ flex: '1 1 160px' }}>
-                  <option value="">Conta (opcional)</option>
-                  {contas.map(c => <option key={c.id} value={c.id}>@{c.username}</option>)}
-                </select>
-                <input className="inp" value={novo.rotulo} onChange={ev => setNovo(n => ({ ...n, rotulo: ev.target.value }))} placeholder="Nome (ex.: bio, reel 12)" aria-label="Nome do link" style={{ flex: '1 1 140px' }} />
-                <button type="button" className="btn-primary" onClick={criarLink} disabled={!novo.destino.trim()} style={{ gap: 6 }}><Plus size={14} /> Criar link</button>
+                <div style={{ flex: '1 1 160px' }}>
+                  <Select value={novo.accountId || '_nenhuma'} onValueChange={v => setNovo(n => ({ ...n, accountId: v === '_nenhuma' ? '' : v }))}
+                    aria-label="Conta" className="mf-select-trigger--cheio"
+                    options={[{ value: '_nenhuma', label: 'Conta (opcional)' }, ...contas.map(c => ({ value: c.id, label: `@${c.username}` }))]} />
+                </div>
+                <div style={{ flex: '1 1 140px' }}>
+                  <TextField value={novo.rotulo} onChange={ev => setNovo(n => ({ ...n, rotulo: ev.target.value }))} placeholder="Nome (ex.: bio, reel 12)" aria-label="Nome do link" />
+                </div>
+                <Button variant="primary" onClick={criarLink} disabled={!novo.destino.trim()}><Plus size={14} /> Criar link</Button>
               </div>
             </div>
             {links.length === 0 && <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)' }}>Nenhum link ainda.</div>}
@@ -440,7 +444,7 @@ export default function Webhook() {
                     <div className="mf-trunc" style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)' }} title={l.destinoFinal}>{l.url}</div>
                   </div>
                   <Copiar texto={l.url} />
-                  <button type="button" className="btn btn-ghost btn-sm" aria-label="Apagar link" onClick={() => apagarLink(l.id)}><Trash2 size={13} /></button>
+                  <Button variant="ghost" size="sm" icon aria-label="Apagar link" onClick={() => apagarLink(l.id)}><Trash2 size={13} /></Button>
                 </div>
               ))}
             </div>
