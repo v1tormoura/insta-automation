@@ -16,6 +16,7 @@ import ConectarPeloBM from '../components/ConectarPeloBM';
 import ConectarComSenha from '../components/ConectarComSenha';
 import PageShell from '../components/PageShell';
 import { EsqueletoLista } from '../components/Estados';
+import { Button, Dialog, Select, TextField } from '../design/components';
 import './Accounts.css';
 
 
@@ -1160,199 +1161,142 @@ export default function Accounts() {
           removido de propósito — era compartilhado, e app compartilhado que
           derruba contas leva a reputação de todo mundo junto). Sem app, este
           é o caminho, não um erro. */}
-      {precisaApp && (
-        <div className="modal-overlay" onClick={() => setPrecisaApp(false)}>
-          <div className="modal" style={{ width:'min(460px,100%)' }} onClick={e => e.stopPropagation()}>
-            <h3 style={{ margin:'0 0 8px', fontSize:'var(--mf-t-h2)', fontWeight:800 }}>
-              Cadastre seu App Meta primeiro
-            </h3>
-            <p style={{ fontSize:'var(--mf-t-sm)', color:'var(--mf-text-2)', lineHeight:1.7, margin:'0 0 14px' }}>
-              No Meta Developers, abra as configurações básicas do app para copiar o Meta App ID e a chave secreta.
-              Se o Instagram tiver credenciais próprias, cadastre esse par também.
-            </p>
-            <div style={{ display:'flex', gap:10 }}>
-              <button className="btn-ghost" style={{ flex:1, justifyContent:'center' }}
-                onClick={() => setPrecisaApp(false)}>
-                Agora não
-              </button>
-              <button className="btn-primary" style={{ flex:1, justifyContent:'center' }}
-                onClick={() => { setPrecisaApp(false); navigate('/api-meta'); }}>
-                Cadastrar App Meta
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Dialog
+        open={precisaApp}
+        onClose={() => setPrecisaApp(false)}
+        title="Cadastre seu App Meta primeiro"
+        width={460}
+        footer={<>
+          <Button variant="ghost" onClick={() => setPrecisaApp(false)}>Agora não</Button>
+          <Button variant="primary" onClick={() => { setPrecisaApp(false); navigate('/api-meta'); }}>Cadastrar App Meta</Button>
+        </>}
+      >
+        <p style={{ fontSize:'var(--mf-t-sm)', color:'var(--mf-text-2)', lineHeight:1.7, margin:0 }}>
+          No Meta Developers, abra as configurações básicas do app para copiar o Meta App ID e a chave secreta.
+          Se o Instagram tiver credenciais próprias, cadastre esse par também.
+        </p>
+      </Dialog>
 
       {/* ── OAuth Modal ──────────────────────────────────────────── */}
-      {oauthModal && (
-        <div className="modal-overlay">
-          <div className="modal" style={{ width: 'min(520px,100%)' }}>
-            {/* Header */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 22 }}>
-              <div>
-                <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-                  Conectar via Meta API
-                </h3>
-                <div style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', marginTop: 3 }}>
-                  {oauthModal.account ? `Reconectar @${oauthModal.account.username}` : 'Nova conta Instagram Business/Creator'}
-                </div>
-              </div>
-              <button onClick={() => { setOauthModal(null); setOauthWaiting(false); setCallbackUrl(''); setOauthError(''); setUrlCopied(false); setTokenValue(''); setTokenError(''); }} style={{ background: 'none', border: 'none', color: 'var(--mf-text-2)', fontSize: 'var(--mf-t-h1)', cursor: 'pointer', lineHeight: 1 }}>×</button>
-            </div>
+      <Dialog
+        open={!!oauthModal}
+        onClose={() => { setOauthModal(null); setOauthWaiting(false); setCallbackUrl(''); setOauthError(''); setUrlCopied(false); setTokenValue(''); setTokenError(''); }}
+        title="Conectar via Meta API"
+        width={520}
+        footer={<>
+          <Button variant="ghost" onClick={() => { setOauthModal(null); setOauthWaiting(false); setCallbackUrl(''); setOauthError(''); setUrlCopied(false); setTokenValue(''); setTokenError(''); }}>
+            Cancelar
+          </Button>
+          <Button variant="primary" onClick={handleManualConnect} disabled={!callbackUrl.trim()} loading={oauthConnecting}>
+            ✓ Conectar conta
+          </Button>
+        </>}
+      >
+        {oauthModal && <>
+          <div style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', margin: '-8px 0 18px' }}>
+            {oauthModal.account ? `Reconectar @${oauthModal.account.username}` : 'Nova conta Instagram Business/Creator'}
+          </div>
 
-            {/* ── Seletor de App Meta (só aparece se há >1 app) ── */}
-            {metaApps.length > 1 && (
-              <div style={{ marginBottom: 18 }}>
-                <label style={{ fontSize: 'var(--mf-t-micro)', fontWeight: 700, color: 'var(--mf-text-3)', letterSpacing: .5, textTransform: 'uppercase', display: 'block', marginBottom: 6 }}>App Meta a usar</label>
-                <select
-                  value={selectedAppId}
-                  onChange={e => setSelectedAppId(e.target.value)}
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: 'var(--mf-r-md)', border: '1px solid var(--border)', background: 'var(--bg3)', color: 'var(--mf-text)', fontSize: 'var(--mf-t-sm)', outline: 'none', cursor: 'pointer' }}
-                >
-                  <option value="">— App padrão —</option>
-                  {metaApps.map(a => (
-                    <option key={a.id} value={a.id}>{a.name}{a.isDefault ? ' ★' : ''} — {a.clientIdDoLogin || a.appId}</option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {/* ── Conexão rápida por token ── */}
-            <div style={{ background:'color-mix(in oklch, var(--mf-mod-contas) 5%, transparent)', border:'1px solid color-mix(in oklch, var(--mf-mod-contas) 18%, transparent)', borderRadius: 'var(--mf-r-md)', padding:'16px 16px', marginBottom:20 }}>
-              <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:10 }}>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--mf-mod, var(--mf-accent-500))" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                <span style={{ fontWeight:700, fontSize: 'var(--mf-t-body)', color:'var(--mf-text)' }}>Conexão rápida por token</span>
-                <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight:700, padding:'2px 8px', borderRadius: 'var(--mf-r-xl)', background:'color-mix(in oklch, var(--mf-mod-contas) 12%, transparent)', color:'var(--mf-mod, var(--mf-accent-500))', letterSpacing:.5 }}>RECOMENDADO</span>
-              </div>
-              <div style={{ fontSize: 'var(--mf-t-xs)', color:'var(--mf-text-3)', marginBottom:10, lineHeight:1.6 }}>
-                Cole seu token <strong style={{ color:'var(--mf-text-2)' }}>IGAA</strong> abaixo. Obtenha-o em{' '}
-                <strong style={{ color:'var(--mf-text-2)' }}>Meta → Instagram → Gerar tokens de acesso</strong>.
-              </div>
-              <textarea
-                value={tokenValue}
-                onChange={e => { setTokenValue(e.target.value); setTokenError(''); }}
-                placeholder="IGAA_xxx..."
-                rows={2}
-                style={{
-                  width:'100%', boxSizing:'border-box', padding:'8px 12px',
-                  borderRadius: 'var(--mf-r-md)', border:`1px solid ${tokenError ? 'color-mix(in oklch, var(--mf-danger-500) 50%, transparent)' : 'color-mix(in oklch, var(--mf-mod-contas) 20%, transparent)'}`,
-                  background:'var(--bg3)', color:'var(--mf-text)', fontSize: 'var(--mf-t-xs)',
-                  fontFamily:'monospace', resize:'none', lineHeight:1.5, outline:'none',
-                }}
+          {/* ── Seletor de App Meta (só aparece se há >1 app) ── */}
+          {metaApps.length > 1 && (
+            <div style={{ marginBottom: 18 }}>
+              <label style={{ fontSize: 'var(--mf-t-micro)', fontWeight: 700, color: 'var(--mf-text-3)', letterSpacing: .5, textTransform: 'uppercase', display: 'block', marginBottom: 6 }}>App Meta a usar</label>
+              <Select
+                value={selectedAppId || '_padrao'}
+                onValueChange={v => setSelectedAppId(v === '_padrao' ? '' : v)}
+                options={[
+                  { value: '_padrao', label: '— App padrão —' },
+                  ...metaApps.map(a => ({ value: a.id, label: `${a.name}${a.isDefault ? ' ★' : ''} — ${a.clientIdDoLogin || a.appId}` })),
+                ]}
               />
-              {tokenError && <div style={{ fontSize: 'var(--mf-t-xs)', color:'var(--mf-danger-500)', marginTop:6 }}>{tokenError}</div>}
-              <button
-                onClick={handleTokenConnect}
-                disabled={!tokenValue.trim() || tokenConnecting}
-                style={{
-                  marginTop:10, width:'100%', padding:'8px', borderRadius: 'var(--mf-r-md)', border:'none',
-                  background: tokenValue.trim() ? 'var(--mf-mod, var(--mf-accent-500))' : 'var(--bg3)',
-                  color: tokenValue.trim() ? '#000' : 'var(--mf-text-3)',
-                  fontSize: 'var(--mf-t-sm)', fontWeight:700, cursor: tokenValue.trim() ? 'pointer' : 'not-allowed',
-                  display:'flex', alignItems:'center', justifyContent:'center', gap:7,
-                  transition:'all .2s',
-                }}
-              >
-                {tokenConnecting
-                  ? <><span style={{ width:14, height:14, border:'2px solid rgba(0,0,0,.3)', borderTopColor:'#000', borderRadius: 'var(--mf-r-full)', display:'inline-block', animation:'spin .7s linear infinite' }} /> Verificando token...</>
-                  : '⚡ Conectar com token'}
-              </button>
             </div>
+          )}
 
-            {/* OU VIA LINK OAUTH */}
-            <div style={{ display:'flex', alignItems:'center', gap:12, marginBottom:20 }}>
-              <div style={{ flex:1, height:1, background:'var(--border)' }} />
-              <span style={{ fontSize: 'var(--mf-t-micro)', fontWeight:700, color:'var(--mf-text-3)', letterSpacing:1 }}>OU VIA LINK OAUTH</span>
-              <div style={{ flex:1, height:1, background:'var(--border)' }} />
+          {/* ── Conexão rápida por token ── */}
+          <div style={{ background:'color-mix(in oklch, var(--mf-mod-contas) 5%, transparent)', border:'1px solid color-mix(in oklch, var(--mf-mod-contas) 18%, transparent)', borderRadius: 'var(--mf-r-md)', padding:'16px 16px', marginBottom:20 }}>
+            <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:10 }}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--mf-mod, var(--mf-accent-500))" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <span style={{ fontWeight:700, fontSize: 'var(--mf-t-body)', color:'var(--mf-text)' }}>Conexão rápida por token</span>
+              <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight:700, padding:'2px 8px', borderRadius: 'var(--mf-r-xl)', background:'color-mix(in oklch, var(--mf-mod-contas) 12%, transparent)', color:'var(--mf-mod, var(--mf-accent-500))', letterSpacing:.5 }}>RECOMENDADO</span>
             </div>
-
-            {/* Step 1 */}
-            <div style={{ marginBottom: 20 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-                <div style={{ width: 24, height: 24, borderRadius: 'var(--mf-r-full)', background: 'var(--mf-mod, var(--mf-accent-500))', color: '#000', fontSize: 'var(--mf-t-xs)', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>1</div>
-                <span style={{ fontWeight: 700, fontSize: 'var(--mf-t-body)', color: 'var(--mf-text)' }}>Copie o link de autorização</span>
-              </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <div style={{ flex: 1, background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 'var(--mf-r-md)', padding: '8px 12px', fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {oauthModal.url}
-                </div>
-                <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(oauthModal.url);
-                    setUrlCopied(true);
-                    setTimeout(() => setUrlCopied(false), 2500);
-                  }}
-                  style={{
-                    padding: '0 16px', borderRadius: 'var(--mf-r-md)', border: `1px solid ${urlCopied ? 'color-mix(in oklch, var(--mf-success-500) 50%, transparent)' : 'color-mix(in oklch, var(--mf-mod-contas) 35%, transparent)'}`,
-                    background: urlCopied ? 'color-mix(in oklch, var(--mf-success-500) 15%, transparent)' : 'color-mix(in oklch, var(--mf-mod-contas) 10%, transparent)',
-                    color: urlCopied ? 'var(--mf-success-500)' : 'var(--mf-mod, var(--mf-accent-500))',
-                    fontSize: 'var(--mf-t-xs)', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap',
-                    display: 'flex', alignItems: 'center', gap: 6,
-                    transition: 'all var(--mf-normal) var(--mf-ease-out)',
-                  }}
-                >
-                  {urlCopied
-                    ? '✓ Copiado!'
-                    : <><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg> Copiar</>
-                  }
-                </button>
-              </div>
-              <div style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)', marginTop: 8, lineHeight: 1.6 }}>
-                Cole esse link no seu <strong style={{ color: 'var(--mf-text-2)' }}>navegador isolado</strong> (Dolphin Anty, AdsPower, etc.) e autorize o aplicativo.
-              </div>
+            <div style={{ fontSize: 'var(--mf-t-xs)', color:'var(--mf-text-3)', marginBottom:10, lineHeight:1.6 }}>
+              Cole seu token <strong style={{ color:'var(--mf-text-2)' }}>IGAA</strong> abaixo. Obtenha-o em{' '}
+              <strong style={{ color:'var(--mf-text-2)' }}>Meta → Instagram → Gerar tokens de acesso</strong>.
             </div>
+            <TextField
+              multiline
+              rows={2}
+              value={tokenValue}
+              onChange={e => { setTokenValue(e.target.value); setTokenError(''); }}
+              placeholder="IGAA_xxx..."
+              error={tokenError}
+              style={{ fontFamily: 'monospace', resize: 'none' }}
+            />
+            <Button variant="primary" style={{ marginTop: 10, width: '100%', justifyContent: 'center' }}
+              onClick={handleTokenConnect} disabled={!tokenValue.trim()} loading={tokenConnecting}>
+              ⚡ Conectar com token
+            </Button>
+          </div>
 
-            {/* Divider */}
-            <div style={{ borderTop: '1px solid var(--border)', marginBottom: 20 }} />
+          {/* OU VIA LINK OAUTH */}
+          <div style={{ display:'flex', alignItems:'center', gap:12, marginBottom:20 }}>
+            <div style={{ flex:1, height:1, background:'var(--border)' }} />
+            <span style={{ fontSize: 'var(--mf-t-micro)', fontWeight:700, color:'var(--mf-text-3)', letterSpacing:1 }}>OU VIA LINK OAUTH</span>
+            <div style={{ flex:1, height:1, background:'var(--border)' }} />
+          </div>
 
-            {/* Step 2 */}
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-                <div style={{ width: 24, height: 24, borderRadius: 'var(--mf-r-full)', background: 'color-mix(in oklch, var(--mf-mod-contas) 15%, transparent)', border: '1px solid color-mix(in oklch, var(--mf-mod-contas) 30%, transparent)', color: 'var(--mf-mod, var(--mf-accent-500))', fontSize: 'var(--mf-t-xs)', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>2</div>
-                <span style={{ fontWeight: 700, fontSize: 'var(--mf-t-body)', color: 'var(--mf-text)' }}>Cole a URL de retorno</span>
-              </div>
-              <div style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)', marginBottom: 10, lineHeight: 1.6 }}>
-                Após autorizar, a barra de endereços vai mostrar uma URL começando com{' '}
-                <code style={{ background: 'var(--bg3)', padding: '2px 4px', borderRadius: 'var(--mf-r-xs)', color: 'var(--mf-mod, var(--mf-accent-500))', fontSize: 'var(--mf-t-micro)' }}>localhost:3000</code>.
-                Copie inteira e cole aqui:
-              </div>
-              <textarea
-                value={callbackUrl}
-                onChange={e => { setCallbackUrl(e.target.value); setOauthError(''); }}
-                placeholder="https://localhost:3000/api/oauth/callback?code=..."
-                rows={3}
-                style={{
-                  width: '100%', boxSizing: 'border-box', padding: '8px 12px',
-                  borderRadius: 'var(--mf-r-md)', border: `1px solid ${oauthError ? 'color-mix(in oklch, var(--mf-danger-500) 50%, transparent)' : 'var(--border)'}`,
-                  background: 'var(--bg3)', color: 'var(--mf-text)', fontSize: 'var(--mf-t-xs)',
-                  fontFamily: 'monospace', resize: 'none', lineHeight: 1.5, outline: 'none',
-                }}
-              />
-              {oauthError && <div style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-danger-500)', marginTop: 6 }}>{oauthError}</div>}
+          {/* Step 1 */}
+          <div style={{ marginBottom: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <div style={{ width: 24, height: 24, borderRadius: 'var(--mf-r-full)', background: 'var(--mf-mod, var(--mf-accent-500))', color: '#000', fontSize: 'var(--mf-t-xs)', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>1</div>
+              <span style={{ fontWeight: 700, fontSize: 'var(--mf-t-body)', color: 'var(--mf-text)' }}>Copie o link de autorização</span>
             </div>
-
-            {/* Actions */}
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20 }}>
-              <button
-                onClick={() => { setOauthModal(null); setOauthWaiting(false); setCallbackUrl(''); setOauthError(''); setUrlCopied(false); setTokenValue(''); setTokenError(''); }}
-                style={{ padding: '8px 16px', borderRadius: 'var(--mf-r-md)', border: '1px solid var(--border)', background: 'transparent', color: 'var(--mf-text-2)', fontSize: 'var(--mf-t-sm)', fontWeight: 600, cursor: 'pointer' }}
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleManualConnect}
-                disabled={!callbackUrl.trim() || oauthConnecting}
-                style={{ padding: '8px 24px', borderRadius: 'var(--mf-r-md)', border: 'none', background: callbackUrl.trim() ? 'var(--mf-mod, var(--mf-accent-500))' : 'var(--bg3)', color: callbackUrl.trim() ? '#000' : 'var(--mf-text-3)', fontSize: 'var(--mf-t-sm)', fontWeight: 700, cursor: callbackUrl.trim() ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', gap: 7 }}
-              >
-                {oauthConnecting
-                  ? <><span style={{ width:14, height:14, border:'2px solid rgba(0,0,0,.3)', borderTopColor:'#000', borderRadius: 'var(--mf-r-full)', display:'inline-block', animation:'spin .7s linear infinite' }} /> Conectando...</>
-                  : '✓ Conectar conta'}
-              </button>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ flex: 1, background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 'var(--mf-r-md)', padding: '8px 12px', fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {oauthModal.url}
+              </div>
+              <Button variant="secondary" onClick={() => {
+                navigator.clipboard.writeText(oauthModal.url);
+                setUrlCopied(true);
+                setTimeout(() => setUrlCopied(false), 2500);
+              }}>
+                {urlCopied
+                  ? '✓ Copiado!'
+                  : <><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg> Copiar</>
+                }
+              </Button>
+            </div>
+            <div style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)', marginTop: 8, lineHeight: 1.6 }}>
+              Cole esse link no seu <strong style={{ color: 'var(--mf-text-2)' }}>navegador isolado</strong> (Dolphin Anty, AdsPower, etc.) e autorize o aplicativo.
             </div>
           </div>
-        </div>
-      )}
+
+          {/* Divider */}
+          <div style={{ borderTop: '1px solid var(--border)', marginBottom: 20 }} />
+
+          {/* Step 2 */}
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <div style={{ width: 24, height: 24, borderRadius: 'var(--mf-r-full)', background: 'color-mix(in oklch, var(--mf-mod-contas) 15%, transparent)', border: '1px solid color-mix(in oklch, var(--mf-mod-contas) 30%, transparent)', color: 'var(--mf-mod, var(--mf-accent-500))', fontSize: 'var(--mf-t-xs)', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>2</div>
+              <span style={{ fontWeight: 700, fontSize: 'var(--mf-t-body)', color: 'var(--mf-text)' }}>Cole a URL de retorno</span>
+            </div>
+            <div style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)', marginBottom: 10, lineHeight: 1.6 }}>
+              Após autorizar, a barra de endereços vai mostrar uma URL começando com{' '}
+              <code style={{ background: 'var(--bg3)', padding: '2px 4px', borderRadius: 'var(--mf-r-xs)', color: 'var(--mf-mod, var(--mf-accent-500))', fontSize: 'var(--mf-t-micro)' }}>localhost:3000</code>.
+              Copie inteira e cole aqui:
+            </div>
+            <TextField
+              multiline
+              rows={3}
+              value={callbackUrl}
+              onChange={e => { setCallbackUrl(e.target.value); setOauthError(''); }}
+              placeholder="https://localhost:3000/api/oauth/callback?code=..."
+              error={oauthError}
+              style={{ fontFamily: 'monospace', resize: 'none' }}
+            />
+          </div>
+        </>}
+      </Dialog>
 
       {/* ── Como abrir a autorização ─────────────────────────────────────────
           Duas maneiras de autorizar, e a diferença entre elas não é de gosto:
@@ -1360,116 +1304,109 @@ export default function Accounts() {
           link, é a conta logada no navegador onde você colar. Quem trabalha com
           um perfil por navegador precisa da segunda, e escolher antes evita
           abrir o fluxo em duas etapas para quem não vai usar a segunda etapa. */}
-      {escolhaOAuth && (
-        <div className="modal-overlay">
-          <div className="modal" style={{ width: 'min(420px,100%)' }}>
-            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', gap:12, marginBottom:4 }}>
-              <div>
-                <h3 style={{ margin:0, fontSize:'var(--mf-t-h2)', fontWeight:800 }}>Conectar com o Instagram</h3>
-                <div style={{ fontSize:'var(--mf-t-xs)', color:'var(--mf-text-2)', marginTop:4 }}>
-                  {escolhaOAuth.account
-                    ? `Reconectar @${escolhaOAuth.account.username} — siga os 2 passos:`
-                    : 'Siga os 2 passos para autorizar sua conta sem erro:'}
-                </div>
-              </div>
-              <button onClick={() => setEscolhaOAuth(null)} aria-label="Fechar"
-                style={{ background:'none', border:'none', color:'var(--mf-text-3)', fontSize:'var(--mf-t-h1)', cursor:'pointer', lineHeight:1 }}>×</button>
-            </div>
-
-            {/* Com mais de um app, a conta precisa ser testadora do app
-                escolhido aqui — autorizar por outro dá "Cargo de programador
-                insuficiente". Por isso o app fica à vista, antes dos passos. */}
-            {metaApps.length > 1 && (
-              <div style={{ marginTop:16 }}>
-                <label style={{ fontSize:'var(--mf-t-micro)', fontWeight:700, color:'var(--mf-text-3)', letterSpacing:.5, textTransform:'uppercase', display:'block', marginBottom:6 }}>App Meta a usar</label>
-                <select value={selectedAppId} onChange={e => trocarAppDaEscolha(e.target.value)}
-                  style={{ width:'100%', padding:'8px 12px', borderRadius:'var(--mf-r-md)', border:'1px solid var(--border)', background:'var(--bg3)', color:'var(--mf-text)', fontSize:'var(--mf-t-sm)', outline:'none', cursor:'pointer' }}>
-                  {metaApps.map(a => (
-                    <option key={a.id} value={a.id}>{a.name}{a.isDefault ? ' (padrão)' : ''}</option>
-                  ))}
-                </select>
-                <div style={{ fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)', marginTop:6, lineHeight:1.6 }}>
-                  A conta precisa ser testadora <strong>deste</strong> app.
-                </div>
-              </div>
-            )}
-
-            {/* O aviso vem antes dos passos: se o retorno não tem para onde
-                ir, seguir os dois passos não conecta nada. */}
-            {avisoOAuth && (
-              <div style={{ marginTop:16, padding:'11px 13px', borderRadius:'var(--mf-r-md)',
-                background:'color-mix(in oklch, var(--mf-warning-500) 10%, transparent)',
-                border:'1px solid color-mix(in oklch, var(--mf-warning-500) 28%, transparent)',
-                color:'var(--mf-warning-500)', fontSize:'var(--mf-t-micro)', lineHeight:1.7 }}>
-                <strong style={{ display:'block', marginBottom:3 }}>Configuração do OAuth</strong>
-                {avisoOAuth}
-              </div>
-            )}
-
-            {/* ── Os dois passos ───────────────────────────────────────────
-                Vêm de `PassosDeConexao`, o mesmo componente da página guiada:
-                os textos explicam por que a autorização falha sem o convite de
-                testador, e essa explicação não pode existir em duas versões.
-
-                O passo 2 aqui abre uma JANELA em vez de navegar — é o que
-                mantém esta tela de pé para receber a próxima conta. A decisão
-                é de quem chama, por isso `onAutorizar`. */}
-            <div style={{ marginTop:18 }}>
-              <PassosDeConexao
-                conta={escolhaOAuth.account?.id || 'new'}
-                metaAppId={selectedAppId}
-                url={escolhaOAuth.url}
-                mod="contas"
-                onAutorizar={abrirAutorizacaoEmJanela}
-                onErro={msg => showToast('error', 'Erro', msg)}
-              />
-            </div>
-
-            <div style={{ borderTop:'1px solid var(--border)', margin:'16px 0 14px' }} />
-
-            {/* O link guiado leva à MESMA tela de dois passos, aberta no
-                navegador do perfil. Antes eu copiava só o link de autorização —
-                que cai direto no Instagram e falha sem explicação quando o
-                convite de testador não foi aceito. O link do cabeçalho continua
-                copiando o link cru, para quem já sabe o que fazer com ele. */}
-            {/* Janela anônima: cada uma começa sem login nem cookie, então cada
-                conta é conectada num navegador "vazio". O site não consegue abrir
-                a janela (bloqueio do navegador); copia o link e diz o atalho. */}
-            <button className="btn-ghost tom-modulo" style={{ width:'100%', justifyContent:'center', padding:'11px', marginBottom:8,
-                '--tom':'var(--mf-mod-contas)',
-                color:'var(--mf-mod, var(--mf-accent-500))',
-                background:'color-mix(in oklch, var(--mf-mod-contas) 8%, transparent)' }}
-              onClick={() => { copiarLinkGuiado(escolhaOAuth.account?.id || 'new', { anonima: true }); setEscolhaOAuth(null); }}>
-              <IcoCopy /> Conectar em janela anônima ({atalhoAnonimo})
-            </button>
-
-            <button className="btn-ghost tom-modulo" style={{ width:'100%', justifyContent:'center', padding:'11px',
-                '--tom':'var(--mf-mod-contas)',
-                color:'var(--mf-mod, var(--mf-accent-500))',
-                background:'color-mix(in oklch, var(--mf-mod-contas) 8%, transparent)' }}
-              onClick={() => { copiarLinkGuiado(escolhaOAuth.account?.id || 'new'); setEscolhaOAuth(null); }}>
-              <IcoCopy /> Copiar link guiado (para Multilogin)
-            </button>
-
-            <div style={{ fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)', lineHeight:1.7, marginTop:12 }}>
-              <strong>Janela anônima:</strong> copia o link; abra uma janela anônima, cole, entre na conta e permita.
-              Cada janela nova começa vazia — feche e repita para a próxima conta.<br />
-              <strong>Multilogin:</strong> cole no perfil onde a conta já está logada.
-              Nos dois casos a conta entra aqui sozinha.
-            </div>
-
-            {/* A saída de emergência, não o caminho normal.
-                Só serve quando o navegador isolado não alcança este servidor e a
-                URL de retorno morre na barra de endereços — aí colar a URL à mão
-                é a única forma de a conta entrar. */}
-            <button onClick={() => { setOauthModal({ account: escolhaOAuth.account, url: escolhaOAuth.url }); setEscolhaOAuth(null); }}
-              style={{ marginTop:14, width:'100%', background:'none', border:'none', padding:0,
-                color:'var(--mf-text-3)', fontSize:'var(--mf-t-micro)', cursor:'pointer', textDecoration:'underline', textAlign:'center' }}>
-              O navegador isolado não alcança este servidor — colar a URL de retorno à mão
-            </button>
+      <Dialog
+        open={!!escolhaOAuth}
+        onClose={() => setEscolhaOAuth(null)}
+        title="Conectar com o Instagram"
+        width={420}
+      >
+        {escolhaOAuth && <>
+          <div style={{ fontSize:'var(--mf-t-xs)', color:'var(--mf-text-2)', margin:'-8px 0 4px' }}>
+            {escolhaOAuth.account
+              ? `Reconectar @${escolhaOAuth.account.username} — siga os 2 passos:`
+              : 'Siga os 2 passos para autorizar sua conta sem erro:'}
           </div>
-        </div>
-      )}
+
+          {/* Com mais de um app, a conta precisa ser testadora do app
+              escolhido aqui — autorizar por outro dá "Cargo de programador
+              insuficiente". Por isso o app fica à vista, antes dos passos. */}
+          {metaApps.length > 1 && (
+            <div style={{ marginTop:16 }}>
+              <label style={{ fontSize:'var(--mf-t-micro)', fontWeight:700, color:'var(--mf-text-3)', letterSpacing:.5, textTransform:'uppercase', display:'block', marginBottom:6 }}>App Meta a usar</label>
+              <Select
+                value={selectedAppId}
+                onValueChange={trocarAppDaEscolha}
+                options={metaApps.map(a => ({ value: a.id, label: `${a.name}${a.isDefault ? ' (padrão)' : ''}` }))}
+              />
+              <div style={{ fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)', marginTop:6, lineHeight:1.6 }}>
+                A conta precisa ser testadora <strong>deste</strong> app.
+              </div>
+            </div>
+          )}
+
+          {/* O aviso vem antes dos passos: se o retorno não tem para onde
+              ir, seguir os dois passos não conecta nada. */}
+          {avisoOAuth && (
+            <div style={{ marginTop:16, padding:'11px 13px', borderRadius:'var(--mf-r-md)',
+              background:'color-mix(in oklch, var(--mf-warning-500) 10%, transparent)',
+              border:'1px solid color-mix(in oklch, var(--mf-warning-500) 28%, transparent)',
+              color:'var(--mf-warning-500)', fontSize:'var(--mf-t-micro)', lineHeight:1.7 }}>
+              <strong style={{ display:'block', marginBottom:3 }}>Configuração do OAuth</strong>
+              {avisoOAuth}
+            </div>
+          )}
+
+          {/* ── Os dois passos ───────────────────────────────────────────
+              Vêm de `PassosDeConexao`, o mesmo componente da página guiada:
+              os textos explicam por que a autorização falha sem o convite de
+              testador, e essa explicação não pode existir em duas versões.
+
+              O passo 2 aqui abre uma JANELA em vez de navegar — é o que
+              mantém esta tela de pé para receber a próxima conta. A decisão
+              é de quem chama, por isso `onAutorizar`. */}
+          <div style={{ marginTop:18 }}>
+            <PassosDeConexao
+              conta={escolhaOAuth.account?.id || 'new'}
+              metaAppId={selectedAppId}
+              url={escolhaOAuth.url}
+              mod="contas"
+              onAutorizar={abrirAutorizacaoEmJanela}
+              onErro={msg => showToast('error', 'Erro', msg)}
+            />
+          </div>
+
+          <div style={{ borderTop:'1px solid var(--border)', margin:'16px 0 14px' }} />
+
+          {/* O link guiado leva à MESMA tela de dois passos, aberta no
+              navegador do perfil. Antes eu copiava só o link de autorização —
+              que cai direto no Instagram e falha sem explicação quando o
+              convite de testador não foi aceito. O link do cabeçalho continua
+              copiando o link cru, para quem já sabe o que fazer com ele. */}
+          {/* Janela anônima: cada uma começa sem login nem cookie, então cada
+              conta é conectada num navegador "vazio". O site não consegue abrir
+              a janela (bloqueio do navegador); copia o link e diz o atalho. */}
+          <Button variant="ghost" style={{ width:'100%', justifyContent:'center', marginBottom:8,
+              color:'var(--mf-mod, var(--mf-accent-500))',
+              background:'color-mix(in oklch, var(--mf-mod-contas) 8%, transparent)' }}
+            onClick={() => { copiarLinkGuiado(escolhaOAuth.account?.id || 'new', { anonima: true }); setEscolhaOAuth(null); }}>
+            <IcoCopy /> Conectar em janela anônima ({atalhoAnonimo})
+          </Button>
+
+          <Button variant="ghost" style={{ width:'100%', justifyContent:'center',
+              color:'var(--mf-mod, var(--mf-accent-500))',
+              background:'color-mix(in oklch, var(--mf-mod-contas) 8%, transparent)' }}
+            onClick={() => { copiarLinkGuiado(escolhaOAuth.account?.id || 'new'); setEscolhaOAuth(null); }}>
+            <IcoCopy /> Copiar link guiado (para Multilogin)
+          </Button>
+
+          <div style={{ fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)', lineHeight:1.7, marginTop:12 }}>
+            <strong>Janela anônima:</strong> copia o link; abra uma janela anônima, cole, entre na conta e permita.
+            Cada janela nova começa vazia — feche e repita para a próxima conta.<br />
+            <strong>Multilogin:</strong> cole no perfil onde a conta já está logada.
+            Nos dois casos a conta entra aqui sozinha.
+          </div>
+
+          {/* A saída de emergência, não o caminho normal.
+              Só serve quando o navegador isolado não alcança este servidor e a
+              URL de retorno morre na barra de endereços — aí colar a URL à mão
+              é a única forma de a conta entrar. */}
+          <button onClick={() => { setOauthModal({ account: escolhaOAuth.account, url: escolhaOAuth.url }); setEscolhaOAuth(null); }}
+            style={{ marginTop:14, width:'100%', background:'none', border:'none', padding:0,
+              color:'var(--mf-text-3)', fontSize:'var(--mf-t-micro)', cursor:'pointer', textDecoration:'underline', textAlign:'center' }}>
+            O navegador isolado não alcança este servidor — colar a URL de retorno à mão
+          </button>
+        </>}
+      </Dialog>
 
       {/* ── Pedir acesso via convite ─────────────────────────────────────────
           A Meta não convida testador por API. O `POST /{app-id}/roles` da Graph
@@ -1482,121 +1419,108 @@ export default function Accounts() {
           área de transferência e o painel abrindo na página certa. O estado
           "conectado" não é marcado à mão — o servidor o deduz olhando se já
           existe conta vinculada com aquele @. */}
-      {conviteModal && (
-        <div className="modal-overlay">
-          <div className="modal" style={{ width:'min(560px,100%)' }}>
-            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', gap:12, marginBottom:4 }}>
-              <div>
-                <h3 style={{ margin:0, fontSize:'var(--mf-t-h2)', fontWeight:800 }}>Pedir acesso via convite</h3>
-                <div style={{ fontSize:'var(--mf-t-xs)', color:'var(--mf-text-2)', marginTop:4 }}>
-                  Testador do app — sem senha e sem risco de checkpoint
-                </div>
-              </div>
-              <button onClick={() => setConviteModal(false)} aria-label="Fechar"
-                style={{ background:'none', border:'none', color:'var(--mf-text-3)', fontSize:'var(--mf-t-h1)', cursor:'pointer', lineHeight:1 }}>×</button>
-            </div>
-
-            <div style={{ fontSize:'var(--mf-t-xs)', color:'var(--mf-text-3)', lineHeight:1.7, margin:'14px 0 16px' }}>
-              Se a conta não conectou por senha nem por Session&nbsp;ID, ela pode entrar como{' '}
-              <strong style={{ color:'var(--mf-text-2)' }}>testadora do app</strong>: o convite chega
-              no Instagram dela (Configurações → Apps e sites) e é aceito por lá.
-              <br /><br />
-              <strong style={{ color:'var(--mf-text-2)' }}>O envio é um clique no painel da Meta</strong> —
-              não existe API para convidar testador. Ao pedir aqui, eu copio o @ e abro o
-              painel na seção certa; você cola e envia.
-            </div>
-
-            <label style={{ fontSize:'var(--mf-t-micro)', fontWeight:700, color:'var(--mf-text-3)', letterSpacing:.5, textTransform:'uppercase', display:'block', marginBottom:7 }}>
-              Usuário do Instagram (@)
-            </label>
-            <div style={{ display:'flex', gap:8 }}>
-              <input
-                value={conviteArroba}
-                onChange={e => { setConviteArroba(e.target.value); setConviteErro(''); }}
-                onKeyDown={e => { if (e.key === 'Enter' && !conviteEnviando) pedirConvite(); }}
-                placeholder="seu_usuario_ig"
-                style={{ flex:1, minWidth:0, boxSizing:'border-box', padding:'9px 12px',
-                  borderRadius:'var(--mf-r-md)',
-                  border:`1px solid ${conviteErro ? 'color-mix(in oklch, var(--mf-danger-500) 50%, transparent)' : 'var(--border)'}`,
-                  background:'var(--bg3)', color:'var(--mf-text)', fontSize:'var(--mf-t-sm)', outline:'none' }}
-              />
-              <button className="btn-primary" onClick={pedirConvite} disabled={conviteEnviando || !conviteArroba.trim()}
-                style={{ whiteSpace:'nowrap', padding:'0 18px' }}>
-                {conviteEnviando ? <span className="mf-spin" /> : null} Enviar pedido
-              </button>
-            </div>
-            {conviteErro && <div style={{ fontSize:'var(--mf-t-xs)', color:'var(--mf-danger-500)', marginTop:7 }}>{conviteErro}</div>}
-            {!convitePainel.url && (
-              <div style={{ fontSize:'var(--mf-t-micro)', color:'var(--mf-warning-500)', marginTop:8, lineHeight:1.6 }}>
-                Nenhum App da Meta configurado — sem ele eu não sei qual painel abrir.
-                O @ fica guardado na fila mesmo assim.
-              </div>
-            )}
-
-            {convites.length > 0 && (
-              <div style={{ marginTop:22 }}>
-                <div style={{ display:'flex', alignItems:'baseline', justifyContent:'space-between', marginBottom:9 }}>
-                  <span style={{ fontSize:'var(--mf-t-micro)', fontWeight:700, color:'var(--mf-text-3)', letterSpacing:.5, textTransform:'uppercase' }}>
-                    Convites
-                  </span>
-                  <span style={{ fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)' }}>
-                    {convites.filter(c => c.conectado).length} de {convites.length} já conectadas
-                  </span>
-                </div>
-
-                <div style={{ border:'1px solid var(--border)', borderRadius:'var(--mf-r-md)', overflow:'hidden', maxHeight:260, overflowY:'auto' }}>
-                  {convites.map((c, i) => {
-                    /* Três estados, um por dono: conectado é fato do sistema,
-                       enviado é o que você já fez, pendente é o que falta. */
-                    const tom = c.conectado ? 'var(--mf-success-500)'
-                      : c.estado === 'enviado' ? 'var(--mf-warning-500)'
-                      : 'var(--mf-text-3)';
-                    const rotulo = c.conectado ? 'Conectada'
-                      : c.estado === 'enviado' ? 'Convite enviado'
-                      : 'Pendente';
-                    return (
-                      <div key={c.id} style={{ display:'flex', alignItems:'center', gap:10, padding:'9px 11px',
-                        borderTop: i ? '1px solid var(--border)' : 'none', minWidth:0 }}>
-                        <span style={{ width:7, height:7, borderRadius:'var(--mf-r-full)', background:tom, flexShrink:0 }} />
-                        <span className="mf-trunc" style={{ flex:1, minWidth:0, fontSize:'var(--mf-t-sm)', fontWeight:600, color:'var(--mf-text)' }}>
-                          @{c.username}
-                        </span>
-                        <span style={{ fontSize:'var(--mf-t-nano)', fontWeight:700, color:tom, whiteSpace:'nowrap' }}>{rotulo}</span>
-
-                        {!c.conectado && isAdmin() && (
-                          <>
-                            <button onClick={() => abrirPainelDoConvite(c.username, convitePainel.url)}
-                              title="Copiar o @ e abrir o painel da Meta"
-                              className="btn-ghost" style={{ padding:'3px 8px', fontSize:'var(--mf-t-nano)' }}>
-                              Painel
-                            </button>
-                            {c.estado !== 'enviado' && (
-                              <button onClick={() => marcarConviteEnviado(c.id)}
-                                title="Marcar que o convite já foi enviado no painel"
-                                className="btn-ghost" style={{ padding:'3px 8px', fontSize:'var(--mf-t-nano)' }}>
-                                Enviei
-                              </button>
-                            )}
-                          </>
-                        )}
-                        <button onClick={() => removerConvite(c.id)} aria-label={`Remover convite de @${c.username}`}
-                          className="btn-ghost" style={{ padding:'3px 7px', color:'var(--mf-danger-500)' }}>
-                          <IcoTrash />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div style={{ fontSize:'var(--mf-t-nano)', color:'var(--mf-text-3)', marginTop:9, lineHeight:1.7 }}>
-                  “Conectada” aparece sozinha quando a conta daquele @ entra no sistema —
-                  não precisa marcar nada.
-                </div>
-              </div>
-            )}
-          </div>
+      <Dialog
+        open={conviteModal}
+        onClose={() => setConviteModal(false)}
+        title="Pedir acesso via convite"
+        width={560}
+      >
+        <div style={{ fontSize:'var(--mf-t-xs)', color:'var(--mf-text-2)', margin:'-8px 0 4px' }}>
+          Testador do app — sem senha e sem risco de checkpoint
         </div>
-      )}
+
+        <div style={{ fontSize:'var(--mf-t-xs)', color:'var(--mf-text-3)', lineHeight:1.7, margin:'14px 0 16px' }}>
+          Se a conta não conectou por senha nem por Session&nbsp;ID, ela pode entrar como{' '}
+          <strong style={{ color:'var(--mf-text-2)' }}>testadora do app</strong>: o convite chega
+          no Instagram dela (Configurações → Apps e sites) e é aceito por lá.
+          <br /><br />
+          <strong style={{ color:'var(--mf-text-2)' }}>O envio é um clique no painel da Meta</strong> —
+          não existe API para convidar testador. Ao pedir aqui, eu copio o @ e abro o
+          painel na seção certa; você cola e envia.
+        </div>
+
+        <div style={{ display:'flex', gap:8, alignItems:'flex-end' }}>
+          <div style={{ flex:1, minWidth:0 }}>
+            <TextField
+              label="Usuário do Instagram (@)"
+              value={conviteArroba}
+              onChange={e => { setConviteArroba(e.target.value); setConviteErro(''); }}
+              onKeyDown={e => { if (e.key === 'Enter' && !conviteEnviando) pedirConvite(); }}
+              placeholder="seu_usuario_ig"
+              error={conviteErro}
+            />
+          </div>
+          <Button variant="primary" onClick={pedirConvite} disabled={!conviteArroba.trim()} loading={conviteEnviando}>
+            Enviar pedido
+          </Button>
+        </div>
+        {!convitePainel.url && (
+          <div style={{ fontSize:'var(--mf-t-micro)', color:'var(--mf-warning-500)', marginTop:8, lineHeight:1.6 }}>
+            Nenhum App da Meta configurado — sem ele eu não sei qual painel abrir.
+            O @ fica guardado na fila mesmo assim.
+          </div>
+        )}
+
+        {convites.length > 0 && (
+          <div style={{ marginTop:22 }}>
+            <div style={{ display:'flex', alignItems:'baseline', justifyContent:'space-between', marginBottom:9 }}>
+              <span style={{ fontSize:'var(--mf-t-micro)', fontWeight:700, color:'var(--mf-text-3)', letterSpacing:.5, textTransform:'uppercase' }}>
+                Convites
+              </span>
+              <span style={{ fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)' }}>
+                {convites.filter(c => c.conectado).length} de {convites.length} já conectadas
+              </span>
+            </div>
+
+            <div style={{ border:'1px solid var(--border)', borderRadius:'var(--mf-r-md)', overflow:'hidden', maxHeight:260, overflowY:'auto' }}>
+              {convites.map((c, i) => {
+                /* Três estados, um por dono: conectado é fato do sistema,
+                   enviado é o que você já fez, pendente é o que falta. */
+                const tom = c.conectado ? 'var(--mf-success-500)'
+                  : c.estado === 'enviado' ? 'var(--mf-warning-500)'
+                  : 'var(--mf-text-3)';
+                const rotulo = c.conectado ? 'Conectada'
+                  : c.estado === 'enviado' ? 'Convite enviado'
+                  : 'Pendente';
+                return (
+                  <div key={c.id} style={{ display:'flex', alignItems:'center', gap:10, padding:'9px 11px',
+                    borderTop: i ? '1px solid var(--border)' : 'none', minWidth:0 }}>
+                    <span style={{ width:7, height:7, borderRadius:'var(--mf-r-full)', background:tom, flexShrink:0 }} />
+                    <span className="mf-trunc" style={{ flex:1, minWidth:0, fontSize:'var(--mf-t-sm)', fontWeight:600, color:'var(--mf-text)' }}>
+                      @{c.username}
+                    </span>
+                    <span style={{ fontSize:'var(--mf-t-nano)', fontWeight:700, color:tom, whiteSpace:'nowrap' }}>{rotulo}</span>
+
+                    {!c.conectado && isAdmin() && (
+                      <>
+                        <Button size="sm" variant="ghost" onClick={() => abrirPainelDoConvite(c.username, convitePainel.url)}
+                          title="Copiar o @ e abrir o painel da Meta">
+                          Painel
+                        </Button>
+                        {c.estado !== 'enviado' && (
+                          <Button size="sm" variant="ghost" onClick={() => marcarConviteEnviado(c.id)}
+                            title="Marcar que o convite já foi enviado no painel">
+                            Enviei
+                          </Button>
+                        )}
+                      </>
+                    )}
+                    <Button size="sm" variant="ghost" onClick={() => removerConvite(c.id)} aria-label={`Remover convite de @${c.username}`}
+                      style={{ color:'var(--mf-danger-500)' }}>
+                      <IcoTrash />
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div style={{ fontSize:'var(--mf-t-nano)', color:'var(--mf-text-3)', marginTop:9, lineHeight:1.7 }}>
+              “Conectada” aparece sozinha quando a conta daquele @ entra no sistema —
+              não precisa marcar nada.
+            </div>
+          </div>
+        )}
+      </Dialog>
       </PortalModal>
     </>
   );
