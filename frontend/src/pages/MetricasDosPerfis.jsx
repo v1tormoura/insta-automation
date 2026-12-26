@@ -4,7 +4,9 @@ import { motion } from 'framer-motion';
 import { Users, TrendingUp, Heart, Eye, Clock, BarChart3, List } from 'lucide-react';
 import api from '../services/api';
 import PageShell from '../components/PageShell';
+import Segmentado from '../components/Segmentado';
 import { urlDoAvatar, iniciaisDe } from '../utils/avatar';
+import { Button, TextField } from '../design/components';
 
 /**
  * Métricas dos perfis — somadas de todas as contas conectadas.
@@ -118,40 +120,29 @@ export default function MetricasDosPerfis() {
           com uma opção não filtra nada. A coluna "Rede" da tabela fica, porque
           ali ela informa em vez de prometer uma escolha. */}
       <section className="mf-card" style={{ padding: 'var(--mf-4)', display: 'grid', gap: 'var(--mf-3)' }}>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {PERIODOS.map(([k, r]) => {
-            const ativo = !faixa && periodo === k;
-            return (
-              <button key={k} onClick={() => { setFaixa(null); setPeriodo(k); }}
-                className={ativo ? 'btn-primary' : 'btn-ghost'}
-                style={{ padding: '5px 14px', fontSize: 'var(--mf-t-xs)' }}>
-                {r}
-              </button>
-            );
-          })}
-        </div>
+        <Segmentado
+          rotulo="Período"
+          opcoes={PERIODOS.map(([k, r]) => ({ value: k, label: r }))}
+          valor={periodo}
+          onChange={k => { setFaixa(null); setPeriodo(k); }}
+        />
 
         <div style={{ display: 'flex', gap: 'var(--mf-3)', flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <label style={{ flex: '1 1 170px', minWidth: 0 }}>
-            <span style={rotulo}>De</span>
-            <input className="inp" type="date" value={de} onChange={e => setDe(e.target.value)} />
-          </label>
-          <label style={{ flex: '1 1 170px', minWidth: 0 }}>
-            <span style={rotulo}>Até</span>
-            <input className="inp" type="date" value={ate} onChange={e => setAte(e.target.value)} />
-          </label>
+          <div style={{ flex: '1 1 170px', minWidth: 0 }}>
+            <TextField label="De" type="date" value={de} onChange={e => setDe(e.target.value)} />
+          </div>
+          <div style={{ flex: '1 1 170px', minWidth: 0 }}>
+            <TextField label="Até" type="date" value={ate} onChange={e => setAte(e.target.value)} />
+          </div>
           {/* Só habilita com as DUAS datas: uma faixa pela metade não é uma
               faixa, e o servidor a ignoraria sem dizer nada. */}
-          <button className="btn-primary" disabled={!de || !ate}
-            onClick={() => setFaixa({ de, ate })}
-            style={{ padding: '9px 20px' }}>
+          <Button variant="primary" disabled={!de || !ate} onClick={() => setFaixa({ de, ate })}>
             Filtrar
-          </button>
+          </Button>
           {faixa && (
-            <button className="btn-ghost" onClick={() => { setFaixa(null); setDe(''); setAte(''); }}
-              style={{ padding: '9px 14px', fontSize: 'var(--mf-t-xs)' }}>
+            <Button variant="ghost" size="sm" onClick={() => { setFaixa(null); setDe(''); setAte(''); }}>
               Limpar faixa
-            </button>
+            </Button>
           )}
         </div>
       </section>
@@ -315,9 +306,3 @@ function Vazio({ texto }) {
     </div>
   );
 }
-
-const rotulo = {
-  display: 'block', marginBottom: 6,
-  fontSize: 'var(--mf-t-micro)', fontWeight: 700, color: 'var(--mf-text-3)',
-  letterSpacing: .5, textTransform: 'uppercase',
-};

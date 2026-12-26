@@ -4,6 +4,7 @@ import api from '../services/api';
 import PageShell from '../components/PageShell';
 import { EsqueletoLista } from '../components/Estados';
 import TituloDeCartao from '../components/TituloDeCartao';
+import { Button } from '../design/components';
 
 function jobsToSchedulerItems(jobs) {
   const items = [];
@@ -146,9 +147,9 @@ export default function Scheduler() {
               style={{ width: '100%', boxSizing: 'border-box' }}
             />
             {selectedDate && (
-              <button className="btn-ghost" onClick={() => setSelectedDate('')} style={{ marginTop: 8, width: '100%', padding: '4px', fontSize: 'var(--mf-t-xs)', borderRadius: 'var(--mf-r-sm)' }}>
+              <Button variant="ghost" size="sm" onClick={() => setSelectedDate('')} style={{ marginTop: 8, width: '100%', justifyContent: 'center' }}>
                 Limpar filtro
-              </button>
+              </Button>
             )}
             <div style={{ marginTop: 16, borderTop: '1px solid var(--mf-border)', paddingTop: 16, textAlign: 'center' }}>
               <div style={{ fontSize: 'var(--mf-t-display)', fontWeight: 800, color: 'var(--mf-mod, var(--mf-accent-500))', fontVariantNumeric: 'tabular-nums' }}>{filteredPosts.length}</div>
