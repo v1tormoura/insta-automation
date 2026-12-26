@@ -1,5 +1,6 @@
 import * as RadixSelect from '@radix-ui/react-select';
 import { Check, ChevronDown } from 'lucide-react';
+import useContainerDePortal from './useContainerDePortal';
 import './Select.css';
 
 /**
@@ -20,6 +21,7 @@ export default function Select({
   value, onValueChange, options, placeholder = 'Selecione…', disabled = false,
   'aria-label': ariaLabel, className = '',
 }) {
+  const container = useContainerDePortal();
   return (
     <RadixSelect.Root value={value} onValueChange={onValueChange} disabled={disabled}>
       <RadixSelect.Trigger className={`mf-select-trigger ${className}`.trim()} aria-label={ariaLabel}>
@@ -28,7 +30,7 @@ export default function Select({
           <ChevronDown size={14} />
         </RadixSelect.Icon>
       </RadixSelect.Trigger>
-      <RadixSelect.Portal>
+      <RadixSelect.Portal container={container}>
         <RadixSelect.Content position="popper" sideOffset={6} className="mf-select-content">
           <RadixSelect.Viewport className="mf-select-viewport">
             {options.map(o => (

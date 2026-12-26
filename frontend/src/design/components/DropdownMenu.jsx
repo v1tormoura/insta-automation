@@ -1,4 +1,5 @@
 import * as RadixMenu from '@radix-ui/react-dropdown-menu';
+import useContainerDePortal from './useContainerDePortal';
 import './DropdownMenu.css';
 
 /**
@@ -13,10 +14,11 @@ import './DropdownMenu.css';
  * sozinho, sem código extra aqui.
  */
 export default function DropdownMenu({ trigger, items, align = 'end', 'aria-label': ariaLabel }) {
+  const container = useContainerDePortal();
   return (
     <RadixMenu.Root>
       <RadixMenu.Trigger asChild aria-label={ariaLabel}>{trigger}</RadixMenu.Trigger>
-      <RadixMenu.Portal>
+      <RadixMenu.Portal container={container}>
         <RadixMenu.Content className="mf-menu" align={align} sideOffset={6}>
           {items.map((it, i) => it.separator
             ? <RadixMenu.Separator key={`sep-${i}`} className="mf-menu__sep" />

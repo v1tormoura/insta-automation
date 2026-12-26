@@ -1,4 +1,5 @@
 import * as RadixTooltip from '@radix-ui/react-tooltip';
+import useContainerDePortal from './useContainerDePortal';
 import './Tooltip.css';
 
 /**
@@ -16,12 +17,13 @@ import './Tooltip.css';
  * que quem chama se lembre de pular o componente inteiro.
  */
 export default function Tooltip({ children, content, side = 'top', delayDuration = 300 }) {
+  const container = useContainerDePortal();
   if (!content) return children;
   return (
     <RadixTooltip.Provider delayDuration={delayDuration}>
       <RadixTooltip.Root>
         <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
-        <RadixTooltip.Portal>
+        <RadixTooltip.Portal container={container}>
           <RadixTooltip.Content className="mf-tooltip" side={side} sideOffset={6}>
             {content}
             <RadixTooltip.Arrow className="mf-tooltip__seta" width={9} height={5} />
