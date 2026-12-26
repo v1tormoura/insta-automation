@@ -22,77 +22,7 @@ import { EsqueletoLista } from '../components/Estados';
 import { rodar, useTarefa, consumir } from '../services/tarefas';
 import ConfiguracoesDeEnvio from '../components/envio/ConfiguracoesDeEnvio';
 import { contasPorMidiaParaEnvio, contasDeCadaMidia } from '../services/planoDeEnvio';
-
-/* ── Custom legend dropdown ── */
-function LegendDropdown({ legends, value, onChange }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const h = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    document.addEventListener('mousedown', h);
-    return () => document.removeEventListener('mousedown', h);
-  }, [open]);
-
-  const selected = legends.find(l => l.id === value);
-
-  return (
-    <div ref={ref} style={{ position: 'relative', marginBottom: 10 }}>
-      <button
-        type="button"
-        onClick={() => setOpen(v => !v)}
-        style={{
-          width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          background: 'color-mix(in oklch, var(--mf-bg) 80%, transparent)',
-          border: `1px solid ${open ? 'var(--mf-mod, var(--mf-accent-500))' : 'var(--mf-border)'}`,
-          borderRadius: open ? '9px 9px 0 0' : 9,
-          padding: '8px 12px', fontSize: 'var(--mf-t-sm)', cursor: 'pointer', textAlign: 'left',
-          color: selected ? 'var(--mf-text)' : 'var(--mf-text-3)',
-          transition: 'border-color var(--mf-fast) var(--mf-ease-out)',
-          boxShadow: open ? '0 0 0 3px color-mix(in oklch, var(--mf-primary-500) 8%, transparent)' : 'none',
-        }}
-      >
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
-          {selected ? selected.title : 'Selecione uma legenda salva...'}
-        </span>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"
-          style={{ flexShrink: 0, marginLeft: 8, transition: 'transform var(--mf-normal) var(--mf-ease-out)', transform: open ? 'rotate(180deg)' : 'none', color: 'var(--mf-text-3)' }}>
-          <polyline points="6 9 12 15 18 9"/>
-        </svg>
-      </button>
-      {open && (
-        <div style={{
-          position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 999,
-          background: 'color-mix(in oklch, var(--mf-surface-1) 98%, transparent)', border: '1px solid var(--mf-border)',
-          borderTop: 'none', borderRadius: '0 0 10px 10px',
-          boxShadow: '0 16px 40px oklch(0 0 0 / 0.55)', maxHeight: 220, overflowY: 'auto',
-          backdropFilter: 'blur(16px)',
-        }}>
-          {[{ id: '', title: 'Selecione uma legenda salva...' }, ...legends].map((l, i) => (
-            <div
-              key={l.id || 'empty'}
-              onClick={() => { onChange(l.id); setOpen(false); }}
-              style={{
-                padding: '8px 12px', fontSize: 'var(--mf-t-sm)', cursor: 'pointer',
-                color: l.id === '' ? 'var(--mf-text-3)' : l.id === value ? 'var(--mf-mod, var(--mf-accent-500))' : 'var(--mf-text)',
-                background: l.id !== '' && l.id === value ? 'color-mix(in oklch, var(--mf-primary-500) 8%, transparent)' : 'transparent',
-                borderBottom: i < legends.length ? '1px solid var(--mf-border-subtle)' : 'none',
-                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                transition: 'background .1s',
-                fontStyle: l.id === '' ? 'italic' : 'normal',
-              }}
-              onMouseEnter={e => { if (l.id !== value) e.currentTarget.style.background = 'var(--mf-border-subtle)'; }}
-              onMouseLeave={e => { if (l.id !== value) e.currentTarget.style.background = l.id === value ? 'color-mix(in oklch, var(--mf-primary-500) 8%, transparent)' : 'transparent'; }}
-            >
-              {l.title}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
+import { Button, Checkbox, Pagination, Select } from '../design/components';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
@@ -698,20 +628,20 @@ export default function Posts() {
   /* ── Header actions ── */
   const pageActions = (
     <>
-      <button className="btn-ghost" style={{ fontSize: 'var(--mf-t-sm)', padding: '8px 12px', borderRadius: 'var(--mf-r-sm)' }} type="button" onClick={retryAllErrors} disabled={retryingAll}>
-        ↻ {retryingAll ? 'Reprocessando...' : 'Reprocessar vencidos'}
-      </button>
-      <button className="btn-primary" style={{ fontSize: 'var(--mf-t-sm)', padding: '8px 16px', borderRadius: 'var(--mf-r-sm)', display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, minWidth: 120, justifyContent: 'center', opacity: posting ? 0.8 : 1 }} type="button"
+      <Button variant="ghost" onClick={retryAllErrors} loading={retryingAll}>
+        {!retryingAll && '↻ '}Reprocessar vencidos
+      </Button>
+      <Button variant="primary" style={{ minWidth: 120 }}
         disabled={posting}
         onClick={() => document.getElementById('postform').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))}>
         {posting ? (
-          <><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" style={{ animation: 'spin 1s linear infinite' }}><path d="M21 12a9 9 0 11-6.219-8.56"/></svg>{posting && tarefaDeEnvio?.pct != null ? `Publicando… ${tarefaDeEnvio.pct}%` : 'Publicando…'}</>
+          <><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" style={{ animation: 'spin 1s linear infinite' }}><path d="M21 12a9 9 0 11-6.219-8.56"/></svg>{tarefaDeEnvio?.pct != null ? `Publicando… ${tarefaDeEnvio.pct}%` : 'Publicando…'}</>
         ) : posted ? (
           <><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><polyline points="20 6 9 17 4 12"/></svg>Publicado!</>
         ) : (
           inicio ? 'Agendar' : 'Publicar agora'
         )}
-      </button>
+      </Button>
     </>
   );
 
@@ -877,8 +807,8 @@ export default function Posts() {
                       <strong>Arraste ou envie seus vídeos / fotos</strong>
                       <span>MP4, MOV, JPG, PNG — sem limite de quantidade</span>
                       <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                        <button type="button" className="btn btn-primary btn-sm" onClick={() => arquivoInput.current?.click()}>Selecionar arquivos</button>
-                        <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowLibPicker(true); setMediaSource('library'); }} className="btn btn-ghost btn-sm">Usar da biblioteca</button>
+                        <Button variant="primary" size="sm" onClick={() => arquivoInput.current?.click()}>Selecionar arquivos</Button>
+                        <Button variant="ghost" size="sm" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowLibPicker(true); setMediaSource('library'); }}>Usar da biblioteca</Button>
                       </div>
                     </div>
                     {media.length > 0 && (
@@ -962,13 +892,14 @@ export default function Posts() {
                     <label style={{ fontSize: 'var(--mf-t-micro)', fontWeight: 700, color: 'var(--mf-text-3)', letterSpacing: .5, textTransform: 'uppercase', display: 'block', marginBottom: 7 }}>
                       Ordem de postagem
                     </label>
-                    <select className="inp" value={ordemDasMidias} onChange={e => setOrdemDasMidias(e.target.value)}
+                    <Select value={ordemDasMidias} onValueChange={setOrdemDasMidias}
                       disabled={midiasAleatorias}
-                      style={{ width: '100%', opacity: midiasAleatorias ? .5 : 1 }}>
-                      <option value="antigos_primeiro">Mais antigos primeiro (padrão)</option>
-                      <option value="recentes_primeiro">Mais recentes primeiro</option>
-                      <option value="selecao">Na ordem em que eu escolhi</option>
-                    </select>
+                      className="mf-select-trigger--cheio"
+                      options={[
+                        { value: 'antigos_primeiro', label: 'Mais antigos primeiro (padrão)' },
+                        { value: 'recentes_primeiro', label: 'Mais recentes primeiro' },
+                        { value: 'selecao', label: 'Na ordem em que eu escolhi' },
+                      ]} />
                     <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', marginTop: 6, lineHeight: 1.6 }}>
                       {mediaSource === 'library'
                         ? 'Define em que ordem os vídeos entram na fila. Ex: subiu 400 vídeos e quer postar os mais novos primeiro? Escolha "Mais recentes primeiro".'
@@ -999,22 +930,29 @@ export default function Posts() {
               <div style={cardHdStyle}>
                 <TituloDeCartao icone="legenda">Legenda</TituloDeCartao>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/legends')}>Gerenciar →</button>
+                  <Button variant="ghost" size="sm" onClick={() => navigate('/legends')}>Gerenciar →</Button>
                   <span style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', fontFamily: 'var(--mf-mono)' }}>{caption.length}/2200</span>
                 </div>
               </div>
               <div style={cardBodyStyle}>
                 {legends.length > 0 && (
-                  <LegendDropdown
-                    legends={legends}
-                    value={selectedLegend}
-                    onChange={id => {
-                      setSelectedLegend(id);
-                      const l = legends.find(l => l.id === id);
-                      if (l) setCaption(l.text);
-                      else if (!id) setCaption('');
-                    }}
-                  />
+                  <div style={{ marginBottom: 10 }}>
+                    <Select
+                      value={selectedLegend || '_nenhuma'}
+                      placeholder="Selecione uma legenda salva..."
+                      options={[
+                        { value: '_nenhuma', label: 'Selecione uma legenda salva...' },
+                        ...legends.map(l => ({ value: l.id, label: l.title })),
+                      ]}
+                      onValueChange={id => {
+                        const real = id === '_nenhuma' ? '' : id;
+                        setSelectedLegend(real);
+                        const l = legends.find(l => l.id === real);
+                        if (l) setCaption(l.text);
+                        else if (!real) setCaption('');
+                      }}
+                    />
+                  </div>
                 )}
                 <textarea className="txta"
                   placeholder="Escreva a legenda do seu post. Use #hashtags e {variáveis}."
@@ -1036,7 +974,7 @@ export default function Posts() {
                   );
                 })()}
                 <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={useRandomLegend}>Aleatória</button>
+                  <Button variant="ghost" size="sm" onClick={useRandomLegend}>Aleatória</Button>
                 </div>
 
                 {/* ── Sortear da biblioteca a cada post ─────────────────────
@@ -1046,19 +984,19 @@ export default function Posts() {
                 <div style={{ marginTop: 10, borderTop: '1px solid var(--mf-border)', paddingTop: 10 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                     <label style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', userSelect: 'none' }}>
-                      <input type="checkbox" checked={legendaAleatoria.ativa}
-                        onChange={e => setLegendaAleatoria(p => ({ ...p, ativa: e.target.checked }))}
-                        style={{ accentColor: 'var(--mf-mod, var(--mf-accent-500))', width: 14, height: 14 }} />
+                      <Checkbox checked={legendaAleatoria.ativa}
+                        onChange={v => setLegendaAleatoria(p => ({ ...p, ativa: v }))} />
                       Sortear da biblioteca a cada post
                       <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 600, color: 'var(--mf-text-3)', fontFamily: 'var(--mf-mono)' }}>{legendasAtivas.length} ativa{legendasAtivas.length === 1 ? '' : 's'}</span>
                     </label>
                     {legendaAleatoria.ativa && categoriasDeLegenda.length > 1 && (
-                      <select className="inp" value={legendaAleatoria.categoria}
-                        onChange={e => setLegendaAleatoria(p => ({ ...p, categoria: e.target.value }))}
-                        style={{ width: 'auto', padding: '4px 8px', fontSize: 'var(--mf-t-xs)' }} aria-label="Categoria das legendas sorteadas">
-                        <option value="">Todas as categorias</option>
-                        {categoriasDeLegenda.map(([nome, n]) => <option key={nome} value={nome}>{nome} ({n})</option>)}
-                      </select>
+                      <Select value={legendaAleatoria.categoria || '_todas'}
+                        onValueChange={v => setLegendaAleatoria(p => ({ ...p, categoria: v === '_todas' ? '' : v }))}
+                        aria-label="Categoria das legendas sorteadas"
+                        options={[
+                          { value: '_todas', label: 'Todas as categorias' },
+                          ...categoriasDeLegenda.map(([nome, n]) => ({ value: nome, label: `${nome} (${n})` })),
+                        ]} />
                     )}
                   </div>
                   {legendaAleatoria.ativa && (
@@ -1109,8 +1047,7 @@ export default function Posts() {
                 <div style={{ marginTop: 10, borderTop: '1px solid var(--mf-border)', paddingTop: 10 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: ctaSuffix.enabled ? 8 : 0 }}>
                     <label style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', userSelect: 'none' }}>
-                      <input type="checkbox" checked={ctaSuffix.enabled} onChange={e => updateCtaSuffix({ enabled: e.target.checked })}
-                        style={{ accentColor: 'var(--mf-mod, var(--mf-accent-500))', width: 14, height: 14 }} />
+                      <Checkbox checked={ctaSuffix.enabled} onChange={v => updateCtaSuffix({ enabled: v })} />
                       Sufixo automático na legenda
                     </label>
                     {ctaSuffix.enabled && (
@@ -1178,8 +1115,7 @@ export default function Posts() {
                     publicar — capaPorConta.js. */}
                 <div style={{ marginTop: 12, borderTop: '1px solid var(--mf-border)', paddingTop: 10 }}>
                   <label style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', userSelect: 'none' }}>
-                    <input type="checkbox" checked={capaPorPerfil} onChange={e => setCapaPorPerfil(e.target.checked)}
-                      style={{ accentColor: 'var(--mf-mod, var(--mf-accent-500))', width: 14, height: 14 }} />
+                    <Checkbox checked={capaPorPerfil} onChange={setCapaPorPerfil} />
                     Capa por perfil
                     <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 600, color: 'var(--mf-text-3)', fontFamily: 'var(--mf-mono)' }}>uma capa para cada conta</span>
                   </label>
@@ -1222,7 +1158,7 @@ export default function Posts() {
               <div style={cardHdStyle}>
                 <TituloDeCartao icone="comentario">Comentário fixado automático</TituloDeCartao>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 'var(--mf-t-xs)', color: comentarioAtivo ? 'var(--mf-mod, var(--mf-accent-500))' : 'var(--mf-text-3)' }}>
-                  <input type="checkbox" checked={comentarioAtivo} onChange={e => setComentarioAtivo(e.target.checked)} aria-label="Comentário fixado ativo" />
+                  <Checkbox checked={comentarioAtivo} onChange={setComentarioAtivo} aria-label="Comentário fixado ativo" />
                   {comentarioAtivo ? 'Ativo' : 'Desligado'}
                 </label>
               </div>
@@ -1233,12 +1169,12 @@ export default function Posts() {
                   onChange={e => { setCtaComment(e.target.value); lembrarCta(e.target.value); if (e.target.value.trim()) setComentarioAtivo(true); }} />
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
                   {['{username}', '{nome}', '{data}', '{hora}'].map(v => (
-                    <button key={v} type="button" className="btn btn-ghost btn-sm" style={{ fontFamily: 'var(--mf-mono)' }}
+                    <Button key={v} variant="ghost" size="sm" style={{ fontFamily: 'var(--mf-mono)' }}
                       onClick={() => { const t = `${ctaComment}${ctaComment && !/\s$/.test(ctaComment) ? ' ' : ''}${v}`; setCtaComment(t); lembrarCta(t); setComentarioAtivo(true); }}>
                       {v}
-                    </button>
+                    </Button>
                   ))}
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setCtaComment(CTA_PADRAO_SISTEMA); lembrarCta(CTA_PADRAO_SISTEMA); }}>Padrão</button>
+                  <Button variant="ghost" size="sm" onClick={() => { setCtaComment(CTA_PADRAO_SISTEMA); lembrarCta(CTA_PADRAO_SISTEMA); }}>Padrão</Button>
                 </div>
                 {comentarioAtivo && ctaComment.trim() && (
                   <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 10, border: '1px solid var(--mf-border)', background: 'color-mix(in oklch, var(--mf-bg) 60%, transparent)', fontSize: 'var(--mf-t-xs)' }}>
@@ -1397,18 +1333,17 @@ export default function Posts() {
                     </span>
                   </div>
                   {['erro', 'parcial', 'cancelado'].includes(post.status) && (
-                    <button className="btn btn-ghost btn-sm" type="button" onClick={() => retryPost(post.id)} disabled={retryingId === post.id}>
-                      {retryingId === post.id ? '...' : '↺ Retry'}
-                    </button>
+                    <Button variant="ghost" size="sm" onClick={() => retryPost(post.id)} loading={retryingId === post.id}>
+                      ↺ Retry
+                    </Button>
                   )}
                 </div>
               ))}
             </div>
             {postPagination && postPagination.pages > 1 && (
               <div className="pagination">
-                <button className="btn btn-ghost btn-sm" disabled={postPage <= 1} onClick={() => goToPostPage(postPage - 1)}>← Anterior</button>
-                <span>Página {postPagination.page} de {postPagination.pages} · {postPagination.total} posts</span>
-                <button className="btn btn-ghost btn-sm" disabled={postPage >= postPagination.pages} onClick={() => goToPostPage(postPage + 1)}>Próxima →</button>
+                <Pagination page={postPage} totalPages={postPagination.pages} onPageChange={goToPostPage} />
+                <span style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)' }}>{postPagination.total} posts</span>
               </div>
             )}
           </div>

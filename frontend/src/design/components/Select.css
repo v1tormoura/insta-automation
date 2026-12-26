@@ -23,6 +23,10 @@
 [data-mf] .mf-select-trigger[data-disabled] { opacity: .45; cursor: not-allowed; }
 [data-mf] .mf-select-trigger__icone { color: var(--mf-text-3); flex-shrink: 0; display: flex; }
 
+/* Para quando o select é um campo de formulário, não um filtro de
+   cabeçalho — a exceção que o comentário acima já previa. */
+[data-mf] .mf-select-trigger--cheio { width: 100%; }
+
 /* O menu flutuante: mesma superfície e sombra de `.mf-card`, mas com raio
    menor (md, não lg) — um menu que aparece junto do gatilho lê mais como
    controle do que como cartão de conteúdo quando o canto é mais fechado. */
