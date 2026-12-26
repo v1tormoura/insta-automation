@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { X } from 'lucide-react';
 import PortalModal from '../../components/PortalModal';
+import useFocoDeModal from './useFocoDeModal';
 import './Dialog.css';
 
 /**
@@ -20,39 +21,7 @@ export default function Dialog({
   open, onClose, title, children, footer, width = 520, labelledBy, describedBy,
 }) {
   const caixaRef = useRef(null);
-  const focoAnterior = useRef(null);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    focoAnterior.current = document.activeElement;
-    /* Foco vai pro CONTAINER (tabIndex=-1 abaixo), não pro primeiro elemento
-       focável — esse primeiro quase sempre é o X de fechar, por ser o
-       primeiro botão no DOM. Pousar o foco nele faz o leitor de tela
-       anunciar "Fechar" antes de qualquer coisa sobre o que abriu, e quem
-       usa teclado começa a tabular a partir de uma ação que não pediu. Um
-       elemento com `data-autofoco` (ex.: o campo de busca de um seletor)
-       continua tendo prioridade quando a tela pede isso de propósito. */
-    const t = setTimeout(() => {
-      const pedido = caixaRef.current?.querySelector('[data-autofoco]');
-      (pedido || caixaRef.current)?.focus();
-    }, 0);
-
-    const aoTeclar = e => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose?.(); return; }
-      if (e.key !== 'Tab') return;
-      const focaveis = caixaRef.current?.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
-      if (!focaveis?.length) return;
-      const primeiro = focaveis[0], ultimo = focaveis[focaveis.length - 1];
-      if (e.shiftKey && document.activeElement === primeiro) { e.preventDefault(); ultimo.focus(); }
-      else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primeiro.focus(); }
-    };
-    document.addEventListener('keydown', aoTeclar);
-    return () => {
-      clearTimeout(t);
-      document.removeEventListener('keydown', aoTeclar);
-      focoAnterior.current?.focus?.();
-    };
-  }, [open, onClose]);
+  useFocoDeModal(open, onClose, caixaRef);
 
   if (!open) return null;
 

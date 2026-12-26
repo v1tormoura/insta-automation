@@ -1,0 +1,32 @@
+[data-mf] .mf-dropzone {
+  display: flex; flex-direction: column; align-items: center;
+  gap: var(--mf-1);
+  padding: var(--mf-5) var(--mf-4);
+  border-radius: var(--mf-r-md);
+  border: 2px dashed var(--mf-border-strong);
+  background: color-mix(in oklch, var(--mf-bg) 40%, transparent);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color var(--mf-fast) var(--mf-ease-out), background var(--mf-fast) var(--mf-ease-out);
+}
+[data-mf] .mf-dropzone:hover,
+[data-mf] .mf-dropzone[data-arrastando] {
+  border-color: var(--mf-mod, var(--mf-primary-500));
+  background: color-mix(in oklch, var(--mf-primary-500) 6%, transparent);
+}
+[data-mf] .mf-dropzone[data-ocupado] { cursor: wait; }
+/* Escondido visualmente, não via display:none — assim o foco/Enter pelo
+   teclado no próprio input (não só o clique no <label> em volta) ainda
+   abre o seletor nativo de arquivos. */
+[data-mf] .mf-dropzone__input {
+  position: absolute;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+[data-mf] .mf-dropzone__icone { color: var(--mf-mod, var(--mf-text-3)); }
+[data-mf] .mf-dropzone__rotulo { font-size: var(--mf-t-sm); color: var(--mf-text); }
+[data-mf] .mf-dropzone__dica { font-size: var(--mf-t-xs); color: var(--mf-text-3); }

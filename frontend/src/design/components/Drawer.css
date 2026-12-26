@@ -1,0 +1,96 @@
+/* Mesma base visual de Dialog.css — some o grid centralizado por um
+   alinhamento na borda, e a entrada por scale por um slide no eixo X. */
+
+.mf-drawer__fundo {
+  position: fixed;
+  inset: 0;
+  z-index: var(--mf-z-modal, 1000);
+  display: flex;
+  background: color-mix(in oklch, var(--mf-bg) 72%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: mf-drawer-fundo 160ms var(--mf-ease-out, ease-out);
+}
+
+.mf-drawer {
+  position: relative;
+  width: min(var(--mf-drawer-w, 400px), 100%);
+  height: 100%;
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--mf-surface-1);
+  border-left: 1px solid var(--mf-border);
+  box-shadow: var(--mf-shadow-3, 0 24px 64px rgba(0, 0, 0, .5));
+  animation: mf-drawer-entra-direita 220ms var(--mf-ease-spring, cubic-bezier(.34, 1.3, .64, 1));
+}
+.mf-drawer[data-lado='left'] {
+  margin-left: 0; margin-right: auto;
+  border-left: none; border-right: 1px solid var(--mf-border);
+  animation-name: mf-drawer-entra-esquerda;
+}
+
+.mf-drawer__topo {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--mf-3);
+  padding: var(--mf-5) var(--mf-5) var(--mf-4);
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--mf-border);
+}
+.mf-drawer__titulo {
+  margin: 0;
+  font-size: var(--mf-t-h2);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--mf-text);
+}
+.mf-drawer__fechar {
+  flex-shrink: 0;
+  width: 28px; height: 28px;
+  display: grid; place-items: center;
+  border-radius: var(--mf-r-sm);
+  color: var(--mf-text-3);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: background var(--mf-fast) var(--mf-ease-out), color var(--mf-fast) var(--mf-ease-out);
+}
+.mf-drawer__fechar:hover { background: var(--mf-surface-2); color: var(--mf-text); }
+
+.mf-drawer__corpo {
+  padding: var(--mf-5);
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.mf-drawer__rodape {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--mf-2);
+  padding: var(--mf-3) var(--mf-5) var(--mf-5);
+  border-top: 1px solid var(--mf-border);
+  background: color-mix(in oklch, var(--mf-surface-2) 40%, transparent);
+  flex-shrink: 0;
+}
+
+@keyframes mf-drawer-fundo { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mf-drawer-entra-direita {
+  from { opacity: 0; transform: translateX(24px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes mf-drawer-entra-esquerda {
+  from { opacity: 0; transform: translateX(-24px); }
+  to   { opacity: 1; transform: none; }
+}
+
+@media (max-width: 480px) {
+  .mf-drawer { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-drawer, .mf-drawer__fundo { animation: none; }
+}
