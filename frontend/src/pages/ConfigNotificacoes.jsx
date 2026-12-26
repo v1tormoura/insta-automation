@@ -7,6 +7,7 @@ import { Cartao } from '../components/SmartActivity';
 import { EVENTO_CONFIG } from '../services/smartActivityContexto';
 import { notificacaoDoNavegador } from '../services/notificacaoNavegador';
 import { EsqueletoLista } from '../components/Estados';
+import { Button, Checkbox, TextField } from '../design/components';
 
 /**
  * Editor do Smart Activity — mensagens, marcos e comportamento.
@@ -358,14 +359,12 @@ export default function ConfigNotificacoes() {
 
   const acoes = (
     <>
-      <button onClick={restaurarModelo} className="btn btn-ghost"
-        style={{ fontSize: 'var(--mf-t-xs)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <Button variant="ghost" onClick={restaurarModelo}>
         <RotateCcw size={13} /> Restaurar padrão
-      </button>
-      <button onClick={salvar} disabled={salvando || !!invalidas.length} className="btn btn-primary"
-        style={{ fontSize: 'var(--mf-t-xs)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-        <Save size={13} /> {salvando ? 'Salvando…' : 'Salvar'}
-      </button>
+      </Button>
+      <Button variant="primary" onClick={salvar} disabled={!!invalidas.length} loading={salvando}>
+        <Save size={13} /> Salvar
+      </Button>
     </>
   );
 
@@ -454,15 +453,13 @@ export default function ConfigNotificacoes() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--mf-4)', minWidth: 0 }}>
                 {painel(`Mensagem — ${PELO_ID[metrica]?.rotulo || metrica}`, <>
                   <div style={{ marginBottom: 'var(--mf-3)' }}>
-                    {rotulo('TÍTULO')}
-                    <input className="input" style={{ width: '100%' }}
+                    <TextField label="Título"
                       value={modelo.titulo}
                       onChange={e => mudarModelo('titulo', e.target.value)}
                       placeholder="Seu Story está bombando 🚀" />
                   </div>
                   <div style={{ marginBottom: 'var(--mf-3)' }}>
-                    {rotulo('MENSAGEM')}
-                    <textarea className="input" rows={3} style={{ width: '100%', resize: 'vertical' }}
+                    <TextField label="Mensagem" multiline rows={3}
                       value={modelo.mensagem}
                       onChange={e => mudarModelo('mensagem', e.target.value)}
                       placeholder="{{account}} chegou a {{views}} visualizações." />
@@ -487,15 +484,11 @@ export default function ConfigNotificacoes() {
                       ela vai chegar no celular?", e o cartão de exemplo ao
                       lado responde só metade: ele mostra o layout, não o
                       aviso do sistema operacional. */}
-                  <button onClick={() => testarAviso(metrica, true)} disabled={!!testando}
-                    className="mf-btn mf-btn--secondary"
-                    style={{ marginTop: 'var(--mf-4)', width: '100%',
-                             opacity: testando ? .6 : 1,
-                             cursor: testando ? 'wait' : 'pointer' }}>
-                    {testando === metrica
-                      ? 'Enviando…'
-                      : `Testar este aviso no aparelho`}
-                  </button>
+                  <Button variant="secondary" onClick={() => testarAviso(metrica, true)}
+                    disabled={!!testando} loading={testando === metrica}
+                    style={{ marginTop: 'var(--mf-4)', width: '100%', justifyContent: 'center' }}>
+                    Testar este aviso no aparelho
+                  </Button>
 
                   {invalidas.length > 0 && (
                     <div style={{
@@ -595,18 +588,12 @@ export default function ConfigNotificacoes() {
 
                         {continuo ? (<>
                           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                            <label style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', display: 'grid', gap: 4 }}>
-                              A partir de
-                              <input className="input" type="number" min={1} step={1} style={{ width: '100%', fontFamily: 'var(--mf-mono)' }}
-                                value={regra.aPartirDe}
-                                onChange={e => definir({ ...regra, aPartirDe: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} />
-                            </label>
-                            <label style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', display: 'grid', gap: 4 }}>
-                              A cada
-                              <input className="input" type="number" min={1} step={1} style={{ width: '100%', fontFamily: 'var(--mf-mono)' }}
-                                value={regra.passo}
-                                onChange={e => definir({ ...regra, passo: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} />
-                            </label>
+                            <TextField label="A partir de" type="number" min={1} step={1} style={{ fontFamily: 'var(--mf-mono)' }}
+                              value={regra.aPartirDe}
+                              onChange={e => definir({ ...regra, aPartirDe: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} />
+                            <TextField label="A cada" type="number" min={1} step={1} style={{ fontFamily: 'var(--mf-mono)' }}
+                              value={regra.passo}
+                              onChange={e => definir({ ...regra, passo: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} />
                           </div>
                           <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', marginTop: 'var(--mf-2)', lineHeight: 1.6 }}>
                             {regra.aPartirDe >= 1 && regra.passo >= 1 ? (<>
@@ -624,7 +611,7 @@ export default function ConfigNotificacoes() {
                               ? 'Um aviso por marco, por conta, a cada dia — conta as visualizações que a conta ganhou hoje em posts e Reels. Separe por vírgula.'
                               : 'Um aviso por marco, uma única vez. Separe por vírgula. Depois do último marco, o conteúdo não avisa mais.'}
                           </div>
-                          <input className="input" style={{ width: '100%', fontFamily: 'var(--mf-mono)' }}
+                          <TextField style={{ fontFamily: 'var(--mf-mono)' }}
                             value={(Array.isArray(regra) ? regra : []).join(', ')}
                             onChange={e => definir(e.target.value.split(',').map(v => Number(v.trim())).filter(Boolean))} />
                         </>)}
@@ -638,8 +625,8 @@ export default function ConfigNotificacoes() {
                       display: 'flex', alignItems: 'center', gap: 9, padding: '8px 0',
                       borderBottom: '1px solid var(--mf-border-subtle)', cursor: 'pointer',
                     }}>
-                      <input type="checkbox" checked={!!cfg.ativos[m.id]}
-                        onChange={e => setCfg(c => ({ ...c, ativos: { ...c.ativos, [m.id]: e.target.checked } }))} />
+                      <Checkbox checked={!!cfg.ativos[m.id]}
+                        onChange={v => setCfg(c => ({ ...c, ativos: { ...c.ativos, [m.id]: v } }))} />
                       <span style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)' }}>
                         Avisar sobre {m.rotulo.toLowerCase()}
                       </span>
@@ -651,11 +638,11 @@ export default function ConfigNotificacoes() {
                   <label style={{ display: 'flex', alignItems: 'flex-start', gap: 9, padding: '8px 0',
                     cursor: diagnostico.pode ? 'pointer' : 'not-allowed',
                     opacity: diagnostico.pode ? 1 : .55 }}>
-                    <input type="checkbox" checked={navegadorLigado}
+                    <Checkbox checked={navegadorLigado}
                       disabled={!diagnostico.pode}
                       style={{ marginTop: 2 }}
-                      onChange={async e => {
-                        if (!e.target.checked) {
+                      onChange={async checked => {
+                        if (!checked) {
                           await notificacaoDoNavegador.desligar();
                           setNavegadorLigado(false);
                           lerAparelho();
@@ -697,23 +684,18 @@ export default function ConfigNotificacoes() {
                         informação — e um teste só de Stories nunca revelaria
                         um erro no de Alcance. */}
                     {[...METRICAS, ...PUBLICACAO, ...ENVIO, ...WEBHOOK, ...OUTROS, ...SISTEMA].map(m => (
-                      <button key={m.id} onClick={() => testarAviso(m.id, false)} disabled={!!testando}
-                        className="mf-btn mf-btn--ghost"
+                      <Button key={m.id} variant="ghost" onClick={() => testarAviso(m.id, false)} disabled={!!testando}
                         style={{ width: '100%', justifyContent: 'space-between',
-                                 opacity: testando && testando !== m.id ? .5 : 1,
-                                 cursor: testando ? 'wait' : 'pointer' }}>
+                                 opacity: testando && testando !== m.id ? .5 : 1 }}>
                         <span>Testar aviso de {m.rotulo}</span>
                         <span style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)' }}>
                           {testando === m.id ? 'enviando…' : 'enviar'}
                         </span>
-                      </button>
+                      </Button>
                     ))}
-                    <button onClick={testarTodos} disabled={!!testando}
-                      className="mf-btn mf-btn--ghost"
-                      style={{ width: '100%', opacity: testando ? .6 : 1,
-                               cursor: testando ? 'wait' : 'pointer' }}>
-                      {testando ? 'Enviando…' : 'Testar os de audiência, um a um'}
-                    </button>
+                    <Button variant="ghost" onClick={testarTodos} loading={!!testando} style={{ width: '100%', justifyContent: 'center' }}>
+                      Testar os de audiência, um a um
+                    </Button>
                   </div>
 
                   {/* ── Este aparelho ──────────────────────────────────────
@@ -727,7 +709,7 @@ export default function ConfigNotificacoes() {
                   <div style={{ marginTop: 'var(--mf-4)', border: '1px solid var(--mf-border)', borderRadius: 'var(--mf-r-md)', padding: '10px 12px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                       {rotulo('ESTE APARELHO')}
-                      <button type="button" onClick={lerAparelho} className="mf-btn mf-btn--ghost" style={{ padding: '2px 8px', fontSize: 'var(--mf-t-nano)' }}>atualizar</button>
+                      <Button variant="ghost" size="sm" onClick={lerAparelho}>atualizar</Button>
                     </div>
                     {!aparelho ? (
                       <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)' }}>lendo…</div>
@@ -751,20 +733,20 @@ export default function ConfigNotificacoes() {
                         {aparelho.servidor && linha('Aparelhos inscritos no total', String(aparelho.servidor.total))}
 
                         <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
-                          <button type="button" className="mf-btn mf-btn--ghost" style={{ flex: 1, minWidth: 140 }}
+                          <Button variant="ghost" style={{ flex: 1, minWidth: 140 }}
                             onClick={async () => {
                               const r = await notificacaoDoNavegador.mostrarTeste();
                               aviso(r.ok ? 'success' : 'warning', r.ok ? 'Aviso local disparado' : 'Não deu para mostrar',
                                 r.ok ? 'Se NÃO apareceu na tela, o bloqueio é do sistema (Não Perturbe / Foco / notificações do navegador desligadas no Windows ou no iPhone).' : r.texto);
-                            }}>Aviso local (sem push)</button>
-                          <button type="button" className="mf-btn mf-btn--ghost" style={{ flex: 1, minWidth: 140 }}
+                            }}>Aviso local (sem push)</Button>
+                          <Button variant="ghost" style={{ flex: 1, minWidth: 140 }}
                             disabled={!diagnostico.pode}
                             onClick={async () => {
                               const r = await notificacaoDoNavegador.reinscrever();
                               setNavegadorLigado(r.ok);
                               await lerAparelho();
                               aviso(r.ok ? 'success' : 'warning', r.ok ? 'Aparelho reinscrito' : 'Não foi possível', r.ok ? 'Inscrição nova criada. Teste um aviso agora.' : r.texto);
-                            }}>Reinscrever este aparelho</button>
+                            }}>Reinscrever este aparelho</Button>
                         </div>
                         <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', marginTop: 8, lineHeight: 1.6 }}>
                           {tudoCerto
@@ -802,17 +784,16 @@ export default function ConfigNotificacoes() {
                       sem notificar — senão a estreia despeja centenas de avisos sobre
                       coisas de semanas atrás. Roda uma vez só.
                     </div>
-                    <button onClick={async () => {
+                    <Button variant="ghost" onClick={async () => {
                       try {
                         const { data } = await api.post('/notificacoes/semear');
                         aviso(data.semeado ? 'success' : 'info',
                           data.semeado ? 'Semeado' : 'Nada a fazer',
                           data.semeado ? `${data.tetos} marco(s) marcados como já vistos.` : data.motivo);
                       } catch { aviso('error', 'Erro', 'Não foi possível semear.'); }
-                    }} className="btn btn-ghost"
-                      style={{ fontSize: 'var(--mf-t-xs)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    }}>
                       <Play size={12} /> Semear marcos existentes
-                    </button>
+                    </Button>
                   </>
                 ))}
               </div>
