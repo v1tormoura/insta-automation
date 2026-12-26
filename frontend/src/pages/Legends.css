@@ -146,16 +146,6 @@
   border: none; background: transparent; outline: none;
   color: var(--mf-text); font-size: var(--mf-t-xs); width: 150px;
 }
-.lg-select {
-  padding: 7px 10px;
-  border-radius: var(--mf-r-sm);
-  border: 1px solid var(--mf-border);
-  background: var(--mf-surface-2);
-  color: var(--mf-text-2);
-  font-size: var(--mf-t-xs);
-  cursor: pointer;
-  color-scheme: dark;
-}
 
 .lg-grade {
   display: grid;
@@ -265,25 +255,4 @@
   border-top: 1px solid var(--mf-border);
   font-size: var(--mf-t-xs);
   color: var(--mf-text-3);
-}
-.lg-paginacao > button {
-  width: 30px; height: 30px;
-  border-radius: var(--mf-r-sm);
-  border: 1px solid var(--mf-border);
-  background: var(--mf-surface-2);
-  color: var(--mf-text-2);
-  cursor: pointer;
-  font-size: var(--mf-t-body);
-}
-.lg-paginacao > button:disabled { opacity: .4; cursor: default; }
-.lg-paginacao > button:not(:disabled):hover { border-color: var(--mf-mod, var(--mf-accent-500)); color: var(--mf-mod, var(--mf-accent-500)); }
-.lg-porpagina { display: flex; align-items: center; gap: 6px; margin-left: var(--mf-3); }
-.lg-porpagina select {
-  padding: 4px 8px;
-  border-radius: var(--mf-r-xs);
-  border: 1px solid var(--mf-border);
-  background: var(--mf-surface-2);
-  color: var(--mf-text-2);
-  cursor: pointer;
-  color-scheme: dark;
 }

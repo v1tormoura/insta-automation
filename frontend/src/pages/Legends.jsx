@@ -6,6 +6,7 @@ import ConfirmModal from '../components/ConfirmModal';
 import AiCaptionModal from '../components/AiCaptionModal';
 import { EsqueletoGrade } from '../components/Estados';
 import { Vazio } from '../components/Estados';
+import { Button, Pagination, Select } from '../design/components';
 import './Legends.css';
 
 /**
@@ -220,7 +221,7 @@ export default function Legends() {
           <div className="mf-card__head">
             <h3 className="mf-card__title">{editando ? 'Editar legenda' : 'Nova legenda'}</h3>
             {editando && (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={limparForm}>Cancelar edição</button>
+              <Button variant="ghost" size="sm" onClick={limparForm}>Cancelar edição</Button>
             )}
           </div>
 
@@ -285,11 +286,12 @@ export default function Legends() {
                 <input value={busca} onChange={e => { setBusca(e.target.value); setPagina(1); }}
                   placeholder="Buscar legendas…" aria-label="Buscar legendas" />
               </div>
-              <select className="lg-select" value={filtroCat} onChange={e => { setFiltroCat(e.target.value); setPagina(1); }}
-                aria-label="Filtrar por categoria">
-                <option value="">Todas as categorias</option>
-                {categorias.map(([c, n]) => <option key={c} value={c}>{c} ({n})</option>)}
-              </select>
+              <Select value={filtroCat || '_todas'} onValueChange={v => { setFiltroCat(v === '_todas' ? '' : v); setPagina(1); }}
+                aria-label="Filtrar por categoria"
+                options={[
+                  { value: '_todas', label: 'Todas as categorias' },
+                  ...categorias.map(([c, n]) => ({ value: c, label: `${c} (${n})` })),
+                ]} />
             </div>
           </div>
 
@@ -344,17 +346,9 @@ export default function Legends() {
 
                 {(filtradas.length > porPagina || porPagina !== 12) && (
                   <div className="lg-paginacao">
-                    <button type="button" disabled={paginaSegura <= 1}
-                      onClick={() => setPagina(p => Math.max(1, p - 1))} aria-label="Página anterior">‹</button>
-                    <span>{paginaSegura} de {totalPaginas}</span>
-                    <button type="button" disabled={paginaSegura >= totalPaginas}
-                      onClick={() => setPagina(p => Math.min(totalPaginas, p + 1))} aria-label="Próxima página">›</button>
-                    <label className="lg-porpagina">
-                      Mostrar
-                      <select value={porPagina} onChange={e => { setPorPagina(Number(e.target.value)); setPagina(1); }}>
-                        {POR_PAGINA.map(n => <option key={n} value={n}>{n}</option>)}
-                      </select>
-                    </label>
+                    <Pagination page={paginaSegura} totalPages={totalPaginas} onPageChange={p => setPagina(p)}
+                      pageSize={porPagina} pageSizeOptions={POR_PAGINA}
+                      onPageSizeChange={n => { setPorPagina(n); setPagina(1); }} />
                   </div>
                 )}
               </>
