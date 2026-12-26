@@ -17,6 +17,7 @@ import AccountPicker from '../components/AccountPicker';
 import TituloDeCartao from '../components/TituloDeCartao';
 import useServerEvents from '../services/useServerEvents';
 import { EsqueletoLista } from '../components/Estados';
+import { Button, Dropzone } from '../design/components';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 const DRAFT_KEY = 'stories_form_draft_v1';
@@ -33,7 +34,6 @@ export default function Stories() {
   const [selected, setSelected]       = useState([]);
   const [medias, setMedias]           = useState([]);   // { file, url, name, size, type, fromLib, id }
   const [uploading, setUploading]     = useState(false);
-  const [dragOver, setDragOver]       = useState(false);
   const [gridMode, setGridMode]       = useState(true);
 
   /* ── Texto livre ──────────────────────────────────────────────────
@@ -320,24 +320,15 @@ export default function Stories() {
   );
 
   const pageActions = (
-    <button
+    <Button
+      variant="primary"
       onClick={publish}
-      disabled={loading || !selected.length || !selectedMedia.length}
-      className="btn-primary"
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 16px', borderRadius: 'var(--mf-r-sm)', fontSize: 'var(--mf-t-sm)', fontWeight: 700, opacity: (loading || !selected.length || !selectedMedia.length) ? 0.5 : 1 }}
+      disabled={!selected.length || !selectedMedia.length}
+      loading={loading}
     >
-      {loading ? (
-        <>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" style={{ animation: 'spin 1s linear infinite' }}><path d="M21 12a9 9 0 11-6.219-8.56"/></svg>
-          Iniciando...
-        </>
-      ) : (
-        <>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-          Publicar agora
-        </>
-      )}
-    </button>
+      {!loading && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>}
+      {loading ? 'Iniciando...' : 'Publicar agora'}
+    </Button>
   );
 
   return (
@@ -557,24 +548,16 @@ export default function Stories() {
               </div>
 
               {/* Dropzone */}
-              <label
-                onDragOver={e => { e.preventDefault(); setDragOver(true); }}
-                onDragLeave={() => setDragOver(false)}
-                onDrop={e => { e.preventDefault(); setDragOver(false); addFiles(e.dataTransfer.files); }}
-                style={{
-                  margin: '0 19px', height: 112,
-                  border: `1.5px dashed ${dragOver ? 'var(--mf-mod, var(--mf-accent-500))' : 'color-mix(in oklch, var(--mf-primary-500) 30%, transparent)'}`,
-                  borderRadius: 'var(--mf-r-md)',
-                  background: dragOver ? 'color-mix(in oklch, var(--mf-primary-500) 6%, transparent)' : 'color-mix(in oklch, var(--mf-primary-500) 2%, transparent)',
-                  display: 'grid', justifyItems: 'center', alignContent: 'center', gap: 7, cursor: 'pointer', transition: 'all var(--mf-normal) var(--mf-ease-out)',
-                }}>
-                <input type="file" accept="image/*,video/*" multiple style={{ display: 'none' }} onChange={e => addFiles(e.target.files)} />
-                <div style={{ width: 34, height: 34, borderRadius: 'var(--mf-r-md)', background: 'color-mix(in oklch, var(--mf-primary-500) 8%, transparent)', display: 'grid', placeItems: 'center', color: 'var(--mf-mod, var(--mf-accent-500))' }}>
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0018 9h-1.26A8 8 0 103 16.3"/></svg>
-                </div>
-                <strong style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)' }}>Arraste fotos ou vídeos para enviar</strong>
-                <span style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)' }}>MP4, MOV, JPG, PNG <em style={{ fontStyle: 'normal', color: 'var(--mf-border-strong)' }}>(máx. 200MB por arquivo)</em></span>
-              </label>
+              <div style={{ margin: '0 19px' }}>
+                <Dropzone
+                  accept="image/*,video/*"
+                  onFiles={addFiles}
+                  label="Arraste fotos ou vídeos para enviar"
+                  hint="MP4, MOV, JPG, PNG (máx. 200MB por arquivo)"
+                  busy={uploading}
+                  busyLabel="Enviando..."
+                />
+              </div>
 
               {/* Grid */}
               {medias.length > 0 && (
