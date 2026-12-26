@@ -5,6 +5,7 @@ import PageShell from '../components/PageShell';
 import api from '../services/api';
 import { isAdmin } from '../services/auth';
 import { EsqueletoLista, Vazio, Falha } from '../components/Estados';
+import { Button, Checkbox, Select } from '../design/components';
 
 /**
  * Atividade — quem fez o quê, quando e de onde. Cada um vê o próprio; o admin
@@ -76,15 +77,12 @@ export default function Atividade() {
     <PageShell icon={<History size={18} />} title="Atividade" subtitle={`Logins e ações ${admin ? 'de cada usuário' : 'da sua conta'} — últimos ${retencao} dias`}>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 'var(--mf-4)' }}>
         {admin && (
-          <select className="inp" style={{ maxWidth: 280 }} value={usuario} data-filtro-usuario
-            onChange={e => setParams(e.target.value ? { usuario: e.target.value } : {})}>
-            <option value="">Todos os usuários</option>
-            {pessoas.map(p => <option key={p.id} value={p.id}>{p.nome}{p.email ? ` — ${p.email}` : ''}</option>)}
-          </select>
+          <div style={{ maxWidth: 280 }} data-filtro-usuario>
+            <Select value={usuario || '_todos'} onValueChange={v => setParams(v === '_todos' ? {} : { usuario: v })}
+              options={[{ value: '_todos', label: 'Todos os usuários' }, ...pessoas.map(p => ({ value: p.id, label: `${p.nome}${p.email ? ` — ${p.email}` : ''}` }))]} />
+          </div>
         )}
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', cursor: 'pointer' }}>
-          <input type="checkbox" checked={soLogins} onChange={e => setSoLogins(e.target.checked)} /> Só logins
-        </label>
+        <Checkbox checked={soLogins} onChange={e => setSoLogins(e.target.checked)} label="Só logins" />
       </div>
 
       {erro && <Falha descricao={erro} />}
@@ -118,7 +116,7 @@ export default function Atividade() {
       </div>
       {itens && !fim && (
         <div style={{ textAlign: 'center', marginTop: 'var(--mf-4)' }}>
-          <button className="btn btn-ghost" onClick={mais}>Carregar mais</button>
+          <Button variant="ghost" onClick={mais}>Carregar mais</Button>
         </div>
       )}
     </PageShell>
