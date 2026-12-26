@@ -5,8 +5,8 @@ import api from '../services/api';
 import PageShell from '../components/PageShell';
 import Segmentado from '../components/Segmentado';
 import ConfirmModal from '../components/ConfirmModal';
-import PortalModal from '../components/PortalModal';
 import { EsqueletoLista, Vazio, Falha } from '../components/Estados';
+import { Avatar, Badge, Button, Dialog, TextField } from '../design/components';
 import { useServerEvents } from '../services/useServerEvents';
 
 /**
@@ -28,10 +28,10 @@ const FILTROS = [
 ];
 
 const STATUS = {
-  pendente:  { rotulo: 'Pendente',  cor: 'var(--mf-warning-500)' },
-  ativo:     { rotulo: 'Ativo',     cor: 'var(--mf-success-500)' },
-  bloqueado: { rotulo: 'Bloqueado', cor: 'var(--mf-danger-500)' },
-  recusado:  { rotulo: 'Recusado',  cor: 'var(--mf-text-3)' },
+  pendente:  { rotulo: 'Pendente',  tone: 'warning' },
+  ativo:     { rotulo: 'Ativo',     tone: 'success' },
+  bloqueado: { rotulo: 'Bloqueado', tone: 'danger' },
+  recusado:  { rotulo: 'Recusado',  tone: 'neutral' },
 };
 
 const data = d => (d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
@@ -41,19 +41,6 @@ const icone = (
     <circle cx="9" cy="7" r="3"/><path d="M3 21v-2a4 4 0 014-4h4a4 4 0 014 4v2"/><path d="M16 11l2 2 4-4"/>
   </svg>
 );
-
-function Avatar({ u }) {
-  const iniciais = (u.nome || u.email || '?').trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase();
-  return (
-    <span style={{
-      width: 40, height: 40, borderRadius: 'var(--mf-r-full)', flexShrink: 0, overflow: 'hidden',
-      display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 'var(--mf-t-sm)',
-      background: 'color-mix(in oklch, var(--mf-mod) 14%, transparent)', color: 'var(--mf-mod)',
-    }}>
-      {u.avatar ? <img src={`${API}${u.avatar}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : iniciais}
-    </span>
-  );
-}
 
 export default function Usuarios() {
   const [filtro, setFiltro] = useState('pendente');
@@ -109,23 +96,23 @@ export default function Usuarios() {
   }
 
   const botoes = u => {
-    const b = (acao, rotulo, classe = 'mf-btn--secondary') => (
-      <button key={acao} type="button" className={`mf-btn ${classe}`} disabled={agindo === u.id}
+    const b = (acao, rotulo, variant = 'secondary') => (
+      <Button key={acao} variant={variant} disabled={agindo === u.id}
         onClick={() => (['bloquear', 'recusar', '2fa/desligar'].includes(acao) ? setConfirmar({ u, acao }) : agir(u, acao))}>
         {rotulo}
-      </button>
+      </Button>
     );
     if (u.papel === 'admin') return <span style={{ color: 'var(--mf-text-3)', fontSize: 'var(--mf-t-xs)' }}>Administrador</span>;
     return [
-      u.status === 'pendente' && b('aprovar', 'Aprovar', 'mf-btn--primary'),
-      u.status === 'pendente' && b('recusar', 'Recusar', 'mf-btn--ghost'),
+      u.status === 'pendente' && b('aprovar', 'Aprovar', 'primary'),
+      u.status === 'pendente' && b('recusar', 'Recusar', 'ghost'),
       u.status === 'recusado' && b('aprovar', 'Aprovar mesmo assim'),
-      u.status === 'ativo' && b('bloquear', 'Bloquear', 'mf-btn--ghost'),
+      u.status === 'ativo' && b('bloquear', 'Bloquear', 'ghost'),
       u.status === 'bloqueado' && b('reativar', 'Reativar'),
-      u.doisFatores && b('2fa/desligar', 'Desligar 2FA', 'mf-btn--ghost'),
+      u.doisFatores && b('2fa/desligar', 'Desligar 2FA', 'ghost'),
       <Link key="atividade" to={`/atividade?usuario=${u.id}`} className="mf-btn mf-btn--ghost">Atividade</Link>,
-      <button key="apagar" type="button" className="mf-btn mf-btn--danger" disabled={agindo === u.id}
-        onClick={() => { setApagar(u); setDigitado(''); }}>Apagar</button>,
+      <Button key="apagar" variant="danger" disabled={agindo === u.id}
+        onClick={() => { setApagar(u); setDigitado(''); }}>Apagar</Button>,
     ].filter(Boolean);
   };
 
@@ -151,15 +138,11 @@ export default function Usuarios() {
               <div key={u.id} className="mf-card" style={{
                 display: 'flex', alignItems: 'center', gap: 'var(--mf-3)', flexWrap: 'wrap', padding: 'var(--mf-4)',
               }}>
-                <Avatar u={u} />
+                <Avatar src={u.avatar ? `${API}${u.avatar}` : undefined} name={u.nome || u.email} />
                 <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <strong style={{ color: 'var(--mf-text)', fontSize: 'var(--mf-t-body)' }}>{u.nome || '—'}</strong>
-                    <span style={{
-                      fontSize: 'var(--mf-t-nano)', fontWeight: 700, padding: '2px 8px', borderRadius: 'var(--mf-r-full)',
-                      color: st.cor, border: `1px solid color-mix(in oklch, ${st.cor} 35%, transparent)`,
-                      background: `color-mix(in oklch, ${st.cor} 10%, transparent)`,
-                    }}>{st.rotulo}</span>
+                    <Badge tone={st.tone}>{st.rotulo}</Badge>
                   </div>
                   <div style={{ color: 'var(--mf-text-2)', fontSize: 'var(--mf-t-sm)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.email || '—'}</div>
                   <div style={{ color: 'var(--mf-text-3)', fontSize: 'var(--mf-t-xs)', marginTop: 4, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
@@ -191,35 +174,34 @@ export default function Usuarios() {
         onCancel={() => setConfirmar(null)}
       />
 
-      {apagar && (
-        <PortalModal>
-          <div className="modal-overlay" onClick={() => setApagar(null)}>
-          <div className="modal" style={{ width: 'min(440px,100%)' }} onClick={e => e.stopPropagation()}>
-            <h3 style={{ margin: '0 0 8px', color: 'var(--mf-text)' }}>Apagar {apagar.nome}?</h3>
-            <p style={{ margin: '0 0 12px', color: 'var(--mf-text-2)', fontSize: 'var(--mf-t-sm)', lineHeight: 1.6 }}>
+      <Dialog
+        open={!!apagar}
+        onClose={() => setApagar(null)}
+        title={apagar ? `Apagar ${apagar.nome}?` : ''}
+        footer={<>
+          <Button variant="ghost" onClick={() => setApagar(null)}>Cancelar</Button>
+          <Button variant="danger"
+            disabled={!apagar || digitado.trim().toLowerCase() !== apagar.email || agindo === apagar?.id}
+            onClick={confirmarApagar}>
+            Apagar para sempre
+          </Button>
+        </>}
+      >
+        {apagar && (
+          <>
+            <p style={{ margin: '0 0 var(--mf-4)', color: 'var(--mf-text-2)', fontSize: 'var(--mf-t-sm)', lineHeight: 1.6 }}>
               Sai tudo dele: contas conectadas, envios, biblioteca e métricas. <strong>Não tem volta.</strong>
             </p>
-            <label style={{ display: 'block', color: 'var(--mf-text-3)', fontSize: 'var(--mf-t-xs)', marginBottom: 6 }}>
-              Digite <strong style={{ color: 'var(--mf-text)' }}>{apagar.email}</strong> para confirmar
-            </label>
-            <input value={digitado} onChange={e => setDigitado(e.target.value)} autoFocus
-              style={{
-                width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 'var(--mf-r-md)',
-                background: 'var(--mf-border-subtle)', border: '1px solid var(--mf-border)', color: 'var(--mf-text)',
-                fontFamily: 'inherit', marginBottom: 'var(--mf-4)',
-              }} />
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button type="button" className="mf-btn mf-btn--ghost" onClick={() => setApagar(null)}>Cancelar</button>
-              <button type="button" className="mf-btn mf-btn--danger"
-                disabled={digitado.trim().toLowerCase() !== apagar.email || agindo === apagar.id}
-                onClick={confirmarApagar}>
-                Apagar para sempre
-              </button>
-            </div>
-          </div>
-          </div>
-        </PortalModal>
-      )}
+            <TextField
+              data-autofoco
+              label="Confirmação"
+              hint={<>Digite <strong style={{ color: 'var(--mf-text)' }}>{apagar.email}</strong> para confirmar</>}
+              value={digitado}
+              onChange={e => setDigitado(e.target.value)}
+            />
+          </>
+        )}
+      </Dialog>
     </PageShell>
   );
 }
