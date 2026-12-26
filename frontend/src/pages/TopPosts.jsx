@@ -1,9 +1,10 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { RefreshCw, Send, X, ChevronDown, Flame, ExternalLink, Layers3, ImagePlus } from 'lucide-react';
+import { RefreshCw, Send, Flame, ExternalLink, Layers3, ImagePlus } from 'lucide-react';
 import PageShell from '../components/PageShell';
 import api from '../services/api';
 import { useServerEvents } from '../services/useServerEvents';
 import { EsqueletoGrade } from '../components/Estados';
+import { Button, Checkbox, Dialog, Progress, Select } from '../design/components';
 
 /* ── helpers ── */
 const fmt  = v => Number(v || 0).toLocaleString('pt-BR');
@@ -108,21 +109,23 @@ function RepublishModal({ ins, onClose, accounts }) {
   });
 
   return (
-    <div style={{ position:'fixed', inset:0, zIndex:9999, display:'flex', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,.7)', backdropFilter:'blur(6px)', padding:16 }}>
-      <div style={{ background:'rgba(8,20,44,.97)', border:'1px solid color-mix(in oklch, var(--mf-border-strong) 60%, transparent)', borderRadius: 'var(--mf-r-lg)', width:'100%', maxWidth:780, maxHeight:'90vh', overflow:'auto', boxShadow:'0 24px 80px rgba(0,0,0,.6)' }}>
-        <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'16px 24px', borderBottom:'1px solid color-mix(in oklch, var(--mf-border-strong) 35%, transparent)' }}>
-          <div>
-            <div style={{ display:'flex', alignItems:'center', gap:8, fontWeight:700, fontSize: 'var(--mf-t-h2)', color:'var(--mf-text)' }}>
-              <Send size={16} style={{ color:'var(--mf-mod, var(--mf-accent-500))' }} /> Republicar post
-            </div>
-            <p style={{ margin:'4px 0 0', fontSize: 'var(--mf-t-xs)', color:'var(--mf-text-3)' }}>
-              Baixamos a mídia original e republicamos nas contas que você escolher.
-            </p>
-          </div>
-          <button onClick={onClose} style={{ background:'none', border:'none', cursor:'pointer', color:'var(--mf-text-3)', padding:4 }}><X size={18} /></button>
-        </div>
+    <Dialog
+      open
+      onClose={onClose}
+      width={780}
+      title={<span style={{ display:'flex', alignItems:'center', gap:8 }}><Send size={16} style={{ color:'var(--mf-mod, var(--mf-accent-500))' }} /> Republicar post</span>}
+      footer={<>
+        <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+        <Button variant="primary" onClick={submit} disabled={done} loading={loading}>
+          {done ? '✓ Enviado!' : <><Send size={14}/> Republicar ({selectedAccounts.length})</>}
+        </Button>
+      </>}
+    >
+        <p style={{ margin:'-8px 0 16px', fontSize: 'var(--mf-t-xs)', color:'var(--mf-text-3)' }}>
+          Baixamos a mídia original e republicamos nas contas que você escolher.
+        </p>
         <div className="modal-sidebar">
-          <div style={{ padding:'16px 16px', borderRight:'1px solid color-mix(in oklch, var(--mf-border-strong) 25%, transparent)' }}>
+          <div style={{ padding:'0 16px 0 0', borderRight:'1px solid color-mix(in oklch, var(--mf-border-strong) 25%, transparent)' }}>
             <div style={{ aspectRatio:'9/16', borderRadius: 'var(--mf-r-md)', overflow:'hidden', background:'var(--mf-surface-1)', marginBottom:12 }}>
               {thumbSrc
                 ? <img src={thumbSrc} alt="" onError={() => setImgErr(true)} style={{ width:'100%', height:'100%', objectFit:'cover' }} />
@@ -159,14 +162,12 @@ function RepublishModal({ ins, onClose, accounts }) {
                 </>
               )}
               {captionMode === 'saved' && (
-                <div style={{ position:'relative' }}>
-                  <select value={savedLegendId} onChange={e => setSavedLegendId(e.target.value)}
-                    style={{ width:'100%', background:'var(--mf-surface-1)', border:'1px solid color-mix(in oklch, var(--mf-border-strong) 50%, transparent)', borderRadius: 'var(--mf-r-sm)', color: savedLegendId ? 'var(--mf-text)' : 'var(--mf-text-3)', fontSize: 'var(--mf-t-xs)', padding:'8px 24px 8px 8px', outline:'none', appearance:'none', cursor:'pointer' }}>
-                    <option value="">Selecione uma legenda salva...</option>
-                    {legends.map(l => <option key={l.id} value={l.id}>{l.name || l.text?.slice(0,50)}</option>)}
-                  </select>
-                  <ChevronDown size={12} style={{ position:'absolute', right:8, top:'50%', transform:'translateY(-50%)', color:'var(--mf-text-3)', pointerEvents:'none' }} />
-                </div>
+                <Select
+                  value={savedLegendId}
+                  onValueChange={setSavedLegendId}
+                  placeholder="Selecione uma legenda salva..."
+                  options={legends.map(l => ({ value: l.id, label: l.name || l.text?.slice(0, 50) }))}
+                />
               )}
             </div>
 
@@ -196,15 +197,7 @@ function RepublishModal({ ins, onClose, accounts }) {
             {error && <ErrorBox msg={error} />}
           </div>
         </div>
-        <div style={{ display:'flex', alignItems:'center', justifyContent:'flex-end', gap:12, padding:'16px 24px', borderTop:'1px solid color-mix(in oklch, var(--mf-border-strong) 25%, transparent)' }}>
-          <button onClick={onClose} style={{ padding:'8px 16px', borderRadius: 'var(--mf-r-sm)', border:'1px solid color-mix(in oklch, var(--mf-border-strong) 50%, transparent)', background:'transparent', color:'var(--mf-text-2)', fontSize: 'var(--mf-t-sm)', cursor:'pointer' }}>Cancelar</button>
-          <button onClick={submit} disabled={loading || done}
-            style={{ padding:'8px 24px', borderRadius: 'var(--mf-r-sm)', border:'none', cursor: loading||done?'not-allowed':'pointer', background: done?'color-mix(in oklch, var(--mf-success-500) 20%, transparent)':'linear-gradient(135deg,var(--mf-primary-500),var(--mf-primary-500))', color: done?'var(--mf-success-500)':'var(--mf-text)', fontSize: 'var(--mf-t-sm)', fontWeight:700, display:'flex', alignItems:'center', gap:8, opacity: loading?.7:1 }}>
-            {done ? '✓ Enviado!' : loading ? <><RefreshCw size={14} style={{ animation:'spin 1s linear infinite' }}/> Enviando...</> : <><Send size={14}/> Republicar ({selectedAccounts.length})</>}
-          </button>
-        </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -314,21 +307,26 @@ function BulkRepublishModal({ insArray, onClose, accounts }) {
   };
 
   return (
-    <div style={{ position:'fixed', inset:0, zIndex:9999, display:'flex', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,.75)', backdropFilter:'blur(6px)', padding:16 }}>
-      <div style={{ background:'rgba(8,20,44,.97)', border:'1px solid color-mix(in oklch, var(--mf-border-strong) 60%, transparent)', borderRadius: 'var(--mf-r-lg)', width:'100%', maxWidth:860, maxHeight:'92vh', overflow:'auto', boxShadow:'0 24px 80px rgba(0,0,0,.6)' }}>
-
-        {/* Header */}
-        <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'16px 24px', borderBottom:'1px solid color-mix(in oklch, var(--mf-border-strong) 35%, transparent)' }}>
-          <div>
-            <div style={{ display:'flex', alignItems:'center', gap:8, fontWeight:700, fontSize: 'var(--mf-t-h2)', color:'var(--mf-text)' }}>
-              <Layers3 size={16} style={{ color:'var(--mf-mod, var(--mf-accent-500))' }} /> Republicar {insArray.length} posts
-            </div>
-            <p style={{ margin:'4px 0 0', fontSize: 'var(--mf-t-xs)', color:'var(--mf-text-3)' }}>
-              Escolha as contas, legenda e configurações.
-            </p>
-          </div>
-          <button onClick={onClose} style={{ background:'none', border:'none', cursor:'pointer', color:'var(--mf-text-3)', padding:4 }}><X size={18} /></button>
-        </div>
+    <Dialog
+      open
+      onClose={onClose}
+      width={860}
+      title={<span style={{ display:'flex', alignItems:'center', gap:8 }}><Layers3 size={16} style={{ color:'var(--mf-mod, var(--mf-accent-500))' }} /> Republicar {insArray.length} posts</span>}
+      footer={<>
+        <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+        <Button variant="primary" onClick={submit} disabled={done} loading={!!progress}>
+          {done
+            ? '✓ Todos enviados!'
+            : progress
+              ? `Enviando ${progress.done}/${progress.total}...`
+              : <><Layers3 size={14}/> Republicar {insArray.length} posts em {selectedAccounts.length} conta{selectedAccounts.length !== 1 ? 's' : ''}</>
+          }
+        </Button>
+      </>}
+    >
+        <p style={{ margin:'-8px 0 16px', fontSize: 'var(--mf-t-xs)', color:'var(--mf-text-3)' }}>
+          Escolha as contas, legenda e configurações.
+        </p>
 
         <div className="modal-half">
           {/* Left: thumbnail grid */}
@@ -365,14 +363,12 @@ function BulkRepublishModal({ insArray, onClose, accounts }) {
                 </>
               )}
               {captionMode === 'saved' && (
-                <div style={{ position:'relative' }}>
-                  <select value={savedLegendId} onChange={e => setSavedLegendId(e.target.value)}
-                    style={{ width:'100%', background:'var(--mf-surface-1)', border:'1px solid color-mix(in oklch, var(--mf-border-strong) 50%, transparent)', borderRadius: 'var(--mf-r-sm)', color: savedLegendId ? 'var(--mf-text)' : 'var(--mf-text-3)', fontSize: 'var(--mf-t-xs)', padding:'8px 24px 8px 8px', outline:'none', appearance:'none', cursor:'pointer', boxSizing:'border-box' }}>
-                    <option value="">— Escolha uma legenda —</option>
-                    {legends.map(l => <option key={l.id} value={l.id}>{l.title}{l.category ? ` (${l.category})` : ''}</option>)}
-                  </select>
-                  <ChevronDown size={12} style={{ position:'absolute', right:8, top:'50%', transform:'translateY(-50%)', color:'var(--mf-text-3)', pointerEvents:'none' }} />
-                </div>
+                <Select
+                  value={savedLegendId}
+                  onValueChange={setSavedLegendId}
+                  placeholder="— Escolha uma legenda —"
+                  options={legends.map(l => ({ value: l.id, label: `${l.title}${l.category ? ` (${l.category})` : ''}` }))}
+                />
               )}
             </div>
 
@@ -409,9 +405,7 @@ function BulkRepublishModal({ insArray, onClose, accounts }) {
                   <span>Progresso</span>
                   <span style={{ color:'var(--mf-mod, var(--mf-accent-500))', fontWeight:700 }}>{progress.done}/{progress.total}</span>
                 </div>
-                <div style={{ height:4, background:'color-mix(in oklch, var(--mf-border-strong) 40%, transparent)', borderRadius: 'var(--mf-r-xs)', overflow:'hidden' }}>
-                  <div style={{ height:'100%', width:`${(progress.done/progress.total)*100}%`, background:'linear-gradient(90deg,var(--mf-primary-500),var(--mf-primary-500))', transition:'width .3s', borderRadius: 'var(--mf-r-xs)' }} />
-                </div>
+                <Progress value={progress.done} max={progress.total} label="Progresso da republicação" />
                 {progress.error && <div style={{ fontSize: 'var(--mf-t-micro)', color:'var(--mf-danger-500)', marginTop:6 }}>{progress.error}</div>}
               </div>
             )}
@@ -419,22 +413,7 @@ function BulkRepublishModal({ insArray, onClose, accounts }) {
             {error && <ErrorBox msg={error} />}
           </div>
         </div>
-
-        {/* Footer */}
-        <div style={{ display:'flex', alignItems:'center', justifyContent:'flex-end', gap:12, padding:'16px 24px', borderTop:'1px solid color-mix(in oklch, var(--mf-border-strong) 25%, transparent)' }}>
-          <button onClick={onClose} style={{ padding:'8px 16px', borderRadius: 'var(--mf-r-sm)', border:'1px solid color-mix(in oklch, var(--mf-border-strong) 50%, transparent)', background:'transparent', color:'var(--mf-text-2)', fontSize: 'var(--mf-t-sm)', cursor:'pointer' }}>Cancelar</button>
-          <button onClick={submit} disabled={!!progress || done}
-            style={{ padding:'8px 24px', borderRadius: 'var(--mf-r-sm)', border:'none', cursor: (progress||done)?'not-allowed':'pointer', background: done?'color-mix(in oklch, var(--mf-success-500) 20%, transparent)':'linear-gradient(135deg,var(--mf-primary-500),var(--mf-primary-500))', color: done?'var(--mf-success-500)':'var(--mf-text)', fontSize: 'var(--mf-t-sm)', fontWeight:700, display:'flex', alignItems:'center', gap:8, opacity: progress?.7:1 }}>
-            {done
-              ? '✓ Todos enviados!'
-              : progress
-                ? <><RefreshCw size={14} style={{ animation:'spin 1s linear infinite' }}/> Enviando {progress.done}/{progress.total}...</>
-                : <><Layers3 size={14}/> Republicar {insArray.length} posts em {selectedAccounts.length} conta{selectedAccounts.length !== 1 ? 's' : ''}</>
-            }
-          </button>
-        </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -456,7 +435,7 @@ function AccountSelector({ accounts, selectedAccounts, onToggle, onSelectAll, on
           const checked   = selectedAccounts.includes(acc.id);
           return (
             <label key={acc.id} style={{ display:'flex', alignItems:'center', gap:10, padding:'4px 8px', borderRadius: 'var(--mf-r-sm)', cursor:'pointer', background: checked?'color-mix(in oklch, var(--mf-mod-contas) 8%, transparent)':'transparent', border:`1px solid ${checked?'color-mix(in oklch, var(--mf-mod-contas) 25%, transparent)':'transparent'}` }}>
-              <input type="checkbox" checked={checked} onChange={() => onToggle(acc.id)} style={{ accentColor:'var(--mf-mod, var(--mf-accent-500))', width:15, height:15, cursor:'pointer' }} />
+              <Checkbox checked={checked} onChange={() => onToggle(acc.id)} />
               {acc.avatar
                 ? <img src={proxyImg(acc.avatar)} alt="" style={{ width:26, height:26, borderRadius: 'var(--mf-r-full)', objectFit:'cover', flexShrink:0 }} />
                 : <span style={{ width:26, height:26, borderRadius: 'var(--mf-r-full)', background:'color-mix(in oklch, var(--mf-mod-contas) 20%, transparent)', color:'var(--mf-mod, var(--mf-accent-500))', fontSize: 'var(--mf-t-nano)', fontWeight:700, display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>{acc.username?.slice(0,2).toUpperCase()}</span>
@@ -480,13 +459,7 @@ function PostSettings({ postType, setPostType, interval, setInterval }) {
       ].map(({ label, value, setValue, options }) => (
         <div key={label}>
           <label style={{ fontSize: 'var(--mf-t-micro)', color:'var(--mf-text-3)', fontWeight:600, display:'block', marginBottom:4 }}>{label}</label>
-          <div style={{ position:'relative' }}>
-            <select value={value} onChange={e => setValue(e.target.value)}
-              style={{ width:'100%', background:'var(--mf-surface-1)', border:'1px solid color-mix(in oklch, var(--mf-border-strong) 50%, transparent)', borderRadius: 'var(--mf-r-sm)', color:'var(--mf-text)', fontSize: 'var(--mf-t-xs)', padding:'8px 24px 8px 8px', outline:'none', appearance:'none', cursor:'pointer' }}>
-              {options.map(([v,l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
-            <ChevronDown size={12} style={{ position:'absolute', right:8, top:'50%', transform:'translateY(-50%)', color:'var(--mf-text-3)', pointerEvents:'none' }} />
-          </div>
+          <Select value={value} onValueChange={setValue} options={options.map(([v, l]) => ({ value: v, label: l }))} />
         </div>
       ))}
       <div>
@@ -621,13 +594,10 @@ export default function TopPosts() {
       subtitle="Acompanhe os posts com melhor desempenho e replique o que dá certo. Métricas pela API oficial da Meta, relidas a cada 10 minutos."
       actions={(
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <select className="inp" aria-label="Período" value={period} onChange={e => setPeriod(e.target.value)} style={{ width: 'auto', padding: '6px 10px' }}>
-            {PERIODOS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
-          </select>
-          <button type="button" className="btn-ghost" onClick={sincronizar} disabled={syncing} title={atualizado ? `Última leitura: ${atualizado}` : 'Ler as métricas agora'}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <RefreshCw size={13} style={syncing ? { animation: 'spin .8s linear infinite' } : undefined} /> {syncing ? 'Atualizando…' : 'Atualizar'}
-          </button>
+          <Select aria-label="Período" value={period} onValueChange={setPeriod} options={PERIODOS.map(([v, t]) => ({ value: v, label: t }))} />
+          <Button variant="ghost" onClick={sincronizar} loading={syncing} title={atualizado ? `Última leitura: ${atualizado}` : 'Ler as métricas agora'}>
+            {!syncing && <RefreshCw size={13} />} {syncing ? 'Atualizando…' : 'Atualizar'}
+          </Button>
         </div>
       )}>
 
@@ -653,19 +623,16 @@ export default function TopPosts() {
                   color: tipo === v ? 'var(--mf-text)' : 'var(--mf-text-2)' }}>{t}</button>
             ))}
           </div>
-          <select className="inp" aria-label="Conta" value={accountId} onChange={e => setAccountId(e.target.value)} style={{ width: 'auto', padding: '5px 10px', fontSize: 'var(--mf-t-xs)' }}>
-            <option value="">Todas as contas</option>
-            {accounts.map(a => <option key={a.id} value={a.id}>@{a.username}</option>)}
-          </select>
+          <Select aria-label="Conta" value={accountId || '_todas'} onValueChange={v => setAccountId(v === '_todas' ? '' : v)}
+            options={[{ value: '_todas', label: 'Todas as contas' }, ...accounts.map(a => ({ value: a.id, label: `@${a.username}` }))]} />
           {estreito && (
-            <select className="inp" aria-label="Ordenar por" value={ordem} onChange={e => setOrdem(e.target.value)} style={{ width: 'auto', padding: '5px 10px', fontSize: 'var(--mf-t-xs)' }}>
-              {COLUNAS.map(([chave, rotulo]) => <option key={chave} value={chave}>Ordenar: {rotulo}</option>)}
-            </select>
+            <Select aria-label="Ordenar por" value={ordem} onValueChange={setOrdem}
+              options={COLUNAS.map(([chave, rotulo]) => ({ value: chave, label: `Ordenar: ${rotulo}` }))} />
           )}
           {insights.length > 0 && (
-            <button type="button" className="btn-ghost btn-sm" onClick={() => (selecionar ? sairDaSelecao() : setSelecionar(true))}>
+            <Button variant="ghost" size="sm" onClick={() => (selecionar ? sairDaSelecao() : setSelecionar(true))}>
               {selecionar ? 'Cancelar seleção' : 'Selecionar'}
-            </button>
+            </Button>
           )}
         </div>
 
@@ -674,7 +641,7 @@ export default function TopPosts() {
             {insights.map((ins, i) => (
               <div key={ins.id} data-top-linha style={{ display: 'flex', gap: 10, padding: '10px var(--mf-4)', borderTop: '1px solid var(--mf-border)',
                 background: selecionados.has(ins.id) ? 'color-mix(in oklch, var(--mf-primary-500) 8%, transparent)' : undefined }}>
-                {selecionar && <input type="checkbox" checked={selecionados.has(ins.id)} onChange={() => marcar(ins.id)} aria-label={`Selecionar post ${i + 1}`} />}
+                {selecionar && <Checkbox checked={selecionados.has(ins.id)} onChange={() => marcar(ins.id)} aria-label={`Selecionar post ${i + 1}`} />}
                 <span style={{ width: 18, fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)', paddingTop: 10, fontVariantNumeric: 'tabular-nums' }}>{i + 1}</span>
                 <Miniatura ins={ins} />
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -693,9 +660,9 @@ export default function TopPosts() {
                     {ins.permalink && <a href={ins.permalink} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--mf-text-3)', whiteSpace: 'nowrap' }}>abrir <ExternalLink size={10} style={{ verticalAlign: -1 }} /></a>}
                   </div>
                 </div>
-                <button type="button" className="btn-ghost btn-sm" aria-label="Republicar" onClick={() => setRepublishIns(ins)} style={{ alignSelf: 'center', display: 'inline-grid', placeItems: 'center', padding: 6 }}>
+                <Button variant="ghost" size="sm" icon aria-label="Republicar" onClick={() => setRepublishIns(ins)} style={{ alignSelf: 'center' }}>
                   <Send size={13} />
-                </button>
+                </Button>
               </div>
             ))}
           </div>
@@ -724,7 +691,7 @@ export default function TopPosts() {
               {insights.map((ins, i) => (
                 <tr key={ins.id} data-top-linha style={{ background: selecionados.has(ins.id) ? 'color-mix(in oklch, var(--mf-primary-500) 8%, transparent)' : undefined }}>
                   {selecionar && (
-                    <td style={td}><input type="checkbox" checked={selecionados.has(ins.id)} onChange={() => marcar(ins.id)} aria-label={`Selecionar post ${i + 1}`} /></td>
+                    <td style={td}><Checkbox checked={selecionados.has(ins.id)} onChange={() => marcar(ins.id)} aria-label={`Selecionar post ${i + 1}`} /></td>
                   )}
                   <td style={{ ...td, color: 'var(--mf-text-3)', fontSize: 'var(--mf-t-xs)', fontVariantNumeric: 'tabular-nums' }}>{i + 1}</td>
                   <td style={td}>
@@ -746,10 +713,9 @@ export default function TopPosts() {
                     <td key={chave} style={{ ...num, fontWeight: ordem === chave ? 800 : 500, color: ordem === chave ? 'var(--mf-text)' : 'var(--mf-text-2)' }}>{fmt(valor(ins))}</td>
                   ))}
                   <td style={{ ...td, textAlign: 'right' }}>
-                    <button type="button" className="btn-ghost btn-sm" title="Republicar em outras contas" aria-label="Republicar" onClick={() => setRepublishIns(ins)}
-                      style={{ display: 'inline-grid', placeItems: 'center', padding: 6 }}>
+                    <Button variant="ghost" size="sm" icon title="Republicar em outras contas" aria-label="Republicar" onClick={() => setRepublishIns(ins)}>
                       <Send size={13} />
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               ))}
@@ -773,10 +739,9 @@ export default function TopPosts() {
 
       {selecionar && selecionados.size > 0 && (
         <div style={{ position: 'sticky', bottom: 16, marginTop: 'var(--mf-3)', display: 'flex', justifyContent: 'center' }}>
-          <button type="button" className="btn-primary" onClick={() => setBulkRepublish(insights.filter(x => selecionados.has(x.id)))}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Button variant="primary" onClick={() => setBulkRepublish(insights.filter(x => selecionados.has(x.id)))}>
             <Layers3 size={14} /> Republicar {selecionados.size} selecionado(s)
-          </button>
+          </Button>
         </div>
       )}
 

@@ -9,7 +9,7 @@
  * Com `label`, a área de clique é a linha inteira (o `<label>` em volta),
  * não só a caixinha de poucos pixels.
  */
-export default function Checkbox({ checked, onChange, label, disabled = false, mod = 'publicar', className = '' }) {
+export default function Checkbox({ checked, onChange, label, disabled = false, mod = 'publicar', className = '', ...props }) {
   const input = (
     <input
       type="checkbox"
@@ -18,6 +18,7 @@ export default function Checkbox({ checked, onChange, label, disabled = false, m
       onChange={e => onChange(e.target.checked)}
       className={`mf-checkbox ${className}`.trim()}
       style={{ '--mf-mod': `var(--mf-mod-${mod})` }}
+      {...props}
     />
   );
   if (!label) return input;
