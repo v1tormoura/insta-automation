@@ -6,6 +6,7 @@ import Toast from '../components/Toast';
 import PageShell from '../components/PageShell';
 import { EsqueletoGrade } from '../components/Estados';
 import { rodar, useTarefa, consumir } from '../services/tarefas';
+import { Button, Dialog, Dropzone, Select, TextField } from '../design/components';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
@@ -17,12 +18,6 @@ function fmt(v) {
 }
 
 const modalOverlay = { position:'fixed', inset:0, background:'color-mix(in oklch, var(--mf-bg) 85%, transparent)', backdropFilter:'blur(6px)', display:'grid', placeItems:'center', zIndex:9999 };
-const modalBox     = { background:'color-mix(in oklch, var(--mf-surface-1) 98%, transparent)', border:'1px solid var(--mf-border)', borderRadius: 'var(--mf-r-lg)', padding:'16px 24px', width:'min(460px,calc(100vw - 32px))', boxSizing:'border-box',
-  /* A largura já cedia; a altura não. Um modal mais alto que a tela
-     empurra o botão de confirmar para fora do alcance. */
-  maxHeight:'calc(100vh - 32px)', overflowY:'auto', boxShadow:'0 24px 60px oklch(0 0 0 / 0.6)' };
-const inp = { width:'100%', height:40, padding:'0 12px', borderRadius: 'var(--mf-r-sm)', border:'1px solid var(--mf-border)', background:'color-mix(in oklch, var(--mf-bg) 80%, transparent)', color:'var(--mf-text)', fontSize: 'var(--mf-t-sm)', boxSizing:'border-box', outline:'none' };
-const sel = { ...inp, appearance:'none' };
 
 export default function MediaLibrary() {
   const [files, setFiles]         = useState([]);
@@ -32,7 +27,6 @@ export default function MediaLibrary() {
   /* O upload roda fora da tela (services/tarefas): trocar de página não o perde. */
   const tarefaDeUpload = useTarefa('biblioteca');
   const uploading = tarefaDeUpload?.fase === 'rodando';
-  const [dragOver, setDragOver]   = useState(false);
 
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
@@ -152,12 +146,12 @@ export default function MediaLibrary() {
 
   const pageActions = (
     <div style={{ display:'flex', gap:8 }}>
-      <button className="btn-ghost" style={{ fontSize: 'var(--mf-t-xs)', padding:'4px 12px', borderRadius: 'var(--mf-r-sm)' }} onClick={() => setNewFolderOpen(true)}>📁 Nova pasta</button>
-      <label className="btn-primary" style={{ cursor:'pointer', fontSize: 'var(--mf-t-xs)', padding:'4px 12px', borderRadius: 'var(--mf-r-sm)', display:'flex', alignItems:'center' }}>
+      <Button variant="ghost" size="sm" onClick={() => setNewFolderOpen(true)}>📁 Nova pasta</Button>
+      <Button variant="primary" size="sm" onClick={() => fileInputRef.current?.click()} loading={uploading}>
         <input ref={fileInputRef} type="file" accept="image/*,video/*" multiple style={{ display:'none' }}
           onChange={e => upload(Array.from(e.target.files || []))} />
-        {uploading ? `⏳ Enviando${tarefaDeUpload?.pct != null ? ` ${tarefaDeUpload.pct}%` : '...'}` : '⬆️ Upload'}
-      </label>
+        {uploading ? `Enviando${tarefaDeUpload?.pct != null ? ` ${tarefaDeUpload.pct}%` : '...'}` : '⬆️ Upload'}
+      </Button>
     </div>
   );
 
@@ -222,18 +216,16 @@ export default function MediaLibrary() {
             </div>
 
             {/* Drop zone */}
-            <label
-              style={{ marginBottom:14, cursor:'pointer', display:'flex', flexDirection:'column', alignItems:'center', padding:'16px', borderRadius: 'var(--mf-r-md)', border:`2px dashed ${dragOver ? 'var(--mf-mod, var(--mf-accent-500))' : 'var(--mf-border-strong)'}`, background: dragOver ? 'color-mix(in oklch, var(--mf-primary-500) 6%, transparent)' : 'color-mix(in oklch, var(--mf-bg) 40%, transparent)', transition:'.15s' }}
-              onDragOver={e => { e.preventDefault(); setDragOver(true); }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={e => { e.preventDefault(); setDragOver(false); upload(Array.from(e.dataTransfer.files)); }}
-            >
-              <input type="file" accept="image/*,video/*" multiple style={{ display:'none' }}
-                onChange={e => upload(Array.from(e.target.files || []))} />
-              <div style={{ fontSize: 'var(--mf-t-display)', marginBottom:6 }}>⬆️</div>
-              <strong style={{ fontSize: 'var(--mf-t-sm)', color:'var(--mf-text)' }}>{uploading ? `Enviando${tarefaDeUpload?.pct != null ? `… ${tarefaDeUpload.pct}%` : '...'}` : activeFolder ? `Arraste para "${activeFolder}" ou clique` : 'Arraste arquivos ou clique'}</strong>
-              <span style={{ fontSize: 'var(--mf-t-xs)', color:'var(--mf-text-3)', marginTop:4 }}>MP4, MOV, JPG, PNG · Múltiplos arquivos</span>
-            </label>
+            <div style={{ marginBottom:14 }}>
+              <Dropzone
+                accept="image/*,video/*"
+                onFiles={upload}
+                label={activeFolder ? `Arraste para "${activeFolder}" ou clique` : 'Arraste arquivos ou clique'}
+                hint="MP4, MOV, JPG, PNG · Múltiplos arquivos"
+                busy={uploading}
+                busyLabel={`Enviando${tarefaDeUpload?.pct != null ? `… ${tarefaDeUpload.pct}%` : '...'}`}
+              />
+            </div>
 
             {/* Grid */}
             {/* O esqueleto vem ANTES de "tem arquivo?": posto dentro daquele
@@ -276,14 +268,13 @@ export default function MediaLibrary() {
                       <div style={{ fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)', marginTop:2 }}>{fmt(item.size)}</div>
                     </div>
                     <div style={{ display:'flex', gap:6, padding:'0 8px 8px' }}>
-                      <button onClick={() => { setMoveItem(item); setMoveTarget(folders.find(f => f !== item.folder) || folders[0] || ''); }}
-                        style={{ flex:1, fontSize: 'var(--mf-t-micro)', padding:'4px 0', borderRadius: 'var(--mf-r-sm)', border:'1px solid var(--mf-border)', background:'color-mix(in oklch, var(--mf-bg) 50%, transparent)', color:'var(--mf-text-2)', cursor:'pointer' }}>
+                      <Button variant="secondary" size="sm" style={{ flex:1, justifyContent:'center' }}
+                        onClick={() => { setMoveItem(item); setMoveTarget(folders.find(f => f !== item.folder) || folders[0] || ''); }}>
                         Mover
-                      </button>
-                      <button onClick={() => deleteFile(item.id)}
-                        style={{ flex:1, fontSize: 'var(--mf-t-micro)', padding:'4px 0', borderRadius: 'var(--mf-r-sm)', border:'1px solid oklch(0.38 0.12 15 / 0.3)', background:'color-mix(in oklch, var(--mf-danger-500) 4%, transparent)', color:'var(--mf-danger-500)', cursor:'pointer' }}>
+                      </Button>
+                      <Button variant="danger" size="sm" style={{ flex:1, justifyContent:'center' }} onClick={() => deleteFile(item.id)}>
                         Excluir
-                      </button>
+                      </Button>
                     </div>
                   </motion.div>
                 ))}
@@ -299,50 +290,43 @@ export default function MediaLibrary() {
         </div>
 
         {/* Modal nova pasta */}
-        {newFolderOpen && (
-          <div style={modalOverlay} onClick={e => e.target === e.currentTarget && setNewFolderOpen(false)}>
-            <div style={modalBox}>
-              <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:16 }}>
-                <h3 style={{ margin:0, fontSize: 'var(--mf-t-h2)', fontWeight:800 }}>📁 Nova pasta</h3>
-                <button onClick={() => setNewFolderOpen(false)} style={{ background:'none', border:'none', color:'var(--mf-text-3)', fontSize: 'var(--mf-t-h1)', cursor:'pointer' }}>×</button>
-              </div>
-              <input style={inp} placeholder="Ex.: clientes, reels-jan, stories"
-                value={newFolderName} onChange={e => setNewFolderName(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && createFolder()} autoFocus />
-              <div style={{ fontSize: 'var(--mf-t-micro)', color:'var(--mf-text-3)', marginTop:6 }}>Use letras minúsculas, números e hífens.</div>
-              <div style={{ display:'flex', gap:8, justifyContent:'flex-end', marginTop:16 }}>
-                <button className="btn-ghost" style={{ borderRadius: 'var(--mf-r-sm)', padding:'8px 12px' }} onClick={() => setNewFolderOpen(false)}>Cancelar</button>
-                <button className="btn-primary" style={{ borderRadius: 'var(--mf-r-sm)', padding:'8px 16px' }} onClick={createFolder} disabled={!newFolderName.trim() || savingFolder}>
-                  {savingFolder ? 'Criando...' : 'Criar pasta'}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        <Dialog
+          open={newFolderOpen}
+          onClose={() => setNewFolderOpen(false)}
+          title="📁 Nova pasta"
+          width={460}
+          footer={<>
+            <Button variant="ghost" onClick={() => setNewFolderOpen(false)}>Cancelar</Button>
+            <Button variant="primary" onClick={createFolder} disabled={!newFolderName.trim()} loading={savingFolder}>
+              Criar pasta
+            </Button>
+          </>}
+        >
+          <TextField data-autofoco placeholder="Ex.: clientes, reels-jan, stories"
+            value={newFolderName} onChange={e => setNewFolderName(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && createFolder()}
+            hint="Use letras minúsculas, números e hífens." />
+        </Dialog>
 
         {/* Modal mover mídia */}
-        {moveItem && (
-          <div style={modalOverlay} onClick={e => e.target === e.currentTarget && setMoveItem(null)}>
-            <div style={modalBox}>
-              <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:16 }}>
-                <h3 style={{ margin:0, fontSize: 'var(--mf-t-h2)', fontWeight:800 }}>Mover mídia</h3>
-                <button onClick={() => setMoveItem(null)} style={{ background:'none', border:'none', color:'var(--mf-text-3)', fontSize: 'var(--mf-t-h1)', cursor:'pointer' }}>×</button>
-              </div>
-              <p style={{ fontSize: 'var(--mf-t-sm)', color:'var(--mf-text-2)', margin:'0 0 12px' }}>
-                Mover <strong style={{ color:'var(--mf-text)' }}>{moveItem.originalName}</strong> para:
-              </p>
-              <select style={sel} value={moveTarget} onChange={e => setMoveTarget(e.target.value)}>
-                {folders.filter(f => f !== moveItem.folder).map(f => (
-                  <option key={f} value={f}>{f}</option>
-                ))}
-              </select>
-              <div style={{ display:'flex', gap:8, justifyContent:'flex-end', marginTop:16 }}>
-                <button className="btn-ghost" style={{ borderRadius: 'var(--mf-r-sm)', padding:'8px 12px' }} onClick={() => setMoveItem(null)}>Cancelar</button>
-                <button className="btn-primary" style={{ borderRadius: 'var(--mf-r-sm)', padding:'8px 16px' }} onClick={moveFile}>Mover</button>
-              </div>
-            </div>
-          </div>
-        )}
+        <Dialog
+          open={!!moveItem}
+          onClose={() => setMoveItem(null)}
+          title="Mover mídia"
+          width={460}
+          footer={<>
+            <Button variant="ghost" onClick={() => setMoveItem(null)}>Cancelar</Button>
+            <Button variant="primary" onClick={moveFile}>Mover</Button>
+          </>}
+        >
+          {moveItem && <>
+            <p style={{ fontSize: 'var(--mf-t-sm)', color:'var(--mf-text-2)', margin:'0 0 12px' }}>
+              Mover <strong style={{ color:'var(--mf-text)' }}>{moveItem.originalName}</strong> para:
+            </p>
+            <Select value={moveTarget} onValueChange={setMoveTarget} className="mf-select-trigger--cheio"
+              options={folders.filter(f => f !== moveItem.folder).map(f => ({ value: f, label: f }))} />
+          </>}
+        </Dialog>
 
         {/* Preview */}
         {preview && (
@@ -359,42 +343,38 @@ export default function MediaLibrary() {
         )}
 
         {/* Confirm delete */}
-        {confirmModal && (
-          <div style={{ ...modalOverlay, zIndex:10000 }} onClick={e => e.target === e.currentTarget && setConfirmModal(null)}>
-            <div style={{ background:'linear-gradient(160deg, var(--mf-bg), var(--mf-bg))', border:'1px solid oklch(0.38 0.12 15 / 0.25)', borderRadius: 'var(--mf-r-xl)', padding:'24px 24px 24px', width:'min(420px,92vw)', boxShadow:'0 24px 60px oklch(0 0 0 / 0.6)' }}>
-              <div style={{ width:52, height:52, borderRadius: 'var(--mf-r-lg)', background:'color-mix(in oklch, var(--mf-danger-500) 7%, transparent)', border:'1px solid oklch(0.38 0.12 15 / 0.3)', display:'flex', alignItems:'center', justifyContent:'center', marginBottom:18 }}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--mf-danger-500)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="3 6 5 6 21 6"/>
-                  <path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/>
-                  <path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
-                </svg>
-              </div>
-              <h3 style={{ margin:'0 0 8px', fontSize: 'var(--mf-t-h2)', fontWeight:700, color:'var(--mf-text)' }}>
-                {confirmModal.type === 'folder' ? 'Excluir pasta' : 'Excluir mídia'}
-              </h3>
-              <p style={{ fontSize: 'var(--mf-t-sm)', color:'var(--mf-text-2)', margin:'0 0 4px', lineHeight:1.55 }}>
-                {confirmModal.type === 'folder' ? 'Tem certeza que deseja excluir a pasta:' : 'Tem certeza que deseja excluir:'}
-              </p>
-              <div style={{ fontSize: 'var(--mf-t-sm)', fontWeight:600, color:'var(--mf-text)', background:'color-mix(in oklch, var(--mf-danger-500) 4%, transparent)', border:'1px solid oklch(0.38 0.12 15 / 0.2)', borderRadius: 'var(--mf-r-sm)', padding:'8px 12px', margin:'6px 0 8px', wordBreak:'break-all' }}>
-                {confirmModal.type === 'folder' ? `📁 ${confirmModal.name}` : confirmModal.name}
-              </div>
-              {confirmModal.type === 'folder'
-                ? <p style={{ fontSize: 'var(--mf-t-xs)', color:'var(--mf-text-3)', margin:0 }}>As mídias desta pasta não serão excluídas.</p>
-                : <p style={{ fontSize: 'var(--mf-t-xs)', color:'var(--mf-text-3)', margin:0 }}>Esta ação não pode ser desfeita.</p>
-              }
-              <div style={{ height:1, background:'var(--mf-border)', margin:'20px 0' }} />
-              <div style={{ display:'flex', gap:10, justifyContent:'flex-end' }}>
-                <button onClick={() => setConfirmModal(null)} className="btn-ghost" style={{ borderRadius: 'var(--mf-r-md)', padding:'8px 16px' }}>Cancelar</button>
-                <button
-                  onClick={() => confirmModal.type === 'folder' ? doDeleteFolder(confirmModal.name) : doDeleteFile(confirmModal.id)}
-                  style={{ padding:'8px 24px', borderRadius: 'var(--mf-r-md)', fontSize: 'var(--mf-t-sm)', fontWeight:700, cursor:'pointer', background:'linear-gradient(135deg,var(--mf-danger-500),var(--mf-danger-500))', border:'1px solid oklch(0.38 0.12 15 / 0.4)', color:'var(--mf-text)', boxShadow:'0 4px 14px oklch(0.38 0.12 15 / 0.35)' }}
-                >
-                  Excluir
-                </button>
-              </div>
+        <Dialog
+          open={!!confirmModal}
+          onClose={() => setConfirmModal(null)}
+          title={confirmModal?.type === 'folder' ? 'Excluir pasta' : 'Excluir mídia'}
+          width={420}
+          footer={<>
+            <Button variant="ghost" onClick={() => setConfirmModal(null)}>Cancelar</Button>
+            <Button variant="danger" onClick={() => confirmModal.type === 'folder' ? doDeleteFolder(confirmModal.name) : doDeleteFile(confirmModal.id)}>
+              Excluir
+            </Button>
+          </>}
+        >
+          {confirmModal && <>
+            <div style={{ width:52, height:52, borderRadius: 'var(--mf-r-lg)', background:'color-mix(in oklch, var(--mf-danger-500) 7%, transparent)', border:'1px solid oklch(0.38 0.12 15 / 0.3)', display:'flex', alignItems:'center', justifyContent:'center', marginBottom:18 }}>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--mf-danger-500)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="3 6 5 6 21 6"/>
+                <path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/>
+                <path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
+              </svg>
             </div>
-          </div>
-        )}
+            <p style={{ fontSize: 'var(--mf-t-sm)', color:'var(--mf-text-2)', margin:'0 0 4px', lineHeight:1.55 }}>
+              {confirmModal.type === 'folder' ? 'Tem certeza que deseja excluir a pasta:' : 'Tem certeza que deseja excluir:'}
+            </p>
+            <div style={{ fontSize: 'var(--mf-t-sm)', fontWeight:600, color:'var(--mf-text)', background:'color-mix(in oklch, var(--mf-danger-500) 4%, transparent)', border:'1px solid oklch(0.38 0.12 15 / 0.2)', borderRadius: 'var(--mf-r-sm)', padding:'8px 12px', margin:'6px 0 8px', wordBreak:'break-all' }}>
+              {confirmModal.type === 'folder' ? `📁 ${confirmModal.name}` : confirmModal.name}
+            </div>
+            {confirmModal.type === 'folder'
+              ? <p style={{ fontSize: 'var(--mf-t-xs)', color:'var(--mf-text-3)', margin:0 }}>As mídias desta pasta não serão excluídas.</p>
+              : <p style={{ fontSize: 'var(--mf-t-xs)', color:'var(--mf-text-3)', margin:0 }}>Esta ação não pode ser desfeita.</p>
+            }
+          </>}
+        </Dialog>
 
       </PageShell>
     </>
