@@ -8,6 +8,8 @@ import TituloDeCartao from '../components/TituloDeCartao';
 import AlcancePorEnvio from '../components/AlcancePorEnvio';
 import ComparativoDeConteudo from '../components/ComparativoDeConteudo';
 import PublicoDosReels from '../components/PublicoDosReels';
+import Segmentado from '../components/Segmentado';
+import { Button } from '../design/components';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
@@ -123,16 +125,12 @@ export default function Performance() {
   );
 
   const pageActions = (
-    <div style={{ display:'flex', gap:3, background:'color-mix(in oklch, var(--mf-bg) 60%, transparent)', border:'1px solid var(--mf-border)', borderRadius: 'var(--mf-r-md)', padding:3 }}>
-      {[['7d','7 dias'],['30d','30 dias'],['90d','90 dias']].map(([k,l]) => (
-        <button key={k} onClick={() => setPeriod(k)} style={{
-          height:28, padding:'0 12px', borderRadius: 'var(--mf-r-sm)', fontSize: 'var(--mf-t-xs)', fontWeight:600,
-          border:'none', cursor:'pointer', transition:'.15s',
-          background: period === k ? 'var(--mf-mod, var(--mf-accent-500))' : 'transparent',
-          color:      period === k ? 'var(--mf-bg)'     : 'var(--mf-text-3)',
-        }}>{l}</button>
-      ))}
-    </div>
+    <Segmentado
+      rotulo="Período"
+      opcoes={[{ value:'7d', label:'7 dias' }, { value:'30d', label:'30 dias' }, { value:'90d', label:'90 dias' }]}
+      valor={period}
+      onChange={setPeriod}
+    />
   );
 
   return (
@@ -156,7 +154,7 @@ export default function Performance() {
           <div style={{ fontSize: 'var(--mf-t-display)', marginBottom:10 }}>⚠️</div>
           <div style={{ fontSize: 'var(--mf-t-sm)', fontWeight:700, color:'var(--mf-text-2)', marginBottom:8 }}>Erro ao carregar dados</div>
           {errMsg && <div style={{ fontSize: 'var(--mf-t-micro)', color:'var(--mf-danger-500)', background:'color-mix(in oklch, var(--mf-danger-500) 8%, transparent)', border:'1px solid color-mix(in oklch, var(--mf-danger-500) 18%, transparent)', borderRadius: 'var(--mf-r-sm)', padding:'8px 12px', marginBottom:14, maxWidth:420, margin:'0 auto 14px', wordBreak:'break-word' }}>{errMsg}</div>}
-          <button onClick={load} style={{ padding:'8px 16px', borderRadius: 'var(--mf-r-md)', border:'1px solid var(--border)', background:'var(--bg3)', color:'var(--mf-text-2)', cursor:'pointer', fontSize: 'var(--mf-t-sm)', fontWeight:600 }}>↺ Tentar novamente</button>
+          <Button variant="secondary" onClick={load}>↺ Tentar novamente</Button>
         </div>
       ) : (
         <>
