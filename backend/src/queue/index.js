@@ -21,6 +21,14 @@
 const { sql } = require('../db');
 
 const INTERVALO_MS = 1000;
+/* Um handler que lança (rede, banco, qualquer exceção não prevista) perdia o
+   trabalho para sempre: a entrada saía da fila de qualquer jeito (ver
+   `executar`, no `finally`) e nada a repunha — só a recuperação de órfãos no
+   próximo reinício do servidor trazia de volta. Poucas tentativas, com uma
+   pausa curta entre elas, cobre o caso comum (um soluço passageiro) sem
+   martelar um trabalho genuinamente quebrado para sempre. */
+const TENTATIVAS_MAXIMAS_PADRAO = 3;
+const PAUSA_ENTRE_TENTATIVAS_MS_PADRAO = 15_000;
 
 async function enfileirar(nome, dados = {}, { atrasoMs = 0, chave = null } = {}) {
   const runAt = new Date(Date.now() + Math.max(0, Number(atrasoMs) || 0));
@@ -75,9 +83,11 @@ let _timer = null;
 
 /**
  * @param {Record<string, (dados: object) => Promise<void>>} handlers
- * @param {{concorrencia?: number}} [opts]
+ * @param {{concorrencia?: number, tentativasMaximas?: number, pausaEntreTentativasMs?: number}} [opts]
  */
-async function iniciar(handlers, { concorrencia = 5 } = {}) {
+async function iniciar(handlers, {
+  concorrencia = 5, tentativasMaximas = TENTATIVAS_MAXIMAS_PADRAO, pausaEntreTentativasMs = PAUSA_ENTRE_TENTATIVAS_MS_PADRAO,
+} = {}) {
   if (_rodando) return;
   _rodando = true;
 
@@ -87,12 +97,18 @@ async function iniciar(handlers, { concorrencia = 5 } = {}) {
   const executar = async job => {
     const handler = handlers[job.name];
     try {
-      if (!handler) console.warn(`[Fila] trabalho sem handler: ${job.name}`);
-      else await handler(job.data || {});
-    } catch (err) {
-      console.error(`[Fila] "${job.name}" falhou: ${err?.message || err}`);
-    } finally {
+      if (!handler) { console.warn(`[Fila] trabalho sem handler: ${job.name}`); return; }
+      await handler(job.data || {});
       await sql`delete from queue_jobs where id = ${job.id}`.catch(() => {});
+    } catch (err) {
+      console.error(`[Fila] "${job.name}" falhou (tentativa ${job.attempts}): ${err?.message || err}`);
+      if (job.attempts < tentativasMaximas) {
+        await sql`update queue_jobs set status = 'queued', locked_at = null, run_at = now() + ${`${pausaEntreTentativasMs} milliseconds`}::interval where id = ${job.id}`.catch(() => {});
+      } else {
+        console.error(`[Fila] "${job.name}" desistiu após ${job.attempts} tentativas: ${job.id}`);
+        await sql`delete from queue_jobs where id = ${job.id}`.catch(() => {});
+      }
+    } finally {
       _ativos--;
     }
   };

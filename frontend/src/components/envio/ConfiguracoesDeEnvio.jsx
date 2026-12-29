@@ -406,7 +406,7 @@ export default function ConfiguracoesDeEnvio(p) {
   const problemas = [];
   if (passou) problemas.push('O horário escolhido já passou: escolha um no futuro.');
   if (inicioModo === 'escolher' && !agendadoEm) problemas.push('Escolha a data e a hora de início.');
-  if (modo === 'personalizada' && resumo.semConta) problemas.push(`${resumo.semConta} mídia(s) sem conta na distribuição personalizada — ficam de fora do envio.`);
+  if (resumo.semConta) problemas.push(`${resumo.semConta} mídia(s) sem conta na distribuição — ficam de fora do envio.`);
   const avisos = [];
   if (limiteDaCota && resumo.picoPorContaEm24h > limiteDaCota) {
     avisos.push(`Cada conta publicaria até ${resumo.picoPorContaEm24h} em 24 h; a Meta aceita ${limiteDaCota}. Quando a cota enche, o envio espera ela liberar.`);

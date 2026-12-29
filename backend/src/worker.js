@@ -589,9 +589,20 @@ async function recuperar() {
   }
 }
 
+/* `recuperar()` só rodava uma vez, na subida. Um erro não tratado no meio de
+   `processarRodada` (uma falha de rede, um soluço do banco, qualquer exceção
+   que nenhuma das chamadas ali dentro previu) sai pela `fila`: o handler
+   lança, a entrada na fila é apagada mesmo assim (ver queue/index.js,
+   `finally`), e nada a repõe — sem outro reinício do servidor, o envio fica
+   com rodadas por fazer e nenhuma rodada agendada, parado para sempre e sem
+   aviso nenhum. Rodar `recuperar()` também aqui, de tempos em tempos,
+   fecha essa brecha enquanto o processo continua de pé. */
+const INTERVALO_DE_RECUPERACAO_MS = 5 * 60 * 1000;
+
 async function iniciarWorker() {
   await recuperar();
   setInterval(() => accounts.destravarVencidas().catch(() => {}), 60_000);
+  setInterval(() => recuperar().catch(err => console.error('[Envio] recuperação periódica falhou:', err.message)), INTERVALO_DE_RECUPERACAO_MS);
   await fila.iniciar(handlers(), { concorrencia: Number(process.env.WORKER_CONCURRENCY) || 5 });
 }
 
