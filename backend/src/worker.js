@@ -29,7 +29,15 @@ const avisos = require('./services/smartActivity/eventosDePublicacao');
 const { emParalelo } = require('./utils/emParalelo');
 
 const delay = ms => new Promise(r => setTimeout(r, ms));
-const ESPERA_DA_TRAVA_MS = 5 * 60 * 1000;
+/* Tinha 5 min — menos que os 10 min que `accounts.travar`/`destravarVencidas`
+   esperam para considerar uma trava órfã e tomá-la de volta (repos/accounts.js).
+   Uma trava que vazou (processo morto, ou qualquer exceção inesperada entre
+   travar e publicar) nunca era retomada dentro da janela de espera: quem
+   esperava sempre desistia primeiro e lançava "conta em uso", mesmo a trava
+   já estando a poucos segundos de poder ser retomada. Com a espera mais longa
+   que o limite de "órfã", a retomada automática acontece ANTES de quem
+   espera desistir. */
+const ESPERA_DA_TRAVA_MS = 11 * 60 * 1000;
 const PISO_INTERVALO_MS = 60_000;
 const TETO_ESPERA_MS = 6 * 60 * 60 * 1000;
 const ESTADOS_ATIVOS = ['queued', 'running', 'waiting_interval'];
@@ -90,13 +98,13 @@ function erroComCodigo(mensagem, code, extra = {}) {
   return Object.assign(new Error(mensagem), { code }, extra);
 }
 
-/** Uma conta por vez: espera até 5 min pela trava antes de desistir. */
+/** Uma conta por vez: espera pela trava antes de desistir. */
 async function travarConta(id, username) {
   const inicio = Date.now();
   for (;;) {
     const conta = await accounts.travar(id);
     if (conta) return conta;
-    if (Date.now() - inicio > ESPERA_DA_TRAVA_MS) throw erroComCodigo('conta em uso — tempo de espera esgotado (5min)', 'ACCOUNT_BUSY');
+    if (Date.now() - inicio > ESPERA_DA_TRAVA_MS) throw erroComCodigo(`conta em uso — tempo de espera esgotado (${Math.round(ESPERA_DA_TRAVA_MS / 60_000)}min)`, 'ACCOUNT_BUSY');
     console.log(`[Publicar] @${username} em uso por outra publicação, aguardando…`);
     await delay(5000);
   }
@@ -130,11 +138,24 @@ async function publicarNaConta(contaAlvo, post, { respeitarRitmo = true } = {}) 
   let conta = await travarConta(atual.id, atual.username);
   broadcast('accounts', { action: 'busy', accountId: conta.id }, conta.usuarioId);
 
-  if (!mesmoDia(conta.lastPostDate)) {
-    conta = await accounts.update(conta.id, { postsToday: 0, lastPostDate: new Date() });
+  /* Daqui até o início do try de publicar: qualquer exceção nesta faixa
+     (um soluço do banco no update, uma falha inesperada dentro do próprio
+     cálculo de ritmo/cota) saía sem destravar a conta — a trava ficava presa
+     até `destravarVencidas` ou a própria `travar` reclamá-la como órfã,
+     minutos depois. Quem tentasse publicar nessa conta enquanto isso via
+     exatamente "conta em uso — tempo de espera esgotado", sem a conta estar
+     de fato publicando nada. */
+  let ritmo;
+  try {
+    if (!mesmoDia(conta.lastPostDate)) {
+      conta = await accounts.update(conta.id, { postsToday: 0, lastPostDate: new Date() });
+    }
+    // Story manual (tela de Stories) sai na hora: quem clicou está esperando.
+    ritmo = respeitarRitmo ? await podePublicarAgora(conta) : { pode: true };
+  } catch (err) {
+    await accounts.destravar(conta.id).catch(() => {});
+    throw err;
   }
-  // Story manual (tela de Stories) sai na hora: quem clicou está esperando.
-  const ritmo = respeitarRitmo ? await podePublicarAgora(conta) : { pode: true };
   if (!ritmo.pode) {
     await accounts.destravar(conta.id);
     if (ritmo.verificacao) {
