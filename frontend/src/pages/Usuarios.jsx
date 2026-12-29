@@ -146,9 +146,9 @@ export default function Usuarios() {
                   </div>
                   <div style={{ color: 'var(--mf-text-2)', fontSize: 'var(--mf-t-sm)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.email || '—'}</div>
                   <div style={{ color: 'var(--mf-text-3)', fontSize: 'var(--mf-t-xs)', marginTop: 4, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                    <span>Cadastro: {data(u.criadoEm)}</span>
-                    {u.status !== 'pendente' && <span>Último acesso: {data(u.ultimoLogin)}</span>}
-                    <span>{u.contas} conta(s) · {u.publicacoes} publicação(ões){u.doisFatores ? ' · 2FA ligado' : ''}</span>
+                    <span>Desde {data(u.criadoEm)}</span>
+                    {u.status !== 'pendente' && <span>Acesso {data(u.ultimoLogin)}</span>}
+                    <span>{u.contas} contas · {u.publicacoes} posts{u.doisFatores ? ' · 2FA' : ''}</span>
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>{botoes(u)}</div>

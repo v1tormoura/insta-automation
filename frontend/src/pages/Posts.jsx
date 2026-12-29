@@ -902,21 +902,21 @@ export default function Posts() {
                       ]} />
                     <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', marginTop: 6, lineHeight: 1.6 }}>
                       {mediaSource === 'library'
-                        ? 'Define em que ordem os vídeos entram na fila. Ex: subiu 400 vídeos e quer postar os mais novos primeiro? Escolha "Mais recentes primeiro".'
+                        ? 'Ordem de entrada na fila.'
                         /* Upload direto não tem data na biblioteca: todos
                            acabaram de subir. Dizer isso evita a pergunta
                            "escolhi recentes primeiro e nada mudou". */
-                        : 'No upload direto todos os arquivos acabaram de subir, então a ordem é a que você selecionou no seletor.'}
+                        : 'No upload direto, a ordem é a que você selecionou.'}
                     </div>
 
                     {midiasAleatorias && (
                       <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-warning-500)', marginTop: 6 }}>
-                        Embaralhar está ligado em Configurações de envio → Distribuição: a ordem acima não vale.
+                        Embaralhar está ligado em Distribuição — a ordem acima não vale.
                       </div>
                     )}
                     <ChaveDeOpcao
                       titulo="Modo Loop Infinito"
-                      descricao="Repete as mesmas mídias continuamente, respeitando o intervalo. Sem marcar, termina quando as mídias acabam."
+                      descricao="Repete as mídias continuamente, respeitando o intervalo."
                       marcada={loopInfinito}
                       onChange={setLoopInfinito}
                     />
@@ -955,7 +955,7 @@ export default function Posts() {
                   </div>
                 )}
                 <textarea className="txta"
-                  placeholder="Escreva a legenda do seu post. Use #hashtags e {variáveis}."
+                  placeholder="Legenda — #hashtags e {variáveis} funcionam"
                   value={caption} maxLength={2200} onChange={e => setCaption(e.target.value)} rows={4} />
                 <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', marginTop: 4, fontFamily: 'var(--mf-mono)' }}>
                   Variáveis: {'{data}'} {'{hora}'} {'{username}'} {'{nome}'} {'{cidade}'}

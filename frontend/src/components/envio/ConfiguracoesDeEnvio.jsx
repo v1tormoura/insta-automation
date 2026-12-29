@@ -250,7 +250,7 @@ function IntervalosSalvos({ intervaloMin, entreContasMin, postsPorRodada, onUsar
           })}
         </div>
       ) : !carregando && (
-        <Ajuda>Salve os intervalos que você usa sempre (ex.: “Semana: a cada 30 min”) e use com um toque. O marcado com ⭐ já vem escolhido.</Ajuda>
+        <Ajuda>Salve os intervalos que usa sempre; o marcado com ⭐ já vem escolhido.</Ajuda>
       )}
 
       {erro && <div role="alert" style={{ padding: '8px 10px', borderRadius: 'var(--mf-r-sm)', color: 'var(--mf-danger-500)', background: tinta('var(--mf-danger-500)', 8), border: `1px solid ${tinta('var(--mf-danger-500)', 35)}`, fontSize: 'var(--mf-t-micro)' }}>{erro}</div>}
@@ -465,8 +465,8 @@ export default function ConfiguracoesDeEnvio(p) {
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ fontSize: 'var(--mf-t-sm)', fontWeight: 750, color: 'var(--mf-text)' }}>Intervalo entre posts</div>
           <Ajuda>{intervaloLigado
-            ? 'Tempo mínimo entre rodadas. A Meta pode fazer o envio demorar mais.'
-            : 'Desligado usa o mínimo de 1 min entre rodadas; o sistema respeita esse piso para publicar.'}</Ajuda>
+            ? 'Tempo mínimo entre rodadas.'
+            : 'Desligado usa o mínimo de 1 min entre rodadas.'}</Ajuda>
           </div>
           <Switch checked={intervaloLigado} onChange={v => { onIntervaloLigado(v); onIntervaloSalvo(null); }} label="Intervalo entre posts" />
         </div>
@@ -514,7 +514,7 @@ export default function ConfiguracoesDeEnvio(p) {
           <Layers size={15} style={{ color: 'var(--mf-text-3)', flexShrink: 0 }} />
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ fontSize: 'var(--mf-t-sm)', fontWeight: 700, color: 'var(--mf-text)' }}>Posts por rodada</div>
-            <Ajuda>Quantas mídias cada conta publica por rodada. Há pelo menos 1 min entre posts da mesma conta.</Ajuda>
+            <Ajuda>Quantas mídias por rodada, por conta.</Ajuda>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <button type="button" className="btn btn-ghost btn-sm" aria-label="Menos" disabled={porRodada <= 1} onClick={() => { onPorRodada(Math.max(1, porRodada - 1)); onIntervaloSalvo(null); }}>−</button>
