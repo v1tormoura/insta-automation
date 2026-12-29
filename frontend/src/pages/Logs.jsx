@@ -4,6 +4,7 @@ import api from '../services/api';
 import { useServerEvents } from '../services/useServerEvents';
 import PageShell from '../components/PageShell';
 import { EsqueletoTabela } from '../components/Estados';
+import Segmentado from '../components/Segmentado';
 
 const STATUS_META = {
   concluido:        { label: 'Concluído',   color: 'var(--mf-success-500)', bg: 'color-mix(in oklch, var(--mf-success-500) 11%, transparent)' },
@@ -144,15 +145,8 @@ export default function Logs() {
     <PageShell icon={pageIcon} title="Logs do Sistema" subtitle="Histórico completo de publicações e automações." accent="cyan" actions={pageActions}>
 
       {/* Filter tabs */}
-      <div className="mf-card" style={{ padding:'8px 12px', marginBottom:14, display:'flex', gap:4, flexWrap:'wrap', alignItems:'center' }}>
-        {FILTERS.map(f => (
-          <button key={f} onClick={() => setFilter(f)} style={{
-            height:28, padding:'0 12px', borderRadius: 'var(--mf-r-sm)', fontSize: 'var(--mf-t-xs)', fontWeight:600,
-            border:'none', cursor:'pointer', transition:'.15s',
-            background: filter === f ? 'var(--mf-mod, var(--mf-accent-500))' : 'transparent',
-            color: filter === f ? 'var(--mf-bg)' : 'var(--mf-text-3)',
-          }}>{FILTER_LABELS[f]}</button>
-        ))}
+      <div className="mf-card" style={{ padding:'8px 12px', marginBottom:14, display:'flex', gap:12, flexWrap:'wrap', alignItems:'center' }}>
+        <Segmentado rotulo="Filtro" opcoes={FILTERS.map(f => ({ value: f, label: FILTER_LABELS[f] }))} valor={filter} onChange={setFilter} />
         <span style={{ marginLeft:'auto', fontSize: 'var(--mf-t-micro)', color:'var(--mf-text-3)', fontFamily:'var(--mf-mono)' }}>
           {filtered.length} registro{filtered.length !== 1 ? 's' : ''}
         </span>
