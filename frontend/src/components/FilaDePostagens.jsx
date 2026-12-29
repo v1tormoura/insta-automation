@@ -7,6 +7,7 @@ import { List, Eye, Trash2, Info, ChevronRight, ChevronLeft, Eraser, RotateCcw }
 import api from '../services/api';
 import { useServerEvents } from '../services/useServerEvents';
 import { urlDoAvatar } from '../utils/avatar';
+import { Button } from '../design/components';
 
 /**
  * A fila de postagens.
@@ -254,14 +255,12 @@ export default function FilaDePostagens({ mod = 'publicar' }) {
             <span className="mf-mono" style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)' }}>
               Página {p.pagina} de {p.paginas}
             </span>
-            <button className="btn-ghost" disabled={p.pagina <= 1} onClick={() => setPagina(n => Math.max(1, n - 1))}
-              style={{ padding: '4px 9px', fontSize: 'var(--mf-t-nano)' }}>
+            <Button variant="ghost" size="sm" disabled={p.pagina <= 1} onClick={() => setPagina(n => Math.max(1, n - 1))}>
               <ChevronLeft size={11} /> Anterior
-            </button>
-            <button className="btn-primary" disabled={p.pagina >= p.paginas} onClick={() => setPagina(n => n + 1)}
-              style={{ padding: '4px 11px', fontSize: 'var(--mf-t-nano)' }}>
+            </Button>
+            <Button variant="primary" size="sm" disabled={p.pagina >= p.paginas} onClick={() => setPagina(n => n + 1)}>
               Próxima <ChevronRight size={11} />
-            </button>
+            </Button>
           </div>
         </div>
       )}
