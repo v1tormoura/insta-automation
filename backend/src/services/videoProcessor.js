@@ -149,7 +149,7 @@ function jpegParaInstagram(inputPath, tipo = 'feed', { limparMetadados = false }
 
   return new Promise((resolve, reject) => {
     ffmpeg(inputPath)
-      .outputOptions(['-vf', filtro, '-q:v', '2', '-frames:v', '1',
+      .outputOptions(['-vf', filtro, '-q:v', '1', '-frames:v', '1',
         ...(limparMetadados ? ['-map', '0:V:0', '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1', '-an', '-sn', '-dn'] : []),
       ])
       .on('end', () => resolve(outputPath))

@@ -52,7 +52,7 @@ afterEach(() => {
 test('por padrão gera o arquivo limpo e envia a legenda original', async () => {
   await publicar(conta, post);
   expect(prepararParaConta).not.toHaveBeenCalled();
-  expect(convertToReelFormat).toHaveBeenCalledWith(original, { limparMetadados: true });
+  expect(convertToReelFormat).toHaveBeenCalledWith(original, { limparMetadados: true, quality: 'max' });
   expect(publicarNoInstagram.mock.calls[0][1]).toMatchObject({ legenda: '🎁', midia: { arquivo: convertido } });
   expect(fs.existsSync(convertido)).toBe(false);
 });
@@ -72,7 +72,7 @@ test('modo antigo converte após recusa no processamento e mantém a legenda', a
   process.env.REEL_PREPARO_ANTIGO = '1';
   publicarNoInstagram.mockRejectedValueOnce(new Error('A Meta não conseguiu processar a mídia'));
   await publicar(conta, post);
-  expect(convertToReelFormat).toHaveBeenCalledWith(original, { quality: 'high', sufixo: 'rteste' });
+  expect(convertToReelFormat).toHaveBeenCalledWith(original, { quality: 'max', sufixo: 'rteste' });
   expect(publicarNoInstagram.mock.calls[1][1]).toMatchObject({
     legenda: '🎁', midia: { url: expect.stringMatching(/\/convertido\.mp4$/) },
   });

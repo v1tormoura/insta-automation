@@ -136,7 +136,7 @@ async function reel(conta, post, legenda, gerados) {
       if (video !== post.media || !/não conseguiu processar a mídia/i.test(err.message)) throw err;
       console.info(`[Publicar] @${conta.username} — preparo antigo do Reel: recusado, convertendo para nova tentativa`);
       const refeito = await convertToReelFormat(absoluto(post.media), {
-        quality: 'high', sufixo: `r${midiaPorConta.marcaDe(String(post.id), String(conta.id))}`,
+        quality: 'max', sufixo: `r${midiaPorConta.marcaDe(String(post.id), String(conta.id))}`,
       });
       gerados.push(refeito);
       return enviar(refeito);
@@ -145,7 +145,7 @@ async function reel(conta, post, legenda, gerados) {
 
   let video;
   try {
-    video = await convertToReelFormat(absoluto(post.media), { limparMetadados: true });
+    video = await convertToReelFormat(absoluto(post.media), { limparMetadados: true, quality: 'max' });
   } catch (err) {
     throw new Error('Não foi possível gerar o Reel com os metadados limpos.', { cause: err });
   }
@@ -175,7 +175,7 @@ async function story(conta, s, gerados) {
 
   if (isVideo(arquivo)) {
     const video = limparMetadados
-      ? await convertToReelFormat(absoluto(arquivo), { limparMetadados: true })
+      ? await convertToReelFormat(absoluto(arquivo), { limparMetadados: true, quality: 'max' })
       : await videoParaAConta({ id: s.id || arquivo, media: arquivo }, conta, gerados);
     if (limparMetadados) gerados.push(video);
     return publicacao.publicarNoInstagram(conta, { tipo: 'STORY', midia: { kind: 'video', url: urlPublica(video), arquivo: absoluto(video) } });
