@@ -60,7 +60,7 @@ test('reel: converte o vídeo e publica pelo caminho absoluto, não por URL', as
   const r = await publicarInstagrapi.publicar(conta, post);
 
   expect(r).toEqual({ mediaId: '111', permalink: null });
-  expect(convertToReelFormat).toHaveBeenCalledWith(original, { limparMetadados: true, quality: 'max' });
+  expect(convertToReelFormat).toHaveBeenCalledWith(original, { limparMetadados: true, quality: 'high' });
   expect(instagrapi.publicarReel).toHaveBeenCalledWith(conta.id, convertido, 'legenda', null);
   // a sessão devolvida pelo serviço (ela muda com o tempo) foi salva de volta
   const [salva] = await accounts.porIds([conta.id]);

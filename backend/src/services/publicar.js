@@ -136,7 +136,7 @@ async function reel(conta, post, legenda, gerados) {
       if (video !== post.media || !/não conseguiu processar a mídia/i.test(err.message)) throw err;
       console.info(`[Publicar] @${conta.username} — preparo antigo do Reel: recusado, convertendo para nova tentativa`);
       const refeito = await convertToReelFormat(absoluto(post.media), {
-        quality: 'max', sufixo: `r${midiaPorConta.marcaDe(String(post.id), String(conta.id))}`,
+        quality: 'high', sufixo: `r${midiaPorConta.marcaDe(String(post.id), String(conta.id))}`,
       });
       gerados.push(refeito);
       return enviar(refeito);
@@ -145,7 +145,15 @@ async function reel(conta, post, legenda, gerados) {
 
   let video;
   try {
-    video = await convertToReelFormat(absoluto(post.media), { limparMetadados: true, quality: 'max' });
+    /* qualidade 'high' (não 'max'): Reel com legenda SEMPRE sobe pela URL (a
+       Meta baixa daqui, nunca por upload direto — ver cabeEnvioDireto em
+       publicacao.js). Um arquivo bem maior demora mais pra Meta baixar, e
+       demorar demais nessa etapa é exatamente quando a Meta processa o vídeo
+       mas não prende a legenda nele (CAPTION_NOT_ATTACHED) — visto de verdade
+       com 'max' em produção. 'high' é o nível testado e confiável aqui; mais
+       qualidade pode ser pedida sob demanda pelo Preparo de Mídia (que não
+       entra automático em toda publicação). */
+    video = await convertToReelFormat(absoluto(post.media), { limparMetadados: true, quality: 'high' });
   } catch (err) {
     throw new Error('Não foi possível gerar o Reel com os metadados limpos.', { cause: err });
   }
@@ -175,7 +183,7 @@ async function story(conta, s, gerados) {
 
   if (isVideo(arquivo)) {
     const video = limparMetadados
-      ? await convertToReelFormat(absoluto(arquivo), { limparMetadados: true, quality: 'max' })
+      ? await convertToReelFormat(absoluto(arquivo), { limparMetadados: true, quality: 'high' })
       : await videoParaAConta({ id: s.id || arquivo, media: arquivo }, conta, gerados);
     if (limparMetadados) gerados.push(video);
     return publicacao.publicarNoInstagram(conta, { tipo: 'STORY', midia: { kind: 'video', url: urlPublica(video), arquivo: absoluto(video) } });

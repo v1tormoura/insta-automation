@@ -78,7 +78,8 @@ async function tratarErro(conta, err, acao) {
 
 /** O vídeo preparado como Reel, metadados limpos — mesmo pipeline do caminho oficial. */
 async function videoDoReel(post, gerados) {
-  const video = await convertToReelFormat(absoluto(post.media), { limparMetadados: true, quality: 'max' });
+  // 'high', não 'max': ver o comentário equivalente em publicar.js (reel()).
+  const video = await convertToReelFormat(absoluto(post.media), { limparMetadados: true, quality: 'high' });
   gerados.push(video);
   return absoluto(video);
 }
@@ -129,7 +130,7 @@ async function story(conta, s, gerados) {
     if (r.queimado) { arquivo = r.caminho; gerados.push(arquivo); }
   }
   const preparado = isVideo(arquivo)
-    ? await convertToReelFormat(absoluto(arquivo), { limparMetadados: true, quality: 'max' })
+    ? await convertToReelFormat(absoluto(arquivo), { limparMetadados: true, quality: 'high' })
     : await jpegParaInstagram(absoluto(arquivo), 'story', { limparMetadados: true });
   gerados.push(preparado);
   await garantirSessao(conta);
