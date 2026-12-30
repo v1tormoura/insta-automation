@@ -227,7 +227,7 @@ router.get('/zip/:pedido', async (req, res) => {
 router.post('/biblioteca', async (req, res) => {
   const ids = idsDe(req.body?.saidas).slice(0, 200);
   if (!ids.length) return res.status(400).json({ error: 'Escolha os arquivos.' });
-  const r = await preparo.enviarParaBiblioteca(req.user.id, ids);
+  const r = await preparo.enviarParaBiblioteca(req.user.id, ids, req.body?.pasta);
   res.json({ enviados: r.enviados.length, erros: r.erros.length });
 });
 

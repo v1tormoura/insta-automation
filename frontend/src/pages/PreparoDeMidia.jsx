@@ -4,7 +4,7 @@ import TituloDeCartao from '../components/TituloDeCartao';
 import Toast from '../components/Toast';
 import { EsqueletoGrade, Vazio, Falha } from '../components/Estados';
 import useServerEvents from '../services/useServerEvents';
-import { Button, Card, Checkbox, Dropzone, Progress, Select, Switch, TextField, Badge } from '../design/components';
+import { Accordion, Button, Card, Checkbox, Dialog, Dropzone, Progress, Select, Switch, TextField, Badge } from '../design/components';
 import Segmentado from '../components/Segmentado';
 import {
   configDoMotor, listar, enviarArquivo, urlDaSaida, urlDaMiniatura,
@@ -43,6 +43,9 @@ const TAMANHOS_LOGO = [
   { value: 'medio', label: 'Médio' },
   { value: 'grande', label: 'Grande' },
 ];
+const RESOLUCOES = { '2160': '4K', '4320': '8K' };
+const FORMATOS_ROTULO = { '9x16': '9:16', '4x5': '4:5', '1x1': '1:1', original: 'Original' };
+const PASTA_PADRAO = 'Variações';
 
 const CONFIG_PADRAO = {
   modo: 'rapido',
@@ -67,6 +70,27 @@ const CONFIG_PADRAO = {
 const STATUS_TOM = { aguardando: 'neutral', processando: 'info', concluido: 'success', erro: 'danger', cancelado: 'neutral' };
 const STATUS_LABEL = { aguardando: 'Na fila', processando: 'Processando', concluido: 'Pronto', erro: 'Erro', cancelado: 'Cancelado' };
 
+/** O que saiu do padrão nesta configuração — pra quem olha a lista depois saber o que foi feito. */
+function resumoDaConfig(c) {
+  if (!c) return [];
+  const tags = [];
+  if (c.formatos?.length) tags.push(c.formatos.map(f => FORMATOS_ROTULO[f] || f).join(', '));
+  if (c.enquadramento && c.enquadramento !== 'cortar') tags.push(ENQUADRAMENTOS.find(e => e.value === c.enquadramento)?.label);
+  if (c.qualidade && c.qualidade !== 'alta') tags.push(QUALIDADES.find(q => q.value === c.qualidade)?.label);
+  if (c.espelhar) tags.push('Espelhado');
+  if (c.semAudio) tags.push('Sem áudio');
+  else if (c.ruido?.ativo) tags.push(`Ruído ${c.ruido.volume}%`);
+  if (c.realce) tags.push(`Realce${c.resolucao !== 'padrao' ? ` ${RESOLUCOES[c.resolucao] || c.resolucao}` : ''}`);
+  if (c.ia && c.ia !== 'desligado') tags.push(`IA (${c.ia})`);
+  if (c.silencios && c.silencios !== 'desligado') tags.push(`Silêncios: ${c.silencios}`);
+  if (c.trecho?.inicio > 0 || c.trecho?.fim != null) tags.push('Corte de trecho');
+  const { brilho, contraste, saturacao, nitidez } = c.ajustes || {};
+  if (brilho || contraste || saturacao || nitidez) tags.push('Ajuste de cor');
+  if (c.capa?.ativa) tags.push('Capa');
+  if (c.logo?.ativa) tags.push("Marca d'água");
+  return tags.filter(Boolean);
+}
+
 function Campo({ children, label }) {
   return (
     <div style={{ display: 'grid', gap: 6 }}>
@@ -77,6 +101,8 @@ function Campo({ children, label }) {
     </div>
   );
 }
+
+const linha = (min = 260) => ({ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(${min}px, 1fr))`, gap: 'var(--mf-3)' });
 
 function fmtBytes(n) {
   if (!n) return '0 B';
@@ -92,9 +118,12 @@ export default function PreparoDeMidia() {
   const [itens, setItens] = useState([]);
   const [carregando, setCarregando] = useState(true);
   const [erroCarga, setErroCarga] = useState(null);
-  const [enviando, setEnviando] = useState(false);
+  const [pendentes, setPendentes] = useState([]); // [{ id, arquivo }] — escolhidos, ainda não enviados
+  const [processando, setProcessando] = useState(false);
   const [progressoEnvio, setProgressoEnvio] = useState(null);
   const [selecionadas, setSelecionadas] = useState(new Set());
+  const [pastaDialogo, setPastaDialogo] = useState(false);
+  const [pasta, setPasta] = useState(PASTA_PADRAO);
   const [toast, setToast] = useState(null);
 
   function avisar(type, title, message) { setToast({ type, title, message }); }
@@ -131,24 +160,32 @@ export default function PreparoDeMidia() {
     });
   }
 
-  async function enviarArquivos(arquivos) {
-    if (!arquivos.length || enviando) return;
-    setEnviando(true);
-    setProgressoEnvio({ feitas: 0, total: arquivos.length });
+  // Escolher os arquivos só os põe na lista — nada sobe ainda. A pessoa
+  // ajusta a configuração do jeito que quiser e só então clica em processar.
+  function adicionarPendentes(arquivos) {
+    setPendentes(prev => [...prev, ...arquivos.map(arquivo => ({ id: crypto.randomUUID(), arquivo }))]);
+  }
+  function removerPendente(id) { setPendentes(prev => prev.filter(p => p.id !== id)); }
+
+  async function processarPendentes() {
+    if (!pendentes.length || processando) return;
+    setProcessando(true);
+    setProgressoEnvio({ feitas: 0, total: pendentes.length });
     const lote = crypto.randomUUID();
     let falhas = 0;
-    for (let i = 0; i < arquivos.length; i++) {
+    for (let i = 0; i < pendentes.length; i++) {
       try {
-        await enviarArquivo(arquivos[i], { lote, config });
+        await enviarArquivo(pendentes[i].arquivo, { lote, config });
       } catch (e) {
         falhas++;
-        avisar('error', 'Erro', e.response?.data?.error || `Falha ao enviar ${arquivos[i].name}.`);
+        avisar('error', 'Erro', e.response?.data?.error || `Falha ao enviar ${pendentes[i].arquivo.name}.`);
       }
-      setProgressoEnvio({ feitas: i + 1, total: arquivos.length });
+      setProgressoEnvio({ feitas: i + 1, total: pendentes.length });
     }
-    setEnviando(false);
+    setProcessando(false);
     setProgressoEnvio(null);
-    if (falhas < arquivos.length) avisar('success', 'Enviado', `${arquivos.length - falhas} de ${arquivos.length} arquivo(s) na fila de preparo.`);
+    setPendentes([]);
+    if (falhas < pendentes.length) avisar('success', 'Enviado', `${pendentes.length - falhas} de ${pendentes.length} arquivo(s) na fila de preparo.`);
     carregarItens();
   }
 
@@ -160,12 +197,14 @@ export default function PreparoDeMidia() {
     } catch (e) { avisar('error', 'Erro', e.response?.data?.error || 'Falha ao gerar o .zip.'); }
   }
 
-  async function enviarSelecionadasParaBiblioteca() {
-    if (!selecionadas.size) return;
+  function abrirEnvioParaBiblioteca() { setPasta(PASTA_PADRAO); setPastaDialogo(true); }
+
+  async function confirmarEnvioParaBiblioteca() {
     try {
-      const r = await enviarParaBiblioteca([...selecionadas]);
-      avisar('success', 'Enviado', `${r.enviados} arquivo(s) na Biblioteca, pasta "Variações".`);
+      const r = await enviarParaBiblioteca([...selecionadas], pasta);
+      avisar('success', 'Enviado', `${r.enviados} arquivo(s) na Biblioteca, pasta "${pasta.trim() || PASTA_PADRAO}".`);
       setSelecionadas(new Set());
+      setPastaDialogo(false);
     } catch (e) { avisar('error', 'Erro', e.response?.data?.error || 'Falha ao enviar para a Biblioteca.'); }
   }
 
@@ -178,9 +217,140 @@ export default function PreparoDeMidia() {
     </svg>
   );
 
+  const secoesAvancadas = [
+    {
+      value: 'foto-corte', title: 'Foto e corte', content: (
+        <div style={{ display: 'grid', gap: 'var(--mf-3)' }}>
+          <div style={linha(220)}>
+            <Campo label="Formato da foto">
+              <Select value={config.formatoFoto} onValueChange={v => setConfig(c => ({ ...c, formatoFoto: v }))}
+                options={[{ value: 'jpg', label: 'JPG' }, { value: 'png', label: 'PNG' }, { value: 'webp', label: 'WEBP' }]} />
+            </Campo>
+            <Campo label='Largura no formato "original"'>
+              <Select value={String(config.larguraOriginal)} onValueChange={v => setConfig(c => ({ ...c, larguraOriginal: Number(v) }))}
+                options={[{ value: '1080', label: '1080 px' }, { value: '1440', label: '1440 px' }, { value: '0', label: 'Manter tamanho' }]} />
+            </Campo>
+          </div>
+          <Campo label="Corte de silêncios (fala)">
+            <Segmentado rotulo="Corte de silêncios" opcoes={SILENCIOS} valor={config.silencios}
+              onChange={v => setConfig(c => ({ ...c, silencios: v }))} mod="publicar" />
+          </Campo>
+          <div style={linha(140)}>
+            <TextField label="Início do trecho (s)" type="number" min={0} value={config.trecho.inicio}
+              onChange={e => setConfig(c => ({ ...c, trecho: { ...c.trecho, inicio: Number(e.target.value) || 0 } }))} />
+            <TextField label="Fim do trecho (s)" type="number" min={0} value={config.trecho.fim ?? ''}
+              placeholder="até o final" onChange={e => setConfig(c => ({ ...c, trecho: { ...c.trecho, fim: e.target.value === '' ? null : Number(e.target.value) } }))} />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'audio', title: 'Áudio', content: (
+        <div style={{ display: 'grid', gap: 'var(--mf-3)' }}>
+          <Checkbox label="Sem áudio" checked={config.semAudio} onChange={v => setConfig(c => ({ ...c, semAudio: v }))} />
+          <div>
+            <Checkbox label="Ruído de fundo (deixa o áudio levemente diferente)" checked={config.ruido.ativo} disabled={config.semAudio}
+              onChange={v => setConfig(c => ({ ...c, ruido: { ...c.ruido, ativo: v } }))} />
+            {config.ruido.ativo && !config.semAudio && (
+              <div style={{ marginTop: 10, maxWidth: 240 }}>
+                <TextField label="Volume do ruído (%)" type="number" min={0} max={100} value={config.ruido.volume}
+                  onChange={e => setConfig(c => ({ ...c, ruido: { ...c.ruido, volume: Number(e.target.value) || 0 } }))} />
+              </div>
+            )}
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'realce-ia', title: 'Realce e IA', content: (
+        <div style={{ display: 'grid', gap: 'var(--mf-3)' }}>
+          <div>
+            <Checkbox label="Realce de qualidade (upscale)" checked={config.realce} onChange={v => setConfig(c => ({ ...c, realce: v }))} />
+            {config.realce && (
+              <div style={{ marginTop: 10, maxWidth: 240 }}>
+                <Campo label="Resolução">
+                  <Select value={config.resolucao} onValueChange={v => setConfig(c => ({ ...c, resolucao: v }))}
+                    options={[{ value: 'padrao', label: 'Padrão' }, { value: '2160', label: '4K' }, { value: '4320', label: '8K' }]} />
+                </Campo>
+              </div>
+            )}
+          </div>
+          <Campo label="IA nas fotos (Real-ESRGAN)">
+            <Select value={config.ia} onValueChange={v => setConfig(c => ({ ...c, ia: v }))} disabled={!motor?.ia}
+              options={[{ value: 'desligado', label: 'Desligado' }, { value: 'rapida', label: 'Rápida' }, { value: 'maxima', label: 'Máxima' }]} />
+            {!motor?.ia && <span style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)' }}>Não instalada neste servidor.</span>}
+          </Campo>
+        </div>
+      ),
+    },
+    {
+      value: 'cor', title: 'Ajustes de cor', content: (
+        <div style={linha(140)}>
+          <TextField label="Brilho" type="number" min={-20} max={20} value={config.ajustes.brilho}
+            onChange={e => setConfig(c => ({ ...c, ajustes: { ...c.ajustes, brilho: Number(e.target.value) || 0 } }))} />
+          <TextField label="Contraste" type="number" min={-20} max={20} value={config.ajustes.contraste}
+            onChange={e => setConfig(c => ({ ...c, ajustes: { ...c.ajustes, contraste: Number(e.target.value) || 0 } }))} />
+          <TextField label="Saturação" type="number" min={-50} max={50} value={config.ajustes.saturacao}
+            onChange={e => setConfig(c => ({ ...c, ajustes: { ...c.ajustes, saturacao: Number(e.target.value) || 0 } }))} />
+          <TextField label="Nitidez" type="number" min={0} max={100} value={config.ajustes.nitidez}
+            onChange={e => setConfig(c => ({ ...c, ajustes: { ...c.ajustes, nitidez: Number(e.target.value) || 0 } }))} />
+        </div>
+      ),
+    },
+    {
+      value: 'capa-logo', title: "Capa e marca d'água", content: (
+        <div style={{ display: 'grid', gap: 'var(--mf-4)' }}>
+          <div>
+            <Checkbox label="Capa com título (vídeo)" checked={config.capa.ativa}
+              onChange={v => setConfig(c => ({ ...c, capa: { ...c.capa, ativa: v } }))} />
+            {config.capa.ativa && (
+              <div style={{ marginTop: 10, ...linha(160) }}>
+                <TextField label="Título" value={config.capa.titulo} maxLength={90}
+                  onChange={e => setConfig(c => ({ ...c, capa: { ...c.capa, titulo: e.target.value } }))} />
+                <Campo label="Posição">
+                  <Segmentado rotulo="Posição da capa" opcoes={POSICOES_CAPA} valor={config.capa.posicao}
+                    onChange={v => setConfig(c => ({ ...c, capa: { ...c.capa, posicao: v } }))} mod="publicar" />
+                </Campo>
+              </div>
+            )}
+          </div>
+          <div>
+            <Checkbox label="Marca d'água (a da sua conta)" checked={config.logo.ativa}
+              onChange={v => setConfig(c => ({ ...c, logo: { ...c.logo, ativa: v } }))} />
+            {config.logo.ativa && (
+              <div style={{ marginTop: 10, ...linha(160) }}>
+                <Campo label="Canto">
+                  <Select value={config.logo.canto} onValueChange={v => setConfig(c => ({ ...c, logo: { ...c.logo, canto: v } }))} options={CANTOS_LOGO} />
+                </Campo>
+                <Campo label="Tamanho">
+                  <Select value={config.logo.tamanho} onValueChange={v => setConfig(c => ({ ...c, logo: { ...c.logo, tamanho: v } }))} options={TAMANHOS_LOGO} />
+                </Campo>
+                <TextField label="Opacidade (%)" type="number" min={20} max={100} value={config.logo.opacidade}
+                  onChange={e => setConfig(c => ({ ...c, logo: { ...c.logo, opacidade: Number(e.target.value) || 90 } }))} />
+              </div>
+            )}
+          </div>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <>
       <Toast toast={toast} onClose={() => setToast(null)} />
+
+      <Dialog open={pastaDialogo} onClose={() => setPastaDialogo(false)} title="Enviar para a Biblioteca" width={420}
+        footer={<>
+          <Button variant="ghost" onClick={() => setPastaDialogo(false)}>Cancelar</Button>
+          <Button variant="primary" onClick={confirmarEnvioParaBiblioteca}>Enviar</Button>
+        </>}>
+        <p style={{ fontSize: 'var(--mf-t-sm)', color: 'var(--mf-text-2)', margin: '0 0 12px' }}>
+          {selecionadas.size} arquivo(s) selecionado(s). Em qual pasta?
+        </p>
+        <TextField data-autofoco value={pasta} onChange={e => setPasta(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && confirmarEnvioParaBiblioteca()}
+          placeholder={PASTA_PADRAO} hint={`Deixe em branco para usar "${PASTA_PADRAO}".`} />
+      </Dialog>
 
       <PageShell
         icon={pageIcon}
@@ -196,7 +366,7 @@ export default function PreparoDeMidia() {
           <Card.Body style={{ display: 'grid', gap: 'var(--mf-4)' }}>
             <TituloDeCartao icone="config" mod="publicar">Configuração</TituloDeCartao>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 'var(--mf-3)' }}>
+            <div style={linha(260)}>
               <Campo label="Formatos de saída">
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
                   {(motor?.formatos || [{ id: '9x16', rotulo: 'Reels / Stories 9:16' }, { id: '4x5', rotulo: 'Feed 4:5' }, { id: '1x1', rotulo: 'Quadrado 1:1' }, { id: 'original', rotulo: 'Proporção original' }])
@@ -233,118 +403,52 @@ export default function PreparoDeMidia() {
               <span style={{ fontSize: 'var(--mf-t-sm)', color: 'var(--mf-text-2)' }}>Modo avançado</span>
             </div>
 
-            {avancado && (
-              <div style={{ display: 'grid', gap: 'var(--mf-4)' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 'var(--mf-3)' }}>
-                  <Campo label="Formato da foto">
-                    <Select value={config.formatoFoto} onValueChange={v => setConfig(c => ({ ...c, formatoFoto: v }))}
-                      options={[{ value: 'jpg', label: 'JPG' }, { value: 'png', label: 'PNG' }, { value: 'webp', label: 'WEBP' }]} />
-                  </Campo>
-                  <Campo label='Largura no formato "original"'>
-                    <Select value={String(config.larguraOriginal)} onValueChange={v => setConfig(c => ({ ...c, larguraOriginal: Number(v) }))}
-                      options={[{ value: '1080', label: '1080 px' }, { value: '1440', label: '1440 px' }, { value: '0', label: 'Manter tamanho' }]} />
-                  </Campo>
-                  <Campo label="Corte de silêncios (fala)">
-                    <Segmentado rotulo="Corte de silêncios" opcoes={SILENCIOS} valor={config.silencios}
-                      onChange={v => setConfig(c => ({ ...c, silencios: v }))} mod="publicar" />
-                  </Campo>
-                </div>
-
-                <Checkbox label="Sem áudio" checked={config.semAudio} onChange={v => setConfig(c => ({ ...c, semAudio: v }))} />
-
-                <div>
-                  <Checkbox label="Ruído de fundo (deixa o áudio levemente diferente)" checked={config.ruido.ativo} disabled={config.semAudio}
-                    onChange={v => setConfig(c => ({ ...c, ruido: { ...c.ruido, ativo: v } }))} />
-                  {config.ruido.ativo && !config.semAudio && (
-                    <div style={{ marginTop: 10, maxWidth: 240 }}>
-                      <TextField label="Volume do ruído (%)" type="number" min={0} max={100} value={config.ruido.volume}
-                        onChange={e => setConfig(c => ({ ...c, ruido: { ...c.ruido, volume: Number(e.target.value) || 0 } }))} />
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <Checkbox label="Realce de qualidade (upscale)" checked={config.realce} onChange={v => setConfig(c => ({ ...c, realce: v }))} />
-                  {config.realce && (
-                    <div style={{ marginTop: 10, maxWidth: 240 }}>
-                      <Campo label="Resolução">
-                        <Select value={config.resolucao} onValueChange={v => setConfig(c => ({ ...c, resolucao: v }))}
-                          options={[{ value: 'padrao', label: 'Padrão' }, { value: '2160', label: '4K' }, { value: '4320', label: '8K' }]} />
-                      </Campo>
-                    </div>
-                  )}
-                </div>
-
-                <Campo label="IA nas fotos (Real-ESRGAN)">
-                  <Select value={config.ia} onValueChange={v => setConfig(c => ({ ...c, ia: v }))} disabled={!motor?.ia}
-                    options={[{ value: 'desligado', label: 'Desligado' }, { value: 'rapida', label: 'Rápida' }, { value: 'maxima', label: 'Máxima' }]} />
-                  {!motor?.ia && <span style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-3)' }}>Não instalada neste servidor.</span>}
-                </Campo>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 'var(--mf-3)' }}>
-                  <TextField label="Início do trecho (s)" type="number" min={0} value={config.trecho.inicio}
-                    onChange={e => setConfig(c => ({ ...c, trecho: { ...c.trecho, inicio: Number(e.target.value) || 0 } }))} />
-                  <TextField label="Fim do trecho (s)" type="number" min={0} value={config.trecho.fim ?? ''}
-                    placeholder="até o final" onChange={e => setConfig(c => ({ ...c, trecho: { ...c.trecho, fim: e.target.value === '' ? null : Number(e.target.value) } }))} />
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 'var(--mf-3)' }}>
-                  <TextField label="Brilho" type="number" min={-20} max={20} value={config.ajustes.brilho}
-                    onChange={e => setConfig(c => ({ ...c, ajustes: { ...c.ajustes, brilho: Number(e.target.value) || 0 } }))} />
-                  <TextField label="Contraste" type="number" min={-20} max={20} value={config.ajustes.contraste}
-                    onChange={e => setConfig(c => ({ ...c, ajustes: { ...c.ajustes, contraste: Number(e.target.value) || 0 } }))} />
-                  <TextField label="Saturação" type="number" min={-50} max={50} value={config.ajustes.saturacao}
-                    onChange={e => setConfig(c => ({ ...c, ajustes: { ...c.ajustes, saturacao: Number(e.target.value) || 0 } }))} />
-                  <TextField label="Nitidez" type="number" min={0} max={100} value={config.ajustes.nitidez}
-                    onChange={e => setConfig(c => ({ ...c, ajustes: { ...c.ajustes, nitidez: Number(e.target.value) || 0 } }))} />
-                </div>
-
-                <div>
-                  <Checkbox label="Capa com título (vídeo)" checked={config.capa.ativa}
-                    onChange={v => setConfig(c => ({ ...c, capa: { ...c.capa, ativa: v } }))} />
-                  {config.capa.ativa && (
-                    <div style={{ marginTop: 10, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 'var(--mf-3)' }}>
-                      <TextField label="Título" value={config.capa.titulo} maxLength={90}
-                        onChange={e => setConfig(c => ({ ...c, capa: { ...c.capa, titulo: e.target.value } }))} />
-                      <Campo label="Posição">
-                        <Segmentado rotulo="Posição da capa" opcoes={POSICOES_CAPA} valor={config.capa.posicao}
-                          onChange={v => setConfig(c => ({ ...c, capa: { ...c.capa, posicao: v } }))} mod="publicar" />
-                      </Campo>
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <Checkbox label="Marca d'água (a da sua conta)" checked={config.logo.ativa}
-                    onChange={v => setConfig(c => ({ ...c, logo: { ...c.logo, ativa: v } }))} />
-                  {config.logo.ativa && (
-                    <div style={{ marginTop: 10, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 'var(--mf-3)' }}>
-                      <Campo label="Canto">
-                        <Select value={config.logo.canto} onValueChange={v => setConfig(c => ({ ...c, logo: { ...c.logo, canto: v } }))} options={CANTOS_LOGO} />
-                      </Campo>
-                      <Campo label="Tamanho">
-                        <Select value={config.logo.tamanho} onValueChange={v => setConfig(c => ({ ...c, logo: { ...c.logo, tamanho: v } }))} options={TAMANHOS_LOGO} />
-                      </Campo>
-                      <TextField label="Opacidade (%)" type="number" min={20} max={100} value={config.logo.opacidade}
-                        onChange={e => setConfig(c => ({ ...c, logo: { ...c.logo, opacidade: Number(e.target.value) || 90 } }))} />
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
+            {avancado && <Accordion type="multiple" items={secoesAvancadas} aria-label="Opções avançadas do preparo" />}
           </Card.Body>
         </Card>
 
         <Card style={{ marginTop: 'var(--mf-4)' }}>
-          <Card.Body>
+          <Card.Body style={{ display: 'grid', gap: 'var(--mf-3)' }}>
             <Dropzone
-              onFiles={enviarArquivos}
-              busy={enviando}
-              busyLabel={progressoEnvio ? `Enviando ${progressoEnvio.feitas}/${progressoEnvio.total}…` : 'Enviando…'}
+              onFiles={adicionarPendentes}
+              busy={processando}
+              busyLabel={progressoEnvio ? `Processando ${progressoEnvio.feitas}/${progressoEnvio.total}…` : 'Processando…'}
               label="Arraste fotos ou vídeos, ou clique para escolher"
               hint={motor?.limites ? `Até ${motor.limites.videoMb} MB (vídeo) / ${motor.limites.imagemMb} MB (foto) · fica pronto por ${motor.limites.validadeH}h` : undefined}
               accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
             />
+
+            {pendentes.length > 0 && (
+              <div style={{ display: 'grid', gap: 'var(--mf-2)' }}>
+                <span style={{ fontSize: 'var(--mf-t-micro)', fontWeight: 700, color: 'var(--mf-text-3)', textTransform: 'uppercase', letterSpacing: .5 }}>
+                  Escolhidos — ajuste a configuração acima e processe
+                </span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {pendentes.map(p => (
+                    <span key={p.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6,
+                      padding: '6px 6px 6px 12px', borderRadius: 'var(--mf-r-full)', background: 'var(--mf-surface-2)',
+                      border: '1px solid var(--mf-border)', fontSize: 'var(--mf-t-xs)', maxWidth: 240 }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p.arquivo.name}>
+                        {p.arquivo.name}
+                      </span>
+                      <button type="button" onClick={() => removerPendente(p.id)} aria-label={`Remover ${p.arquivo.name}`}
+                        disabled={processando}
+                        style={{ background: 'none', border: 'none', cursor: processando ? 'default' : 'pointer', color: 'var(--mf-text-3)',
+                          display: 'flex', padding: 2, flexShrink: 0 }}>
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+                          <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                        </svg>
+                      </button>
+                    </span>
+                  ))}
+                </div>
+                <div>
+                  <Button variant="primary" onClick={processarPendentes} disabled={processando}>
+                    {processando ? <><span className="mf-spin" /> Processando…</> : `Processar ${pendentes.length} arquivo(s)`}
+                  </Button>
+                </div>
+              </div>
+            )}
           </Card.Body>
         </Card>
 
@@ -354,7 +458,7 @@ export default function PreparoDeMidia() {
             <div style={{ display: 'flex', gap: 'var(--mf-2)', flexWrap: 'wrap' }}>
               <span style={{ fontSize: 'var(--mf-t-sm)', color: 'var(--mf-text-2)', alignSelf: 'center' }}>{selecionadas.size} selecionada(s)</span>
               <Button variant="secondary" size="sm" onClick={baixarSelecionadas}>Baixar .zip</Button>
-              <Button variant="primary" size="sm" onClick={enviarSelecionadasParaBiblioteca}>Enviar p/ Biblioteca</Button>
+              <Button variant="primary" size="sm" onClick={abrirEnvioParaBiblioteca}>Enviar p/ Biblioteca</Button>
               <Button variant="ghost" size="sm" onClick={() => setSelecionadas(new Set())}>Limpar seleção</Button>
             </div>
           )}
@@ -367,59 +471,74 @@ export default function PreparoDeMidia() {
         ) : !itens.length ? (
           <Vazio titulo="Nada processado ainda" descricao="Envie uma foto ou vídeo acima para começar." />
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 'var(--mf-3)', marginTop: 'var(--mf-3)' }}>
-            {itens.map(item => (
-              <Card key={item.id}>
-                <Card.Body style={{ display: 'grid', gridTemplateColumns: '100%', gap: 8, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                    <strong style={{ fontSize: 'var(--mf-t-sm)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 }} title={item.nomeOriginal}>
-                      {item.nomeOriginal}
-                    </strong>
-                    <span style={{ flexShrink: 0 }}>
-                      <Badge tone={STATUS_TOM[item.status] || 'neutral'} dot={item.status === 'processando'}>
-                        {STATUS_LABEL[item.status] || item.status}
-                      </Badge>
-                    </span>
-                  </div>
-
-                  {item.status === 'processando' && <Progress />}
-                  {item.status === 'erro' && item.erro && (
-                    <span style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-danger-500)' }}>{item.erro}</span>
-                  )}
-
-                  {!!(item.saidas || []).length && (
-                    <div style={{ display: 'grid', gap: 6 }}>
-                      {item.saidas.filter(s => !s.erro).map(s => (
-                        <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                          <span style={{ flexShrink: 0 }}>
-                            <Checkbox checked={selecionadas.has(s.id)} onChange={() => alternarSelecao(s.id)} />
-                          </span>
-                          {s.miniatura && (
-                            <img src={urlDaMiniatura(s.id)} alt="" width={36} height={36}
-                              style={{ objectFit: 'cover', borderRadius: 'var(--mf-r-sm)', flexShrink: 0 }} />
-                          )}
-                          <span style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {s.rotulo} · {fmtBytes(s.bytes)}
-                          </span>
-                          <a href={urlDaSaida(s.id)} target="_blank" rel="noreferrer" style={{ color: 'var(--mf-primary-500)', flexShrink: 0, display: 'flex' }} aria-label={`Baixar ${s.rotulo}`}>
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" />
-                            </svg>
-                          </a>
-                        </div>
-                      ))}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 'var(--mf-3)', marginTop: 'var(--mf-3)' }}>
+            {itens.map(item => {
+              const tags = resumoDaConfig(item.config);
+              return (
+                <Card key={item.id}>
+                  <Card.Body style={{ display: 'grid', gridTemplateColumns: '100%', gap: 8, minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <strong style={{ fontSize: 'var(--mf-t-sm)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 }} title={item.nomeOriginal}>
+                        {item.nomeOriginal}
+                      </strong>
+                      <span style={{ flexShrink: 0 }}>
+                        <Badge tone={STATUS_TOM[item.status] || 'neutral'} dot={item.status === 'processando'}>
+                          {STATUS_LABEL[item.status] || item.status}
+                        </Badge>
+                      </span>
                     </div>
-                  )}
 
-                  <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                    {['aguardando', 'processando'].includes(item.status) && (
-                      <Button variant="ghost" size="sm" onClick={() => cancelarItem(item.id)}>Cancelar</Button>
+                    {!!tags.length && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                        {tags.map(t => (
+                          <span key={t} style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 600, color: 'var(--mf-text-2)',
+                            background: 'var(--mf-surface-2)', border: '1px solid var(--mf-border)',
+                            borderRadius: 'var(--mf-r-full)', padding: '2px 8px' }}>
+                            {t}
+                          </span>
+                        ))}
+                      </div>
                     )}
-                    <Button variant="ghost" size="sm" onClick={() => excluirItem(item.id)}>Excluir</Button>
-                  </div>
-                </Card.Body>
-              </Card>
-            ))}
+
+                    {item.status === 'processando' && <Progress />}
+                    {item.status === 'erro' && item.erro && (
+                      <span style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-danger-500)' }}>{item.erro}</span>
+                    )}
+
+                    {!!(item.saidas || []).length && (
+                      <div style={{ display: 'grid', gap: 6 }}>
+                        {item.saidas.filter(s => !s.erro).map(s => (
+                          <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                            <span style={{ flexShrink: 0 }}>
+                              <Checkbox checked={selecionadas.has(s.id)} onChange={() => alternarSelecao(s.id)} />
+                            </span>
+                            {s.miniatura && (
+                              <img src={urlDaMiniatura(s.id)} alt="" width={36} height={36}
+                                style={{ objectFit: 'cover', borderRadius: 'var(--mf-r-sm)', flexShrink: 0 }} />
+                            )}
+                            <span style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {s.rotulo} · {fmtBytes(s.bytes)}{s.naBiblioteca ? ' · na Biblioteca ✓' : ''}
+                            </span>
+                            <a href={urlDaSaida(s.id)} target="_blank" rel="noreferrer" style={{ color: 'var(--mf-primary-500)', flexShrink: 0, display: 'flex' }} aria-label={`Baixar ${s.rotulo}`}>
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" />
+                              </svg>
+                            </a>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                      {['aguardando', 'processando'].includes(item.status) && (
+                        <Button variant="ghost" size="sm" onClick={() => cancelarItem(item.id)}>Cancelar</Button>
+                      )}
+                      <Button variant="ghost" size="sm" onClick={() => excluirItem(item.id)}>Excluir</Button>
+                    </div>
+                  </Card.Body>
+                </Card>
+              );
+            })}
           </div>
         )}
 

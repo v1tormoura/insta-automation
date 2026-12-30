@@ -30,6 +30,6 @@ export const urlDaMiniatura = id =>
   `${api.defaults.baseURL}/preparos/saidas/${id}/miniatura?token=${encodeURIComponent(getToken() || '')}`;
 
 export const pedirZip = saidas => api.post('/preparos/zip', { saidas }).then(r => r.data);
-export const enviarParaBiblioteca = saidas => api.post('/preparos/biblioteca', { saidas }).then(r => r.data);
+export const enviarParaBiblioteca = (saidas, pasta) => api.post('/preparos/biblioteca', { saidas, pasta }).then(r => r.data);
 export const cancelar = ids => api.post('/preparos/cancelar', { ids }).then(r => r.data);
 export const excluir = ids => api.delete('/preparos', { data: { ids } }).then(r => r.data);

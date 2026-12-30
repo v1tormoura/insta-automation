@@ -372,6 +372,25 @@ describe('API', () => {
     expect((await api('GET', `/preparos/saidas/${ids[0]}`, { token: dono })).status).toBe(404);
   }, 60_000);
 
+  test('enviar pra Biblioteca: pasta escolhida (normalizada) ou "Variações" por padrão', async () => {
+    const token = await usuario('gina');
+    const r1 = await enviar(token, FOTO, { formatos: ['1x1'] });
+    await preparo.processar({ id: r1.dados.item.id });
+    const r2 = await enviar(token, FOTO, { formatos: ['1x1'] });
+    await preparo.processar({ id: r2.dados.item.id });
+    const itens = (await api('GET', '/preparos', { token })).dados.itens;
+    const idsSaida1 = itens.find(i => i.id === r1.dados.item.id).saidas.map(s => s.id);
+    const idsSaida2 = itens.find(i => i.id === r2.dados.item.id).saidas.map(s => s.id);
+
+    const semPasta = await api('POST', '/preparos/biblioteca', { token, corpo: { saidas: idsSaida1 } });
+    expect(semPasta.dados.enviados).toBe(1);
+    const comPasta = await api('POST', '/preparos/biblioteca', { token, corpo: { saidas: idsSaida2, pasta: '  Conteúdo Pronto!! ' } });
+    expect(comPasta.dados.enviados).toBe(1);
+
+    const biblioteca = await sql`select folder from media where usuario_id = (select id from usuarios where email = 'gina@teste.com') order by created_at`;
+    expect(biblioteca.map(b => b.folder)).toEqual(['Variações', 'contedo pronto']);
+  });
+
   test('cancelar no meio mata o ffmpeg e apaga tudo', async () => {
     const token = await usuario('fabi');
     const r = await enviar(token, LONGO, { formatos: ['9x16', '4x5', '1x1'], enquadramento: 'desfoque', qualidade: 'alta' });

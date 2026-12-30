@@ -960,10 +960,14 @@ function iniciarLimpeza() {
  * Copia saídas prontas para a Biblioteca (pasta "Variações"), de onde o Postar
  * as usa — inclusive a capa, no seletor de capa. A cópia é da Biblioteca: não
  * expira junto com o resultado.
+ * @param {string} [pasta] — pasta de destino na Biblioteca; vazio ou só
+ *   caracteres inválidos vira "Variações" (o padrão de sempre).
  * @returns {Promise<{enviados: object[], erros: string[]}>}
  */
-async function enviarParaBiblioteca(usuarioId, saidaIds) {
+async function enviarParaBiblioteca(usuarioId, saidaIds, pasta) {
   const { media } = require('../repos');
+  // Mesma normalização de nome de pasta do resto da Biblioteca (mediaController.js).
+  const nomeDaPasta = String(pasta || '').trim().toLowerCase().replace(/[^a-z0-9_\-\s]/g, '').trim() || 'Variações';
   const enviados = [], erros = [];
   const marcadas = new Set();
   for (const saidaId of saidaIds) {
@@ -975,7 +979,7 @@ async function enviarParaBiblioteca(usuarioId, saidaIds) {
     const item = await media.de(usuarioId).insert({
       filename: nome, originalName: s.saida.nome, path: nome, url: `/uploads/${nome}`,
       mimeType: { mp4: 'video/mp4', jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }[s.saida.ext] || 'application/octet-stream',
-      size: fs.statSync(path.join(UPLOADS, nome)).size, type: video ? 'video' : 'image', folder: 'Variações',
+      size: fs.statSync(path.join(UPLOADS, nome)).size, type: video ? 'video' : 'image', folder: nomeDaPasta,
     });
     if (video) require('./miniaturaDeVideo').garantirMiniatura(UPLOADS, nome).catch(() => {});
     enviados.push(item);
