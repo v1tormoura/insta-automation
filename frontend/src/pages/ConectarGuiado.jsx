@@ -124,7 +124,7 @@ export default function ConectarGuiado() {
             Conectar Instagram ao GhostReels
           </h1>
           <p style={{ margin: '7px 0 20px', textAlign: 'center', fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', lineHeight: 1.65 }}>
-            Siga os 2 passos para autorizar esta conta sem erro:
+            2 passos para autorizar esta conta sem erro:
           </p>
 
           {erro && (

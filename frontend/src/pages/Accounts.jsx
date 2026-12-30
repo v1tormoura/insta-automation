@@ -1305,8 +1305,8 @@ export default function Accounts() {
         {escolhaOAuth && <>
           <div style={{ fontSize:'var(--mf-t-xs)', color:'var(--mf-text-2)', margin:'-8px 0 4px' }}>
             {escolhaOAuth.account
-              ? `Reconectar @${escolhaOAuth.account.username} — siga os 2 passos:`
-              : 'Siga os 2 passos para autorizar sua conta sem erro:'}
+              ? `Reconectar @${escolhaOAuth.account.username} — 2 passos:`
+              : '2 passos para autorizar sem erro:'}
           </div>
 
           {/* Com mais de um app, a conta precisa ser testadora do app
@@ -1367,25 +1367,30 @@ export default function Accounts() {
           {/* Janela anônima: cada uma começa sem login nem cookie, então cada
               conta é conectada num navegador "vazio". O site não consegue abrir
               a janela (bloqueio do navegador); copia o link e diz o atalho. */}
-          <Button variant="ghost" style={{ width:'100%', justifyContent:'center', marginBottom:8,
-              color:'var(--mf-mod, var(--mf-accent-500))',
-              background:'color-mix(in oklch, var(--mf-mod-contas) 8%, transparent)' }}
-            onClick={() => { copiarLinkGuiado(escolhaOAuth.account?.id || 'new', { anonima: true }); setEscolhaOAuth(null); }}>
-            <IcoCopy /> Conectar em janela anônima ({atalhoAnonimo})
-          </Button>
+          <div style={{ display:'grid', gap:10 }}>
+            <div>
+              <Button variant="ghost" style={{ width:'100%', justifyContent:'center',
+                  color:'var(--mf-mod, var(--mf-accent-500))',
+                  background:'color-mix(in oklch, var(--mf-mod-contas) 8%, transparent)' }}
+                onClick={() => { copiarLinkGuiado(escolhaOAuth.account?.id || 'new', { anonima: true }); setEscolhaOAuth(null); }}>
+                <IcoCopy /> Conectar em janela anônima ({atalhoAnonimo})
+              </Button>
+              <div style={{ fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)', lineHeight:1.6, marginTop:5 }}>
+                Abre uma janela vazia; entre na conta lá e permita. Repita para cada conta.
+              </div>
+            </div>
 
-          <Button variant="ghost" style={{ width:'100%', justifyContent:'center',
-              color:'var(--mf-mod, var(--mf-accent-500))',
-              background:'color-mix(in oklch, var(--mf-mod-contas) 8%, transparent)' }}
-            onClick={() => { copiarLinkGuiado(escolhaOAuth.account?.id || 'new'); setEscolhaOAuth(null); }}>
-            <IcoCopy /> Copiar link guiado (para Multilogin)
-          </Button>
-
-          <div style={{ fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)', lineHeight:1.7, marginTop:12 }}>
-            <strong>Janela anônima:</strong> copia o link; abra uma janela anônima, cole, entre na conta e permita.
-            Cada janela nova começa vazia — feche e repita para a próxima conta.<br />
-            <strong>Multilogin:</strong> cole no perfil onde a conta já está logada.
-            Nos dois casos a conta entra aqui sozinha.
+            <div>
+              <Button variant="ghost" style={{ width:'100%', justifyContent:'center',
+                  color:'var(--mf-mod, var(--mf-accent-500))',
+                  background:'color-mix(in oklch, var(--mf-mod-contas) 8%, transparent)' }}
+                onClick={() => { copiarLinkGuiado(escolhaOAuth.account?.id || 'new'); setEscolhaOAuth(null); }}>
+                <IcoCopy /> Copiar link guiado (para Multilogin)
+              </Button>
+              <div style={{ fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)', lineHeight:1.6, marginTop:5 }}>
+                Cole no perfil onde a conta já está logada.
+              </div>
+            </div>
           </div>
 
           {/* A saída de emergência, não o caminho normal.

@@ -155,7 +155,7 @@ export default function PassosDeConexao({
         numero={1}
         feito={abriuInstagram}
         titulo="Aceitar convite no Instagram"
-        descricao={<>Faça login no Instagram (se pedir) e, na aba <strong>Convites para testador</strong> de <strong>Apps e sites</strong>, clique em <strong>Aceitar</strong>.</>}
+        descricao={<>Em <strong>Apps e sites → Convites para testador</strong>, aceite o convite.</>}
       >
         <button type="button" className="btn-ghost tom-modulo"
           style={{ width: '100%', justifyContent: 'center', padding: '10px',
@@ -180,7 +180,7 @@ export default function PassosDeConexao({
       <Passo
         numero={2}
         titulo="Autorizar e conectar"
-        descricao="Depois de aceitar o convite, clique abaixo para transformar a conta em profissional e concluir a conexão."
+        descricao="Transforma a conta em profissional e conclui a conexão."
       >
         <button type="button" className="btn-primary" disabled={indo}
           style={{ width: '100%', justifyContent: 'center', padding: '11px' }}
