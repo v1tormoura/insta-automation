@@ -335,7 +335,11 @@ async function conferirPublicada(conta, entrada, estado, mediaId, problemaDaMeta
   const recusouLegenda = legendaEsperada && problemaDaMeta === 'CAPTION_NOT_ATTACHED';
   const normalizarLegenda = texto => String(texto || '').replace(/\r\n/g, '\n').normalize('NFC').trim();
   const bate = publicada => normalizarLegenda(publicada?.caption) === normalizarLegenda(entrada.legenda);
-  const pausas = legendaEsperada && !recusouLegenda ? [0, 2 * SEGUNDO, 5 * SEGUNDO] : [0];
+  /* 7s (0+2+5) dava muito falso positivo: a Meta nem sempre reflete a legenda
+     na leitura tão rápido quanto isso, sobretudo com várias contas publicando
+     juntas — o post saía com legenda, mas a conferência via vazia e avisava
+     "sem legenda confirmada" à toa. Agora vai até 35s de chances. */
+  const pausas = legendaEsperada && !recusouLegenda ? [0, 2 * SEGUNDO, 3 * SEGUNDO, 5 * SEGUNDO, 10 * SEGUNDO, 15 * SEGUNDO] : [0];
   for (const pausa of pausas) {
     if (pausa) await tempo.esperar(pausa);
     try {

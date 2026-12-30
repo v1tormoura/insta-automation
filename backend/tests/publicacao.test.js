@@ -233,6 +233,16 @@ describe('envio direto do vídeo', () => {
     expect(chamadas.filter(c => c.url.includes('/media_publish'))).toHaveLength(1);
   });
 
+  test('legenda demora a aparecer: a conferência espera até a 5ª leitura antes de desistir', async () => {
+    // Antes eram só 3 chances (0, 2s, 5s) — a Meta demorando mais que isso
+    // pra refletir a legenda já virava "sem legenda" por engano.
+    roteiro.legendasLidas = ['', '', '', '', 'oi'];
+    const r = await publicacao.publicarNoInstagram(conta, reelDireto());
+    expect(r.semLegenda).toBeUndefined();
+    expect(chamadas.filter(c => c.url.includes('/MIDIA_NO_AR?'))).toHaveLength(5);
+    expect(chamadas.filter(c => c.url.includes('/media_publish'))).toHaveLength(1);
+  });
+
   test('erro nas leituras pós-publicação gera aviso de conferência, sem republicar', async () => {
     roteiro.erroNaConferencia = true;
     const r = await publicacao.publicarNoInstagram(conta, reelDireto());
