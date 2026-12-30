@@ -26,6 +26,7 @@ const telas = {
   MetricasDosPerfis: () => import('./pages/MetricasDosPerfis'),
   MinhaConta: () => import('./pages/MinhaConta'),
   MediaLibrary: () => import('./pages/MediaLibrary'),
+  PreparoDeMidia: () => import('./pages/PreparoDeMidia'),
   Webhook: () => import('./pages/Webhook'),
   Presell: () => import('./pages/Presell'),
   Atividade: () => import('./pages/Atividade'),
@@ -51,6 +52,7 @@ const Performance = lazy(telas.Performance);
 const MetricasDosPerfis = lazy(telas.MetricasDosPerfis);
 const MinhaConta = lazy(telas.MinhaConta);
 const MediaLibrary = lazy(telas.MediaLibrary);
+const PreparoDeMidia = lazy(telas.PreparoDeMidia);
 const Webhook = lazy(telas.Webhook);
 const Presell = lazy(telas.Presell);
 const Atividade = lazy(telas.Atividade);
@@ -169,6 +171,7 @@ export default function App() {
               <Route path="/usuarios"       element={<SoAdmin><Usuarios /></SoAdmin>} />
               <Route path="/admin/ranking"  element={<SoAdmin><Ranking /></SoAdmin>} />
               <Route path="/biblioteca"          element={<MediaLibrary />} />
+              <Route path="/preparo-de-midia"    element={<PreparoDeMidia />} />
               <Route path="/webhook"             element={<Webhook />} />
               <Route path="/presell"             element={<Presell />} />
               <Route path="/atividade"           element={<Atividade />} />

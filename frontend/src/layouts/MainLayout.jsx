@@ -221,6 +221,7 @@ const NAV_GROUPS = [
     title: 'CONTEÚDO',
     items: [
       { to: '/biblioteca', mod: 'publicar',      label: 'Biblioteca',     sub: 'Mídias e pastas',     icon: ICONS.media       },
+      { to: '/preparo-de-midia', mod: 'publicar', label: 'Preparo de Mídia', sub: 'Converte e melhora', icon: ICONS.variacoes },
       { to: '/legends', mod: 'publicar',         label: 'Legendas',       sub: 'Textos salvos',       icon: ICONS.legends     },
     ],
   },
