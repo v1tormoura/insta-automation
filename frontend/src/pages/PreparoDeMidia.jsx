@@ -211,6 +211,21 @@ export default function PreparoDeMidia() {
   async function cancelarItem(id) { await cancelar([id]).catch(() => {}); carregarItens(); }
   async function excluirItem(id) { await excluir([id]).catch(() => {}); carregarItens(); }
 
+  // A seleção é por saída (pra zip/Biblioteca); excluir é por item inteiro —
+  // então aqui cada saída selecionada vira o item que a gerou.
+  async function excluirSelecionadas() {
+    if (!selecionadas.size) return;
+    const idsDosItens = [...new Set(
+      itens.filter(i => (i.saidas || []).some(s => selecionadas.has(s.id))).map(i => i.id),
+    )];
+    try {
+      await excluir(idsDosItens);
+      avisar('success', 'Excluído', `${idsDosItens.length} arquivo(s) excluído(s).`);
+      setSelecionadas(new Set());
+      carregarItens();
+    } catch (e) { avisar('error', 'Erro', e.response?.data?.error || 'Falha ao excluir.'); }
+  }
+
   const pageIcon = (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="m12 2 9 5-9 5-9-5 9-5z" /><path d="m3 12 9 5 9-5" /><path d="m3 17 9 5 9-5" />
@@ -459,6 +474,7 @@ export default function PreparoDeMidia() {
               <span style={{ fontSize: 'var(--mf-t-sm)', color: 'var(--mf-text-2)', alignSelf: 'center' }}>{selecionadas.size} selecionada(s)</span>
               <Button variant="secondary" size="sm" onClick={baixarSelecionadas}>Baixar .zip</Button>
               <Button variant="primary" size="sm" onClick={abrirEnvioParaBiblioteca}>Enviar p/ Biblioteca</Button>
+              <Button variant="danger" size="sm" onClick={excluirSelecionadas}>Excluir selecionados</Button>
               <Button variant="ghost" size="sm" onClick={() => setSelecionadas(new Set())}>Limpar seleção</Button>
             </div>
           )}
@@ -471,22 +487,49 @@ export default function PreparoDeMidia() {
         ) : !itens.length ? (
           <Vazio titulo="Nada processado ainda" descricao="Envie uma foto ou vídeo acima para começar." />
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 'var(--mf-3)', marginTop: 'var(--mf-3)' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 'var(--mf-3)', marginTop: 'var(--mf-3)' }}>
             {itens.map(item => {
               const tags = resumoDaConfig(item.config);
+              const prontas = (item.saidas || []).filter(s => !s.erro);
+              const principal = prontas[0];
               return (
-                <Card key={item.id}>
-                  <Card.Body style={{ display: 'grid', gridTemplateColumns: '100%', gap: 8, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <strong style={{ fontSize: 'var(--mf-t-sm)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 }} title={item.nomeOriginal}>
-                        {item.nomeOriginal}
-                      </strong>
-                      <span style={{ flexShrink: 0 }}>
-                        <Badge tone={STATUS_TOM[item.status] || 'neutral'} dot={item.status === 'processando'}>
-                          {STATUS_LABEL[item.status] || item.status}
-                        </Badge>
+                <Card key={item.id} style={{ overflow: 'hidden' }}>
+                  {/* Prévia grande, no mesmo padrão da Biblioteca de Mídias. */}
+                  <div style={{ width: '100%', aspectRatio: '1', background: 'var(--mf-bg)', position: 'relative' }}>
+                    {principal ? (
+                      <a href={urlDaSaida(principal.id, { inline: true })} target="_blank" rel="noreferrer" style={{ display: 'block', width: '100%', height: '100%' }}>
+                        {principal.miniatura ? (
+                          <img src={urlDaMiniatura(principal.id)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : (
+                          <div style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', color: 'var(--mf-text-3)' }}>
+                            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                              <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-5-5L5 21" />
+                            </svg>
+                          </div>
+                        )}
+                      </a>
+                    ) : (
+                      <div style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center' }}>
+                        {item.status === 'processando' ? <span className="mf-spin" /> : <span style={{ color: 'var(--mf-text-3)', fontSize: 'var(--mf-t-h2)' }}>—</span>}
+                      </div>
+                    )}
+                    <span style={{ position: 'absolute', top: 6, right: 6 }}>
+                      <Badge tone={STATUS_TOM[item.status] || 'neutral'} dot={item.status === 'processando'}>
+                        {STATUS_LABEL[item.status] || item.status}
+                      </Badge>
+                    </span>
+                    {prontas.length > 1 && (
+                      <span style={{ position: 'absolute', bottom: 6, right: 6, fontSize: 'var(--mf-t-nano)', fontWeight: 700,
+                        padding: '2px 6px', borderRadius: 'var(--mf-r-xs)', background: 'oklch(0 0 0 / 0.65)', color: 'var(--mf-text)' }}>
+                        +{prontas.length - 1}
                       </span>
-                    </div>
+                    )}
+                  </div>
+
+                  <Card.Body style={{ display: 'grid', gridTemplateColumns: '100%', gap: 8, minWidth: 0 }}>
+                    <strong style={{ fontSize: 'var(--mf-t-sm)', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', lineHeight: 1.3, wordBreak: 'break-all' }} title={item.nomeOriginal}>
+                      {item.nomeOriginal}
+                    </strong>
 
                     {!!tags.length && (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
@@ -505,17 +548,13 @@ export default function PreparoDeMidia() {
                       <span style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-danger-500)' }}>{item.erro}</span>
                     )}
 
-                    {!!(item.saidas || []).length && (
+                    {!!prontas.length && (
                       <div style={{ display: 'grid', gap: 6 }}>
-                        {item.saidas.filter(s => !s.erro).map(s => (
+                        {prontas.map(s => (
                           <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                             <span style={{ flexShrink: 0 }}>
                               <Checkbox checked={selecionadas.has(s.id)} onChange={() => alternarSelecao(s.id)} />
                             </span>
-                            {s.miniatura && (
-                              <img src={urlDaMiniatura(s.id)} alt="" width={36} height={36}
-                                style={{ objectFit: 'cover', borderRadius: 'var(--mf-r-sm)', flexShrink: 0 }} />
-                            )}
                             <span style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {s.rotulo} · {fmtBytes(s.bytes)}{s.naBiblioteca ? ' · na Biblioteca ✓' : ''}
                             </span>
@@ -531,9 +570,9 @@ export default function PreparoDeMidia() {
 
                     <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
                       {['aguardando', 'processando'].includes(item.status) && (
-                        <Button variant="ghost" size="sm" onClick={() => cancelarItem(item.id)}>Cancelar</Button>
+                        <Button variant="secondary" size="sm" style={{ flex: 1, justifyContent: 'center' }} onClick={() => cancelarItem(item.id)}>Cancelar</Button>
                       )}
-                      <Button variant="ghost" size="sm" onClick={() => excluirItem(item.id)}>Excluir</Button>
+                      <Button variant="danger" size="sm" style={{ flex: 1, justifyContent: 'center' }} onClick={() => excluirItem(item.id)}>Excluir</Button>
                     </div>
                   </Card.Body>
                 </Card>
