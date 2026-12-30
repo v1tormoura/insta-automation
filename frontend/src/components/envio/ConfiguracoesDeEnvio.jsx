@@ -7,23 +7,21 @@
  *                         (depois do último envio dessas contas) · daqui X horas
  *   2. Ritmo              intervalo entre posts (desligado por padrão — min/h/
  *                         dias quem ligar), intervalo entre contas e posts por rodada
- *   3. Intervalos salvos  um toque para usar; o ativo já vem escolhido
- *   4. Distribuição       todas recebem todos · rodízio · em blocos · dividir
+ *   3. Distribuição       todas recebem todos · rodízio · em blocos · dividir
  *                         (teste) · fila deslocada · personalizada (mídia a mídia)
  *                         e a ordem de envio (na ordem da lista ou embaralhar)
- *   5. Total do envio     publicações, rodadas, horários mínimos estimados,
+ *   4. Total do envio     publicações, rodadas, horários mínimos estimados,
  *                         pico por conta em 24 h e os avisos de limite
  *
  * Sem identificação (nome/etiqueta do envio): não servia pra nada no uso real
  * — a Fila já identifica pelo conteúdo e pelas contas.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  CalendarClock, Check, ChevronLeft, ChevronRight, Clock, Layers, ListOrdered, Pencil, Plus, Save, Send,
-  Shuffle, SlidersHorizontal, Timer, Trash2, Users, Zap, AlertTriangle, Ban, Hourglass, Star,
+  CalendarClock, Check, ChevronLeft, ChevronRight, Clock, Layers, ListOrdered, Send,
+  Shuffle, SlidersHorizontal, Users, Zap, AlertTriangle, Ban, Hourglass,
 } from 'lucide-react';
-import api from '../../services/api';
 import { Switch } from '../../design/components';
 import {
   DISTRIBUICOES, MINUTOS_DA_UNIDADE, atalhosDeHorario, contasDeCadaMidia, plano, rotuloDeMinutos,
@@ -115,167 +113,6 @@ const chip = ativo => ({
   background: ativo ? tinta(cor, 14) : 'transparent', color: ativo ? 'var(--mf-text)' : 'var(--mf-text-3)',
   border: `1px solid ${ativo ? tinta(cor, 55) : 'var(--mf-border)'}`,
 });
-
-/* ── Intervalos salvos ─────────────────────────────────────────────────── */
-
-function IntervalosSalvos({ intervaloMin, entreContasMin, postsPorRodada, onUsar, selecionado, onIntervaloSalvo }) {
-  const [lista, setLista] = useState([]);
-  const [gerenciar, setGerenciar] = useState(false);
-  const [editando, setEditando] = useState(null); // null | 'novo' | objeto
-  const [nome, setNome] = useState('');
-  const [erro, setErro] = useState('');
-  const [carregando, setCarregando] = useState(true);
-  const [acao, setAcao] = useState(false);
-  const selecionadoAtual = useRef(selecionado);
-  const usarAtual = useRef(onUsar);
-  const atualizarSelecionadoAtual = useRef(onIntervaloSalvo);
-  selecionadoAtual.current = selecionado;
-  usarAtual.current = onUsar;
-  atualizarSelecionadoAtual.current = onIntervaloSalvo;
-
-  const carregar = async () => {
-    const { data } = await api.get('/posts/intervalos');
-    const intervalos = Array.isArray(data) ? data : [];
-    setLista(intervalos);
-    return intervalos;
-  };
-  useEffect(() => {
-    let ativa = true;
-    let rascunho = null;
-    try {
-      rascunho = JSON.parse(localStorage.getItem('posts_form_draft_v1') || 'null');
-    } catch { /* rascunho inválido segue para o padrão salvo */ }
-
-    api.get('/posts/intervalos').then(({ data }) => {
-      if (!ativa) return;
-      const intervalos = Array.isArray(data) ? data : [];
-      setLista(intervalos);
-      const temRitmoRascunhado = rascunho
-        && ('intervalMins' in rascunho || 'intervaloEntreContas' in rascunho || 'intervaloLigado' in rascunho);
-      if (temRitmoRascunhado) {
-        const salvo = intervalos.some(it => it.id === rascunho.intervaloSalvoId) ? rascunho.intervaloSalvoId : null;
-        atualizarSelecionadoAtual.current(salvo);
-        return;
-      }
-      const padrao = intervalos.find(it => it.ativo);
-      if (selecionadoAtual.current === undefined) {
-        if (padrao) usarAtual.current(padrao);
-        else atualizarSelecionadoAtual.current(null);
-      }
-    }).catch(e => {
-      if (!ativa) return;
-      if (selecionadoAtual.current === undefined) atualizarSelecionadoAtual.current(null);
-      setErro(e?.response?.data?.error || 'Não consegui carregar os intervalos salvos. Tente atualizar a página.');
-    }).finally(() => { if (ativa) setCarregando(false); });
-
-    return () => { ativa = false; };
-  }, []);
-
-  const salvar = async () => {
-    setErro('');
-    const base = editando === 'novo' ? { intervalMinutes: intervaloMin, intervaloEntreContas: entreContasMin, postsCount: postsPorRodada } : editando;
-    setAcao(true);
-    try {
-      const corpo = { nome, intervalMinutes: base.intervalMinutes, intervaloEntreContas: base.intervaloEntreContas, postsCount: base.postsCount };
-      const { data } = editando === 'novo' ? await api.post('/posts/intervalos', corpo) : await api.put(`/posts/intervalos/${editando.id}`, corpo);
-      setEditando(null); setNome('');
-      setErro('');
-      try { await carregar(); } catch { setErro('Intervalo salvo, mas a lista não atualizou. Atualize a página para conferir.'); }
-      if (data?.id) onUsar(data);
-    } catch (e) {
-      setErro(e?.response?.data?.error || 'Não consegui salvar');
-    } finally {
-      setAcao(false);
-    }
-  };
-  const ativar = async (it, ativo) => {
-    setErro(''); setAcao(true);
-    try {
-      await api.patch(`/posts/intervalos/${it.id}/ativo`, { ativo });
-      try { await carregar(); } catch { setErro('A alteração foi salva, mas a lista não atualizou. Atualize a página para conferir.'); }
-    } catch (e) {
-      setErro(e?.response?.data?.error || 'Não consegui atualizar o intervalo padrão.');
-    } finally { setAcao(false); }
-  };
-  const apagar = async it => {
-    setErro(''); setAcao(true);
-    try {
-      await api.delete(`/posts/intervalos/${it.id}`);
-      try { await carregar(); } catch { setErro('O intervalo foi apagado, mas a lista não atualizou. Atualize a página para conferir.'); }
-      if (selecionado === it.id) onIntervaloSalvo(null);
-    } catch (e) {
-      setErro(e?.response?.data?.error || 'Não consegui apagar o intervalo.');
-    } finally { setAcao(false); }
-  };
-
-  return (
-    <div style={{ display: 'grid', gap: 8 }}>
-      {carregando && <Ajuda>Carregando seus intervalos salvos…</Ajuda>}
-      {lista.length ? (
-        <div className="post-interval-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 6 }}>
-          {lista.map(it => {
-            const ativo = selecionado === it.id;
-            return (
-              <div key={it.id} className="post-interval-card" style={{ position: 'relative' }}>
-                <button type="button" className="post-interval-preset" onClick={() => onUsar(it)} aria-pressed={ativo}
-                  style={{ width: '100%', textAlign: 'left', padding: '8px 10px', borderRadius: 'var(--mf-r-md)', cursor: 'pointer',
-                    background: ativo ? tinta(cor, 12) : 'var(--mf-surface-2)', border: `1px solid ${ativo ? tinta(cor, 55) : 'var(--mf-border)'}`,
-                    boxShadow: ativo ? `0 0 16px -8px ${tinta(cor, 70)}` : 'none' }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--mf-t-sm)', fontWeight: 750, color: 'var(--mf-text)', paddingRight: gerenciar ? 104 : 0 }}>
-                    {it.ativo && <Star size={11} fill="currentColor" style={{ color: 'var(--mf-warning-500)', flexShrink: 0 }} />}
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.nome}</span>
-                  </span>
-                  <span style={{ display: 'block', fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', marginTop: 2 }}>
-                    {it.postsCount ? `${it.postsCount} posts/rodada · ` : ''}a cada {rotuloDeMinutos(it.intervalMinutes)}{it.intervaloEntreContas ? ` · ${it.intervaloEntreContas} min entre contas` : ''}
-                  </span>
-                </button>
-                {gerenciar && (
-                  <span className="post-interval-actions" style={{ position: 'absolute', top: 6, right: 6, display: 'flex', gap: 4 }}>
-                    <button type="button" title={it.ativo ? 'Deixar de vir escolhido' : 'Vir escolhido sempre'} aria-label="Padrão" disabled={acao} onClick={() => ativar(it, !it.ativo)}
-                      style={{ width: 30, height: 30, borderRadius: 8, border: '1px solid var(--mf-border)', cursor: 'pointer', background: 'var(--mf-surface-3)', color: it.ativo ? 'var(--mf-warning-500)' : 'var(--mf-text-3)', display: 'grid', placeItems: 'center' }}>
-                      <Star size={13} fill={it.ativo ? 'currentColor' : 'none'} />
-                    </button>
-                    <button type="button" title="Editar" aria-label="Editar" disabled={acao} onClick={() => { setEditando(it); setNome(it.nome); }}
-                      style={{ width: 30, height: 30, borderRadius: 8, border: '1px solid var(--mf-border)', cursor: 'pointer', background: 'var(--mf-surface-3)', color: 'var(--mf-text-3)', display: 'grid', placeItems: 'center' }}>
-                      <Pencil size={13} />
-                    </button>
-                    <button type="button" title="Apagar" aria-label="Apagar" disabled={acao} onClick={() => apagar(it)}
-                      style={{ width: 30, height: 30, borderRadius: 8, border: '1px solid var(--mf-border)', cursor: 'pointer', background: 'var(--mf-surface-3)', color: 'var(--mf-danger-500)', display: 'grid', placeItems: 'center' }}>
-                      <Trash2 size={13} />
-                    </button>
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ) : !carregando && (
-        <Ajuda>Salve os intervalos que usa sempre; o marcado com ⭐ já vem escolhido.</Ajuda>
-      )}
-
-      {erro && <div role="alert" style={{ padding: '8px 10px', borderRadius: 'var(--mf-r-sm)', color: 'var(--mf-danger-500)', background: tinta('var(--mf-danger-500)', 8), border: `1px solid ${tinta('var(--mf-danger-500)', 35)}`, fontSize: 'var(--mf-t-micro)' }}>{erro}</div>}
-      {editando ? (
-        <div style={{ display: 'grid', gap: 6, padding: 10, borderRadius: 'var(--mf-r-md)', border: `1px dashed ${tinta(cor, 45)}`, background: tinta(cor, 5) }}>
-          <input className="inp" autoFocus value={nome} maxLength={60} onChange={e => setNome(e.target.value)}
-            placeholder="Nome (ex.: Semana, Rápido, Lançamento)" style={{ height: 36 }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); salvar(); } }} />
-          <Ajuda>{editando === 'novo'
-            ? `Guarda: a cada ${rotuloDeMinutos(intervaloMin)}${entreContasMin ? `, ${entreContasMin} min entre contas` : ''}, ${postsPorRodada} post(s) por rodada.`
-            : `Renomear “${editando.nome}”. Para mudar o tempo, ajuste acima e salve como novo.`}</Ajuda>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setEditando(null); setErro(''); }}>Cancelar</button>
-            <button type="button" className="btn btn-sm" disabled={!nome.trim() || acao} onClick={salvar}
-              style={{ background: cor, color: 'white', border: 'none', display: 'inline-flex', alignItems: 'center', gap: 5 }}><Save size={12} /> Salvar</button>
-          </div>
-        </div>
-      ) : (
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <button type="button" style={chip(false)} disabled={acao} onClick={() => { setEditando('novo'); setErro(''); setNome(''); }}><Plus size={11} /> Salvar este intervalo</button>
-          {lista.length > 0 && <button type="button" style={chip(gerenciar)} onClick={() => setGerenciar(g => !g)}>{gerenciar ? 'Concluir' : 'Gerenciar'}</button>}
-        </div>
-      )}
-    </div>
-  );
-}
 
 /* ── Distribuição personalizada (mídia a mídia) ────────────────────────── */
 
@@ -379,7 +216,7 @@ export default function ConfiguracoesDeEnvio(p) {
     intervaloMin, onIntervaloMin, intervaloLigado, onIntervaloLigado,
     entreContasMin, onEntreContasMin, porRodada, onPorRodada,
     distribuicao, onDistribuicao, personalizadas, onPersonalizadas, aleatoria, onAleatoria, loop,
-    itens, contas, limiteDaCota, intervaloSalvoId, onIntervaloSalvo,
+    itens, contas, limiteDaCota,
   } = p;
 
   const [unidade, setUnidade] = useState(() => separarMinutos(intervaloMin).unidade);
@@ -411,15 +248,6 @@ export default function ConfiguracoesDeEnvio(p) {
   if (limiteDaCota && resumo.picoPorContaEm24h > limiteDaCota) {
     avisos.push(`Cada conta publicaria até ${resumo.picoPorContaEm24h} em 24 h; a Meta aceita ${limiteDaCota}. Quando a cota enche, o envio espera ela liberar.`);
   }
-
-  const usarIntervalo = it => {
-    onIntervaloLigado(true);
-    onIntervaloMin(it.intervalMinutes);
-    setUnidade(separarMinutos(it.intervalMinutes).unidade);
-    if (it.intervaloEntreContas != null) onEntreContasMin(it.intervaloEntreContas);
-    if (it.postsCount != null) onPorRodada(Math.max(1, Number(it.postsCount) || 1));
-    onIntervaloSalvo(it.id);
-  };
 
   return (
     <div className="post-configuracoes" style={{ display: 'grid', gap: 'var(--mf-6)' }} data-testid="configuracoes-de-envio">
@@ -468,14 +296,14 @@ export default function ConfiguracoesDeEnvio(p) {
             ? 'Tempo mínimo entre rodadas.'
             : 'Desligado usa o mínimo de 1 min entre rodadas.'}</Ajuda>
           </div>
-          <Switch checked={intervaloLigado} onChange={v => { onIntervaloLigado(v); onIntervaloSalvo(null); }} label="Intervalo entre posts" />
+          <Switch checked={intervaloLigado} onChange={onIntervaloLigado} label="Intervalo entre posts" />
         </div>
         {intervaloLigado && (
           <>
             <div style={{ display: 'flex', gap: 6 }}>
               <input className="inp sem-setas" type="number" min={1} inputMode="decimal" aria-label="Intervalo"
                 value={valorNaUnidade}
-                onChange={e => { onIntervaloMin(Math.min(43200, Math.max(1, Math.round((Number(e.target.value) || 1) * fator)))); onIntervaloSalvo(null); }}
+                onChange={e => onIntervaloMin(Math.min(43200, Math.max(1, Math.round((Number(e.target.value) || 1) * fator))))}
                 style={{ flex: 1, height: 40, textAlign: 'center', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }} />
               <select className="inp" aria-label="Unidade do intervalo" value={unidade} style={{ width: 110, height: 40 }}
                 onChange={e => setUnidade(e.target.value)}>
@@ -485,7 +313,7 @@ export default function ConfiguracoesDeEnvio(p) {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
               {[5, 15, 30, 60, 120, 360, 1440].map(m => (
                 <button key={m} type="button" style={chip(intervaloMin === m)}
-                  onClick={() => { onIntervaloMin(m); setUnidade(separarMinutos(m).unidade); onIntervaloSalvo(null); }}>
+                  onClick={() => { onIntervaloMin(m); setUnidade(separarMinutos(m).unidade); }}>
                   {rotuloDeMinutos(m)}
                 </button>
               ))}
@@ -502,10 +330,8 @@ export default function ConfiguracoesDeEnvio(p) {
                 : `0 = as ${ids.length} contas começam em paralelo, sujeitas ao limite global de publicações.`}</Ajuda>
             </div>
             <input className="inp sem-setas" type="number" min={0} max={1440} inputMode="numeric" aria-label="Intervalo entre contas (minutos)"
-              value={entreContasMin} onChange={e => {
-              onEntreContasMin(Math.min(1440, Math.max(0, Math.round(Number(e.target.value) || 0))));
-              onIntervaloSalvo(null);
-            }}
+              value={entreContasMin}
+              onChange={e => onEntreContasMin(Math.min(1440, Math.max(0, Math.round(Number(e.target.value) || 0))))}
               style={{ width: 64, height: 34, textAlign: 'center', fontWeight: 800 }} />
             <span style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)' }}>min</span>
           </div>
@@ -517,19 +343,14 @@ export default function ConfiguracoesDeEnvio(p) {
             <Ajuda>Quantas mídias por rodada, por conta.</Ajuda>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <button type="button" className="btn btn-ghost btn-sm" aria-label="Menos" disabled={porRodada <= 1} onClick={() => { onPorRodada(Math.max(1, porRodada - 1)); onIntervaloSalvo(null); }}>−</button>
+            <button type="button" className="btn btn-ghost btn-sm" aria-label="Menos" disabled={porRodada <= 1} onClick={() => onPorRodada(Math.max(1, porRodada - 1))}>−</button>
             <span style={{ minWidth: 26, textAlign: 'center', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{porRodada}</span>
-            <button type="button" className="btn btn-ghost btn-sm" aria-label="Mais" disabled={porRodada >= Math.max(1, itens.length)} onClick={() => { onPorRodada(Math.min(Math.max(1, itens.length), porRodada + 1)); onIntervaloSalvo(null); }}>+</button>
+            <button type="button" className="btn btn-ghost btn-sm" aria-label="Mais" disabled={porRodada >= Math.max(1, itens.length)} onClick={() => onPorRodada(Math.min(Math.max(1, itens.length), porRodada + 1))}>+</button>
           </div>
         </div>
       </Secao>
 
-      <Secao n={3} titulo="Intervalos salvos" icone={Timer}>
-        <IntervalosSalvos intervaloMin={intervaloLigado ? intervaloMin : 1} entreContasMin={entreContasMin} postsPorRodada={porRodada}
-          onUsar={usarIntervalo} selecionado={intervaloSalvoId} onIntervaloSalvo={onIntervaloSalvo} />
-      </Secao>
-
-      <Secao n={4} titulo="Distribuição entre as contas" icone={Shuffle}
+      <Secao n={3} titulo="Distribuição entre as contas" icone={Shuffle}
         sub={distribuicaoVale ? `${itens.length} mídia(s) em ${ids.length} contas` : 'Escolha mídias e mais de uma conta'}>
         {distribuicaoVale ? (
           <>
@@ -556,7 +377,7 @@ export default function ConfiguracoesDeEnvio(p) {
         </div>
       </Secao>
 
-      <Secao n={5} titulo="Total do envio" icone={Send}>
+      <Secao n={4} titulo="Total do envio" icone={Send}>
         <div className="post-summary-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }} data-testid="total-do-envio">
           {[
             ['Mídias', itens.length, Layers],

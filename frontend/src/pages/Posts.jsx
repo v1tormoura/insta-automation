@@ -176,20 +176,6 @@ function _previewLegenda(tpl, seed) {
   });
 }
 
-const CTA_PADRAO_KEY = 'posts_cta_padrao_v1';
-const CTA_PADRAO_SISTEMA = 'Completo nos destaques! 🔥➡️ @{username}';
-/* O exemplo antigo ("Acesse meu bot gratuito no Telegram") pode ter ficado
-   guardado como padrão de quem só marcou e desmarcou. Não é escolha de
-   ninguém — cede ao padrão novo. */
-const CTA_EXEMPLO_ANTIGO = '👇 Acesse meu bot gratuito no Telegram!\n🤖 {link}';
-const ctaPadrao = () => {
-  try {
-    const salvo = localStorage.getItem(CTA_PADRAO_KEY);
-    return (salvo && salvo !== CTA_EXEMPLO_ANTIGO) ? salvo : CTA_PADRAO_SISTEMA;
-  } catch { return CTA_PADRAO_SISTEMA; }
-};
-const lembrarCta = v => { if (String(v).trim()) { try { localStorage.setItem(CTA_PADRAO_KEY, v); } catch { /* segue sem este dado */ } } };
-
 export default function Posts() {
   const navigate = useNavigate();
   const [posts, setPosts] = useState([]);
@@ -257,9 +243,6 @@ export default function Posts() {
   const tarefaDeEnvio = useTarefa('postar');
   const posting = tarefaDeEnvio?.fase === 'rodando';
   const [posted, setPosted]   = useState(false);
-  /* Comentário fixado: desligado por padrão — só liga quem quiser, com o texto padrão da pessoa pronto se ligar. */
-  const [ctaComment, setCtaComment]       = useState(ctaPadrao);
-  const [comentarioAtivo, setComentarioAtivo] = useState(false);
   const [mediaSource, setMediaSource]     = useState('upload');
   const [libraryMedia, setLibraryMedia]   = useState([]);
   const [showLibPicker, setShowLibPicker] = useState(false);
@@ -291,7 +274,6 @@ export default function Posts() {
   const [intervaloLigado, setIntervaloLigado] = useState(false);
   const [distribuicao,    setDistribuicao]    = useState('todas');
   const [personalizadas,  setPersonalizadas]  = useState({});
-  const [intervaloSalvoId, setIntervaloSalvoId] = useState(undefined);
   const [fimDaFila,       setFimDaFila]       = useState({ carregando: false, fimEm: null, envio: null });
   const intervaloEfetivo = intervaloLigado ? intervalMins : 1;
   const inicio = inicioDoEnvio(inicioEscolhido, horasDepois, scheduledAt, fimDaFila.fimEm, intervaloEfetivo);
@@ -299,11 +281,6 @@ export default function Posts() {
   const DRAFT_POSTS_KEY = 'posts_form_draft_v1';
   const draftInitialized = useRef(false);
   const skipInitialDraftSave = useRef(true);
-
-  /* O comentário fixado que a pessoa escreve vira o PADRÃO dela: ao marcar
-     "Ativo" volta o texto que ela usa, não o exemplo do código. Antes, cada
-     envio apagava o campo e o "Ativo" trazia de volta o exemplo — quem usava
-     um texto próprio digitava de novo a cada publicação. */
 
   /* ── Restaura rascunho de posts salvo ────────────────────────────────────── */
   useEffect(() => {
@@ -314,13 +291,7 @@ export default function Posts() {
         if (d.caption !== undefined) setCaption(d.caption);
         if (d.postType) setPostType(d.postType);
         if (d.intervalMins !== undefined) setIntervalMins(d.intervalMins);
-        if (d.intervaloSalvoId !== undefined) setIntervaloSalvoId(d.intervaloSalvoId);
-        else if (d.intervalMins !== undefined || d.intervaloEntreContas !== undefined) setIntervaloSalvoId(null);
         if (d.simultaneousLimit !== undefined) setSimultaneousLimit(d.simultaneousLimit);
-        if (d.ctaComment !== undefined) setCtaComment(d.ctaComment || ctaPadrao());
-        // Rascunho antigo: comentário vazio era o "desligado".
-        if (d.comentarioAtivo !== undefined) setComentarioAtivo(!!d.comentarioAtivo);
-        else if (d.ctaComment !== undefined) setComentarioAtivo(!!String(d.ctaComment).trim());
         if (Array.isArray(d.selectedAccounts) && d.selectedAccounts.length) setSelectedAccounts(d.selectedAccounts);
         if (d.mediaSource) setMediaSource(d.mediaSource);
         if (d.ordemDasMidias) setOrdemDasMidias(d.ordemDasMidias);
@@ -354,15 +325,15 @@ export default function Posts() {
     try {
       localStorage.setItem(DRAFT_POSTS_KEY, JSON.stringify({
         caption, postType, intervalMins, simultaneousLimit,
-        ctaComment, comentarioAtivo, selectedAccounts, mediaSource,
+        selectedAccounts, mediaSource,
         ordemDasMidias, midiasAleatorias, rodizioDeMidias, loopInfinito, marcaDagua,
-        nomeDoEnvio, intervaloEntreContas, intervaloSalvoId, legendaAleatoria, capaPorPerfil, distribuicao, intervaloLigado,
+        nomeDoEnvio, intervaloEntreContas, legendaAleatoria, capaPorPerfil, distribuicao, intervaloLigado,
         /* Só o que veio da biblioteca: um File escolhido do computador não
            sobrevive ao refresh, e guardar só o nome enganaria. */
         capasPorConta: Object.fromEntries(Object.entries(capasPorConta).filter(([, c]) => c?.arquivo).map(([id, c]) => [id, { arquivo: c.arquivo, url: c.url, rotulo: c.rotulo }])),
       }));
     } catch { /* segue sem este dado */ }
-  }, [caption, postType, intervalMins, simultaneousLimit, ctaComment, comentarioAtivo, selectedAccounts, mediaSource, ordemDasMidias, midiasAleatorias, rodizioDeMidias, loopInfinito, marcaDagua, nomeDoEnvio, intervaloEntreContas, intervaloSalvoId, legendaAleatoria, capaPorPerfil, capasPorConta, distribuicao, intervaloLigado]);
+  }, [caption, postType, intervalMins, simultaneousLimit, selectedAccounts, mediaSource, ordemDasMidias, midiasAleatorias, rodizioDeMidias, loopInfinito, marcaDagua, nomeDoEnvio, intervaloEntreContas, legendaAleatoria, capaPorPerfil, capasPorConta, distribuicao, intervaloLigado]);
 
   /* A biblioteca, do jeito que o sorteio a vê: só ativas, agrupadas por
      categoria. É o que o bloco "sortear a cada post" mostra — o mesmo filtro
@@ -548,7 +519,6 @@ export default function Posts() {
     /* Não há teto diário interno. A cota da API Meta é conferida no backend e
        a fila retoma automaticamente se a plataforma pedir para aguardar. */
     if (marcaDagua.ativa) form.append('marcaDagua', JSON.stringify(marcaDagua));
-    if (comentarioAtivo && ctaComment.trim()) form.append('ctaComment', ctaComment);
     /* Recalculado agora, no clique: "daqui 1h" conta a partir do envio; "em
        sequência" relê o fim do último envio dessas contas. */
     let fimEm = fimDaFila.fimEm;
@@ -1153,40 +1123,6 @@ export default function Posts() {
               </div>
             </details>
 
-            {/* Comentário fixado: sempre aberto; o interruptor só liga/desliga neste envio. */}
-            <div className="mf-card" data-testid="comentario-fixado">
-              <div style={cardHdStyle}>
-                <TituloDeCartao icone="comentario">Comentário fixado automático</TituloDeCartao>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 'var(--mf-t-xs)', color: comentarioAtivo ? 'var(--mf-mod, var(--mf-accent-500))' : 'var(--mf-text-3)' }}>
-                  <Checkbox checked={comentarioAtivo} onChange={setComentarioAtivo} aria-label="Comentário fixado ativo" />
-                  {comentarioAtivo ? 'Ativo' : 'Desligado'}
-                </label>
-              </div>
-              <div style={{ ...cardBodyStyle, opacity: comentarioAtivo ? 1 : 0.55 }}>
-                <textarea className="txta" rows={3}
-                  placeholder="Ex: Completo nos destaques! 🔥➡️ @{username}"
-                  value={ctaComment}
-                  onChange={e => { setCtaComment(e.target.value); lembrarCta(e.target.value); if (e.target.value.trim()) setComentarioAtivo(true); }} />
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-                  {['{username}', '{nome}', '{data}', '{hora}'].map(v => (
-                    <Button key={v} variant="ghost" size="sm" style={{ fontFamily: 'var(--mf-mono)' }}
-                      onClick={() => { const t = `${ctaComment}${ctaComment && !/\s$/.test(ctaComment) ? ' ' : ''}${v}`; setCtaComment(t); lembrarCta(t); setComentarioAtivo(true); }}>
-                      {v}
-                    </Button>
-                  ))}
-                  <Button variant="ghost" size="sm" onClick={() => { setCtaComment(CTA_PADRAO_SISTEMA); lembrarCta(CTA_PADRAO_SISTEMA); }}>Padrão</Button>
-                </div>
-                {comentarioAtivo && ctaComment.trim() && (
-                  <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 10, border: '1px solid var(--mf-border)', background: 'color-mix(in oklch, var(--mf-bg) 60%, transparent)', fontSize: 'var(--mf-t-xs)' }}>
-                    <span style={{ color: 'var(--mf-text-3)' }}>Prévia na conta{selectedAccounts.length ? ` @${accounts.find(a => String(a.id) === String(selectedAccounts[0]))?.username || 'conta'}` : ''}: </span>
-                    <span>{ctaComment.replace(/\{username\}/gi, `@${accounts.find(a => String(a.id) === String(selectedAccounts[0]))?.username || 'suaconta'}`).replace(/@{2,}/g, '@')}</span>
-                  </div>
-                )}
-                <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', marginTop: 6, lineHeight: 1.5 }}>
-                  Sai ~2 min após cada publicação, na própria conta · {'{username}'} vira o @ de quem publicou · o texto fica salvo como padrão · se a Meta recusar, o motivo aparece no post (a API oficial não permite fixar o comentário no topo).
-                </div>
-              </div>
-            </div>
 
           </motion.div>
 
@@ -1251,7 +1187,6 @@ export default function Posts() {
                   personalizadas={personalizadas} onPersonalizadas={setPersonalizadas}
                   aleatoria={midiasAleatorias} onAleatoria={setMidiasAleatorias} loop={loopInfinito}
                   itens={itensDoEnvio} contas={contasEscolhidas} limiteDaCota={limiteDaCota}
-                  intervaloSalvoId={intervaloSalvoId} onIntervaloSalvo={setIntervaloSalvoId}
                 />
               </div>
             </div>
