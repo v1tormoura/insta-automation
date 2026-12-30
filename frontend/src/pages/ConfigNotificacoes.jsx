@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bell, Sparkles, Save, RotateCcw, Play } from 'lucide-react';
+import { Bell, Sparkles, Save, RotateCcw, Play, ChevronDown, Smartphone } from 'lucide-react';
 import api from '../services/api';
 import PageShell from '../components/PageShell';
+import TituloDeCartao from '../components/TituloDeCartao';
 import Toast from '../components/Toast';
 import { Cartao } from '../components/SmartActivity';
 import { EVENTO_CONFIG } from '../services/smartActivityContexto';
 import { notificacaoDoNavegador } from '../services/notificacaoNavegador';
 import { EsqueletoLista } from '../components/Estados';
-import { Button, Checkbox, TextField } from '../design/components';
+import { Accordion, Button, Card, Checkbox, TextField } from '../design/components';
 
 /**
  * Editor do Smart Activity — mensagens, marcos e comportamento.
@@ -149,6 +150,18 @@ const GATILHO = {
 };
 
 const TEMAS = ['story', 'viral', 'reach', 'milestone', 'achievement', 'success', 'warning', 'info'];
+
+/* Os mesmos 6 grupos servem ao seletor (escolher qual editar) e ao painel de
+   Comportamento (ligar/desligar cada um) — uma categorização só, usada duas
+   vezes, em vez de duas listas que podem divergir. */
+const GRUPOS = [
+  { titulo: 'Marcos de audiência', itens: METRICAS },
+  { titulo: 'Publicação',          itens: PUBLICACAO },
+  { titulo: 'Envios',              itens: ENVIO },
+  { titulo: 'Webhook',             itens: WEBHOOK },
+  { titulo: 'Outros',              itens: OUTROS },
+  { titulo: 'Sistema',             itens: SISTEMA },
+];
 
 export default function ConfigNotificacoes() {
   const [cfg, setCfg] = useState(null);
@@ -383,68 +396,75 @@ export default function ConfigNotificacoes() {
         {cfg && (
           <>
             {/* ── Qual aviso está sendo editado ──────────────────────────────
-                Dois grupos, e não uma lista de dez. Marcos e avisos de sistema
-                são coisas diferentes: um celebra, o outro avisa que algo
-                quebrou. Misturados na mesma fila, "Fila presa" apareceria ao
-                lado de "Stories" como se fossem o mesmo tipo de coisa. */}
-            {[
-              { titulo: 'MARCOS DE AUDIÊNCIA', itens: METRICAS,            comInterruptor: true },
-              { titulo: 'PUBLICAÇÃO',          itens: PUBLICACAO,           comInterruptor: true },
-              { titulo: 'ENVIOS',              itens: ENVIO,                comInterruptor: true },
-              { titulo: 'WEBHOOK',             itens: WEBHOOK,              comInterruptor: true },
-              { titulo: 'OUTROS',              itens: OUTROS,               comInterruptor: true },
-              { titulo: 'SISTEMA',             itens: SISTEMA,              comInterruptor: true },
-            ].map(grupo => (
-              <div key={grupo.titulo} style={{ display: 'grid', gap: 'var(--mf-2)' }}>
-                <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 700, letterSpacing: '.09em',
-                  color: 'var(--mf-text-3)' }}>{grupo.titulo}</span>
-                <div style={{ display: 'grid', gap: 'var(--mf-2)',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 176px), 1fr))' }}>
-                  {grupo.itens.map(m => {
-                    const ativa = metrica === m.id;
-                    /* O interruptor só aparece onde existe. Um selo "ligado"
-                       fixo nos avisos de sistema sugeriria que dá para
-                       desligar — e não dá, de propósito. */
-                    const ligada = !!cfg.ativos[m.id];
-                    /* Um ponto quando há texto próprio salvo: sem ele, não há
-                       como saber quais dos dez foram editados sem clicar nos
-                       dez. */
-                    const editado = !!cfg.mensagens[m.id];
-                    return (
-                      <button key={m.id} onClick={() => setMetrica(m.id)} style={{
-                        textAlign: 'left', padding: 'var(--mf-3)', minWidth: 0,
-                        borderRadius: 'var(--mf-r-md)', cursor: 'pointer',
-                        background: ativa ? 'color-mix(in oklch, var(--mf-primary-500) 12%, transparent)' : 'var(--mf-surface-1)',
-                        border: `1px solid ${ativa ? 'color-mix(in oklch, var(--mf-primary-500) 38%, transparent)' : 'var(--mf-border)'}`,
-                      }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span style={{ fontSize: 'var(--mf-t-xs)', fontWeight: 700, minWidth: 0,
-                            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                            color: ativa ? 'var(--mf-primary-500)' : 'var(--mf-text)' }}>{m.rotulo}</span>
-                          {editado && (
-                            <span title="Com texto próprio" style={{ width: 5, height: 5, flexShrink: 0,
-                              borderRadius: 'var(--mf-r-full)', background: 'var(--mf-primary-500)' }} />
-                          )}
-                          <span style={{ flex: 1 }} />
-                          {grupo.comInterruptor && (
-                            <span style={{
-                              fontSize: 'var(--mf-t-nano)', fontWeight: 700, padding: '2px 7px',
-                              borderRadius: 'var(--mf-r-full)', flexShrink: 0,
-                              background: ligada ? 'var(--mf-success-bg)' : 'var(--mf-border-subtle)',
-                              color: ligada ? 'var(--mf-success-500)' : 'var(--mf-text-3)',
-                            }}>{ligada ? 'ligado' : 'desligado'}</span>
-                          )}
-                        </div>
-                        <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)',
-                          marginTop: 3, lineHeight: 1.5 }}>
-                          {m.desc}
-                        </div>
-                      </button>
-                    );
-                  })}
+                6 grupos num acordeão, não uma parede de 18 cartões sempre
+                abertos. Marcos e avisos de sistema são coisas diferentes: um
+                celebra, o outro avisa que algo quebrou — por isso continuam
+                em grupos à parte, só que agora cada um abre e fecha. */}
+            <Card>
+              <Card.Body>
+                <TituloDeCartao icone="config" mod="auto">Qual aviso editar</TituloDeCartao>
+                <div style={{ marginTop: 'var(--mf-3)' }}>
+                  <Accordion type="multiple" defaultValue={['Marcos de audiência', 'Publicação']}
+                    aria-label="Grupos de avisos"
+                    items={GRUPOS.map(grupo => {
+                      const ligados = grupo.itens.filter(m => cfg.ativos[m.id]).length;
+                      return {
+                        value: grupo.titulo,
+                        title: (
+                          <span style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
+                            {grupo.titulo}
+                            <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 600, color: 'var(--mf-text-3)' }}>
+                              {ligados}/{grupo.itens.length} ligado{ligados === 1 ? '' : 's'}
+                            </span>
+                          </span>
+                        ),
+                        content: (
+                          <div style={{ display: 'grid', gap: 'var(--mf-2)',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 176px), 1fr))' }}>
+                            {grupo.itens.map(m => {
+                              const ativa = metrica === m.id;
+                              const ligada = !!cfg.ativos[m.id];
+                              /* Um ponto quando há texto próprio salvo: sem ele, não há
+                                 como saber quais dos 18 foram editados sem clicar em todos. */
+                              const editado = !!cfg.mensagens[m.id];
+                              return (
+                                <button key={m.id} onClick={() => setMetrica(m.id)} style={{
+                                  textAlign: 'left', padding: 'var(--mf-3)', minWidth: 0,
+                                  borderRadius: 'var(--mf-r-md)', cursor: 'pointer',
+                                  background: ativa ? 'color-mix(in oklch, var(--mf-primary-500) 12%, transparent)' : 'var(--mf-surface-1)',
+                                  border: `1px solid ${ativa ? 'color-mix(in oklch, var(--mf-primary-500) 38%, transparent)' : 'var(--mf-border)'}`,
+                                }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                    <span style={{ fontSize: 'var(--mf-t-xs)', fontWeight: 700, minWidth: 0,
+                                      overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                                      color: ativa ? 'var(--mf-primary-500)' : 'var(--mf-text)' }}>{m.rotulo}</span>
+                                    {editado && (
+                                      <span title="Com texto próprio" style={{ width: 5, height: 5, flexShrink: 0,
+                                        borderRadius: 'var(--mf-r-full)', background: 'var(--mf-primary-500)' }} />
+                                    )}
+                                    <span style={{ flex: 1 }} />
+                                    <span style={{
+                                      fontSize: 'var(--mf-t-nano)', fontWeight: 700, padding: '2px 7px',
+                                      borderRadius: 'var(--mf-r-full)', flexShrink: 0,
+                                      background: ligada ? 'var(--mf-success-bg)' : 'var(--mf-border-subtle)',
+                                      color: ligada ? 'var(--mf-success-500)' : 'var(--mf-text-3)',
+                                    }}>{ligada ? 'ligado' : 'desligado'}</span>
+                                  </div>
+                                  <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)',
+                                    marginTop: 3, lineHeight: 1.5 }}>
+                                    {m.desc}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ),
+                      };
+                    })}
+                  />
                 </div>
-              </div>
-            ))}
+              </Card.Body>
+            </Card>
 
             <div style={{ display: 'grid', gap: 'var(--mf-4)',
               gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))' }}>
@@ -620,18 +640,25 @@ export default function ConfigNotificacoes() {
                   </>)}
 
                 {painel('Comportamento', <>
-                  {[...METRICAS, ...PUBLICACAO, ...ENVIO, ...WEBHOOK, ...OUTROS, ...SISTEMA].map(m => (
-                    <label key={m.id} style={{
-                      display: 'flex', alignItems: 'center', gap: 9, padding: '8px 0',
-                      borderBottom: '1px solid var(--mf-border-subtle)', cursor: 'pointer',
-                    }}>
-                      <Checkbox checked={!!cfg.ativos[m.id]}
-                        onChange={v => setCfg(c => ({ ...c, ativos: { ...c.ativos, [m.id]: v } }))} />
-                      <span style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)' }}>
-                        Avisar sobre {m.rotulo.toLowerCase()}
-                      </span>
-                    </label>
-                  ))}
+                  {/* Os mesmos 6 grupos do seletor acima, num acordeão — não
+                      uma segunda lista achatada dos mesmos 18 itens. */}
+                  <Accordion type="multiple" aria-label="Ligar/desligar por grupo"
+                    items={GRUPOS.map(grupo => ({
+                      value: `comp-${grupo.titulo}`,
+                      title: grupo.titulo,
+                      content: grupo.itens.map(m => (
+                        <label key={m.id} style={{
+                          display: 'flex', alignItems: 'center', gap: 9, padding: '7px 0',
+                          borderBottom: '1px solid var(--mf-border-subtle)', cursor: 'pointer',
+                        }}>
+                          <Checkbox checked={!!cfg.ativos[m.id]}
+                            onChange={v => setCfg(c => ({ ...c, ativos: { ...c.ativos, [m.id]: v } }))} />
+                          <span style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)' }}>
+                            Avisar sobre {m.rotulo.toLowerCase()}
+                          </span>
+                        </label>
+                      )),
+                    }))} />
 
                   {/* Notificação do navegador: a permissão só é pedida ao ligar
                       este interruptor. Ver o comentário em SmartActivity.jsx. */}
@@ -673,26 +700,12 @@ export default function ConfigNotificacoes() {
                     </span>
                   </label>
 
-                  {/* Sem isto, a única forma de saber se o aviso chega é
-                      esperar um marco real — horas, e sem relação aparente
-                      com o que foi feito aqui. O teste usa a SUA mensagem
-                      configurada, então responde duas perguntas de uma vez:
-                      "chega no aparelho?" e "o texto que editei está certo?" */}
-                  <div style={{ marginTop: 'var(--mf-3)', display: 'grid', gap: 6 }}>
-                    {/* Um por aviso, e não um "testar" genérico. Com três
-                        mensagens para calibrar, saber QUAL chegou é metade da
-                        informação — e um teste só de Stories nunca revelaria
-                        um erro no de Alcance. */}
-                    {[...METRICAS, ...PUBLICACAO, ...ENVIO, ...WEBHOOK, ...OUTROS, ...SISTEMA].map(m => (
-                      <Button key={m.id} variant="ghost" onClick={() => testarAviso(m.id, false)} disabled={!!testando}
-                        style={{ width: '100%', justifyContent: 'space-between',
-                                 opacity: testando && testando !== m.id ? .5 : 1 }}>
-                        <span>Testar aviso de {m.rotulo}</span>
-                        <span style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)' }}>
-                          {testando === m.id ? 'enviando…' : 'enviar'}
-                        </span>
-                      </Button>
-                    ))}
+                  {/* Testar UM aviso específico já está no editor, acima
+                      ("Testar este aviso no aparelho") — escolha-o no
+                      seletor e teste ali, com o texto que está na tela. Aqui
+                      fica só o teste em lote dos 4 marcos de audiência, que
+                      não existe em nenhum outro lugar da tela. */}
+                  <div style={{ marginTop: 'var(--mf-3)' }}>
                     <Button variant="ghost" onClick={testarTodos} loading={!!testando} style={{ width: '100%', justifyContent: 'center' }}>
                       Testar os de audiência, um a um
                     </Button>
@@ -705,10 +718,20 @@ export default function ConfigNotificacoes() {
                       neste aparelho, e nenhuma delas aparecia. Agora aparecem,
                       com um teste que não passa pelo push (aviso local): se
                       ele aparece e o push não, o problema é no caminho do
-                      push; se nem ele aparece, o sistema está bloqueando. */}
-                  <div style={{ marginTop: 'var(--mf-4)', border: '1px solid var(--mf-border)', borderRadius: 'var(--mf-r-md)', padding: '10px 12px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                      {rotulo('ESTE APARELHO')}
+                      push; se nem ele aparece, o sistema está bloqueando.
+
+                      Fechado por padrão, num <details> nativo: é diagnóstico
+                      para quem está com problema, não algo que todo mundo
+                      precisa ver toda vez que abre a tela. */}
+                  <details style={{ marginTop: 'var(--mf-4)', border: '1px solid var(--mf-border)', borderRadius: 'var(--mf-r-md)', padding: '10px 12px' }}>
+                    <summary style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', listStyle: 'none' }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                        <Smartphone size={13} style={{ color: 'var(--mf-text-3)' }} />
+                        {rotulo('ESTE APARELHO')}
+                      </span>
+                      <ChevronDown size={14} style={{ color: 'var(--mf-text-3)' }} />
+                    </summary>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10, marginBottom: 2 }}>
                       <Button variant="ghost" size="sm" onClick={lerAparelho}>atualizar</Button>
                     </div>
                     {!aparelho ? (
@@ -755,7 +778,7 @@ export default function ConfigNotificacoes() {
                         </div>
                       </>);
                     })()}
-                  </div>
+                  </details>
 
                   <div style={{ marginTop: 'var(--mf-4)' }}>
                     {rotulo('SOME DEPOIS DE')}
