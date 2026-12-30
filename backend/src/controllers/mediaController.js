@@ -7,6 +7,7 @@ const path = require('path');
 const { sql } = require('../db');
 const { media: tabela } = require('../repos');
 const { garantirMiniatura, nomeDaMiniatura } = require('../services/miniaturaDeVideo');
+const { limparMetadadosDoEnvio } = require('../services/videoProcessor');
 
 const UPLOADS = path.resolve(__dirname, '../../uploads');
 // Pasta vazia existe como um item marcador, que as telas escondem.
@@ -45,13 +46,20 @@ exports.uploadMedia = async (req, res) => {
   const folder = req.body.folder || 'default';
   const criados = [];
   for (const file of req.files || []) {
+    // Sem a pessoa precisar pedir: todo envio já sai sem os dados do aparelho
+    // e localização do original. Falhar aqui não impede o envio — o arquivo
+    // original simplesmente fica como está.
+    const absoluto = path.join(UPLOADS, file.filename);
+    const limpou = await limparMetadadosDoEnvio(absoluto).catch(() => false);
+    const tamanho = limpou ? fs.statSync(absoluto).size : file.size;
+
     criados.push(await tabela.de(req.user.id).insert({
       filename: file.filename,
       originalName: file.originalname,
       path: file.filename,
       url: `/uploads/${file.filename}`,
       mimeType: file.mimetype,
-      size: file.size,
+      size: tamanho,
       type: tipoDe(file.mimetype),
       folder,
     }));

@@ -89,6 +89,14 @@ describe('peças puras', () => {
     const comAjuste = preparo.normalizarConfig({ modo: 'avancado', ajustes: { brilho: 10 } });
     expect(preparo.argumentos({ entrada: 'a', saida: 'b', config: comAjuste, formato: '9x16', tipo: 'video' }).join(' ')).toContain('eq=brightness=0.100');
   });
+
+  test('espelhar: vale nos dois modos e vira hflip antes dos outros filtros', () => {
+    expect(preparo.normalizarConfig({ modo: 'rapido', espelhar: true }).espelhar).toBe(true);
+    const cfg = preparo.normalizarConfig({ espelhar: true, formatos: ['9x16'] });
+    const f = preparo.filtros(cfg, '9x16', { tipo: 'video' });
+    expect(f.simples).toMatch(/^hflip,/);
+    expect(preparo.filtros(preparo.normalizarConfig({ formatos: ['9x16'] }), '9x16', { tipo: 'video' }).simples).not.toContain('hflip');
+  });
 });
 
 describe('realce de qualidade (upscale)', () => {
@@ -126,11 +134,11 @@ describe('realce de qualidade (upscale)', () => {
 
   test('com realce o vídeo sai com mais qualidade; 8K ganha o nível do H.264 que cabe', () => {
     const sem = preparo.qualidadeDoVideo(preparo.normalizarConfig({ modo: 'avancado' }));
-    expect(sem).toEqual({ crf: 18, preset: 'faster', threads: '2', extra: [] });
-    expect(preparo.qualidadeDoVideo(preparo.normalizarConfig({ modo: 'avancado', realce: true }))).toMatchObject({ crf: 17, preset: 'medium' });
+    expect(sem).toEqual({ crf: 16, preset: 'faster', threads: '2', extra: [] });
+    expect(preparo.qualidadeDoVideo(preparo.normalizarConfig({ modo: 'avancado', realce: true }))).toMatchObject({ crf: 16, preset: 'medium' });
     expect(preparo.qualidadeDoVideo(preparo.normalizarConfig({ modo: 'avancado', realce: true, qualidade: 'leve' })).crf).toBe(17);
     const oito = preparo.normalizarConfig({ modo: 'avancado', realce: true, resolucao: '4320' });
-    expect(preparo.qualidadeDoVideo(oito)).toEqual({ crf: 17, preset: 'veryfast', threads: '4', extra: ['-x264-params', 'level=6.2'] });
+    expect(preparo.qualidadeDoVideo(oito)).toEqual({ crf: 16, preset: 'veryfast', threads: '4', extra: ['-x264-params', 'level=6.2'] });
     expect(preparo.argumentos({ entrada: 'a', saida: 'b', config: oito, formato: '9x16', tipo: 'video' }).join(' ')).toContain('-x264-params level=6.2');
   });
 

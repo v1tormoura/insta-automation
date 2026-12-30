@@ -161,9 +161,57 @@ function jpegParaInstagram(inputPath, tipo = 'feed', { limparMetadados = false }
   });
 }
 
+const IMAGENS = { '.jpg': 'jpg', '.jpeg': 'jpg', '.png': 'png', '.webp': 'webp' };
+
+/**
+ * Limpa os metadados de um arquivo da Biblioteca de Mídias NO LUGAR (mesmo
+ * caminho, mesma extensão) — automático em todo envio, sem a pessoa pedir.
+ *
+ * Vídeo: `-c copy` (remuxa sem recodificar — rápido e sem perda nenhuma;
+ * os dados do aparelho/GPS ficam em átomos do contêiner, fora do bitstream
+ * comprimido, então tirá-los não exige recodificar). Foto: o EXIF mora DENTRO
+ * do próprio stream, então só sai recodificando — por isso aqui com a maior
+ * qualidade de cada formato, pra não perder nada visível.
+ *
+ * Nunca lança: falhar aqui não pode derrubar o envio. Resolve `true` quando
+ * limpou, `false` quando não havia o que fazer ou a limpeza falhou.
+ */
+async function limparMetadadosDoEnvio(caminhoAbsoluto) {
+  const ext = path.extname(caminhoAbsoluto).toLowerCase();
+  const dir = path.dirname(caminhoAbsoluto);
+  const tmp = path.join(dir, `.limpeza-${require('node:crypto').randomUUID()}${ext}`);
+  const metadados = ['-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1'];
+
+  let opcoes;
+  if (isVideo(caminhoAbsoluto)) {
+    opcoes = ['-map', '0', '-c', 'copy', ...metadados];
+  } else if (IMAGENS[ext] === 'jpg') {
+    opcoes = ['-map', '0:V:0', '-frames:v', '1', '-q:v', '1', ...metadados, '-an', '-sn', '-dn'];
+  } else if (IMAGENS[ext] === 'png') {
+    opcoes = ['-map', '0:V:0', '-frames:v', '1', '-compression_level', '6', ...metadados, '-an', '-sn', '-dn'];
+  } else if (IMAGENS[ext] === 'webp') {
+    opcoes = ['-map', '0:V:0', '-frames:v', '1', '-c:v', 'libwebp', '-quality', '95', ...metadados, '-an', '-sn', '-dn'];
+  } else {
+    return false; // tipo sem limpeza própria (gif, pdf, etc.) — fica como está
+  }
+
+  try {
+    await new Promise((resolve, reject) => {
+      ffmpeg(caminhoAbsoluto).outputOptions(opcoes).on('end', resolve).on('error', reject).save(tmp);
+    });
+    await fs.promises.rename(tmp, caminhoAbsoluto);
+    return true;
+  } catch (err) {
+    console.log(`⚠️  [Biblioteca] limpeza de metadados falhou (${path.basename(caminhoAbsoluto)}): ${err.message}`);
+    await fs.promises.rm(tmp, { force: true });
+    return false;
+  }
+}
+
 module.exports = {
   convertToReelFormat,
   probeVideo,
   jpegParaInstagram,
   isVideo,
+  limparMetadadosDoEnvio,
 };

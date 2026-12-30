@@ -63,7 +63,7 @@ const FORMATOS = {
 };
 const ENQUADRAMENTOS = ['cortar', 'barras', 'desfoque'];
 const QUALIDADES = {
-  alta:  { crf: 18, preset: 'faster',   jpg: 2, webp: 92, audio: '192k' },
+  alta:  { crf: 16, preset: 'faster',   jpg: 1, webp: 95, audio: '256k' },
   media: { crf: 22, preset: 'faster',   jpg: 4, webp: 82, audio: '160k' },
   leve:  { crf: 27, preset: 'veryfast', jpg: 7, webp: 70, audio: '128k' },
 };
@@ -130,6 +130,9 @@ function normalizarConfig(bruta = {}) {
     /* Valem nos dois modos: são escolhas à parte, visíveis na tela. O corte de
        silêncios vem LIGADO (normal) quando a tela não diz nada. */
     silencios: c.silencios === 'desligado' ? 'desligado' : SILENCIOS[c.silencios] ? c.silencios : 'normal',
+    // Espelha horizontalmente (como um reflexo de espelho) — deixa o vídeo/foto
+    // visualmente diferente do original, sem mudar o conteúdo em si.
+    espelhar: c.espelhar === true,
     capa: {
       ativa: c.capa?.ativa === true,
       segundo: c.capa?.segundo === null || c.capa?.segundo === '' || c.capa?.segundo === undefined
@@ -316,6 +319,7 @@ function filtros(config, formato, { tipo, orientacao = 1 } = {}) {
   const lanczos = realce ? ':flags=lanczos' : '';
   const antes = [];
   if (tipo === 'imagem' && FILTRO_ORIENTACAO[orientacao]) antes.push(FILTRO_ORIENTACAO[orientacao]);
+  if (config.espelhar) antes.push('hflip');
   if (realce) antes.push(REALCE_ANTES);
 
   const depois = [];
@@ -436,8 +440,10 @@ function argumentos({ entrada, saida, config, formato, tipo, info = {}, logo = n
     if (config.formatoFoto === 'webp') args.push('-c:v', 'libwebp', '-quality', String(q.webp));
     if (config.formatoFoto === 'png') args.push('-compression_level', '6');
   }
-  /* Sem os dados do aparelho e da localização (GPS) do original. */
-  args.push('-map_metadata', '-1', saida);
+  /* Sem nenhum dado do aparelho, localização (GPS) ou capítulos do original —
+     tanto do contêiner quanto de cada trilha (stream), que é onde entra a
+     maior parte do que uma câmera grava. */
+  args.push('-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1', saida);
   return args;
 }
 
@@ -529,7 +535,8 @@ async function cortarSilencios({ entrada, destino, config, info, aoIniciar }) {
     '-filter_complex', grafoDosTrechos(fala.trechos), '-map', '[vc]', '-map', '[ac]',
     // Intermediário quase sem perda: os formatos são gerados a partir dele.
     '-c:v', 'libx264', '-crf', '14', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-threads', '2',
-    '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-map_metadata', '-1', destino],
+    '-c:a', 'aac', '-b:a', '256k', '-ar', '48000',
+    '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1', destino],
   { timeoutMs: 120_000 + duracao * 10_000, aoIniciar });
   return { removido: fala.removido, cortes: fala.trechos.length - 1 };
 }
@@ -571,7 +578,8 @@ async function gerarCapa({ entrada, destino, dir, config, duracao, aoIniciar }) 
   }
   try {
     await rodar(FFMPEG_BIN, ['-hide_banner', '-v', 'error', '-y', '-ss', String(Math.round(t * 1000) / 1000), '-i', entrada,
-      '-frames:v', '1', '-vf', filtrosCapa.join(','), '-q:v', '2', '-map_metadata', '-1', destino],
+      '-frames:v', '1', '-vf', filtrosCapa.join(','), '-q:v', '2',
+      '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1', destino],
     { timeoutMs: 60_000, aoIniciar });
   } finally {
     linhas.forEach((_, i) => fs.rmSync(path.join(dir, `titulo-${i}.txt`), { force: true }));

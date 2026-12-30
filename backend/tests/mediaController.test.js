@@ -10,9 +10,14 @@
  * vira padrão e a busca mente.
  */
 
+const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const { FFMPEG_BIN } = require('../src/services/ffmpegBin');
 const banco = require('./helpers/banco');
 const { getMedia, uploadMedia, deleteMedia, createFolder, deleteFolder } = require('../src/controllers/mediaController');
 const USER = { id: require('./helpers/banco').DONO_ID, papel: 'admin' };
+const UPLOADS = path.resolve(__dirname, '../uploads');
 
 function resposta() {
   const r = { statusCode: 200, corpo: null };
@@ -62,6 +67,64 @@ describe('uploadMedia', () => {
     const res = resposta();
     await uploadMedia({ user: USER,  body: {} }, res);
     expect(res.corpo.total).toBe(0);
+  });
+});
+
+describe('limpeza automática de metadados', () => {
+  const criados = [];
+  afterEach(() => { for (const n of criados.splice(0)) fs.rmSync(path.join(UPLOADS, n), { force: true }); });
+
+  function videoComMetadados(nome) {
+    const destino = path.join(UPLOADS, nome);
+    criados.push(nome);
+    execFileSync(FFMPEG_BIN, ['-y', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=30', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+      '-metadata', 'com.apple.quicktime.location.ISO6709=-23.5505-046.6333/', '-metadata', 'com.apple.quicktime.model=iPhone 15 Pro',
+      '-movflags', 'use_metadata_tags', destino], { stdio: 'ignore' });
+    return destino;
+  }
+
+  function fotoComExif(nome) {
+    const destino = path.join(UPLOADS, nome);
+    criados.push(nome);
+    const base = path.join(UPLOADS, `${nome}.base.jpg`);
+    execFileSync(FFMPEG_BIN, ['-y', '-f', 'lavfi', '-i', 'testsrc=size=320x240', '-frames:v', '1', base], { stdio: 'ignore' });
+    const j = fs.readFileSync(base);
+    fs.rmSync(base, { force: true });
+    const tiff = Buffer.from([0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0]);
+    const corpo = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff]);
+    const app1 = Buffer.concat([Buffer.from([0xff, 0xe1, (corpo.length + 2) >> 8, (corpo.length + 2) & 255]), corpo]);
+    fs.writeFileSync(destino, Buffer.concat([j.subarray(0, 2), app1, j.subarray(2)]));
+    return destino;
+  }
+
+  test('vídeo: o GPS e o modelo do aparelho somem do arquivo guardado, sem a pessoa pedir', async () => {
+    const nome = `teste-video-${Date.now()}.mp4`;
+    const caminho = videoComMetadados(nome);
+    expect(fs.readFileSync(caminho).includes('iPhone 15 Pro')).toBe(true);
+
+    await uploadMedia({ user: USER, files: [arquivo(nome, 'video/mp4')], body: {} }, resposta());
+
+    const depois = fs.readFileSync(caminho);
+    expect(depois.includes('iPhone 15 Pro')).toBe(false);
+    expect(depois.includes('23.5505')).toBe(false);
+  }, 20000);
+
+  test('foto: o bloco EXIF some do arquivo guardado, sem a pessoa pedir', async () => {
+    const nome = `teste-foto-${Date.now()}.jpg`;
+    const caminho = fotoComExif(nome);
+    expect(fs.readFileSync(caminho).includes('Exif')).toBe(true);
+
+    await uploadMedia({ user: USER, files: [arquivo(nome, 'image/jpeg')], body: {} }, resposta());
+
+    expect(fs.readFileSync(caminho).includes('Exif')).toBe(false);
+  }, 20000);
+
+  test('arquivo que não é imagem nem vídeo reconhecido fica como está', async () => {
+    const nome = `teste-outro-${Date.now()}.bin`;
+    criados.push(nome);
+    fs.writeFileSync(path.join(UPLOADS, nome), 'conteúdo qualquer');
+    await uploadMedia({ user: USER, files: [arquivo(nome, 'application/octet-stream')], body: {} }, resposta());
+    expect(fs.readFileSync(path.join(UPLOADS, nome), 'utf8')).toBe('conteúdo qualquer');
   });
 });
 
