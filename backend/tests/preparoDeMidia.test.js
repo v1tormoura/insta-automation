@@ -193,6 +193,50 @@ describe('privacidade', () => {
   });
 });
 
+describe('ruído de fundo', () => {
+  test('só vale no avançado, com áudio ligado; volume vira o peso do ruído (0 a 0,12)', () => {
+    expect(preparo.normalizarConfig({ modo: 'rapido', ruido: { ativo: true } }).ruido.ativo).toBe(false);
+    expect(preparo.normalizarConfig({ modo: 'avancado', ruido: { ativo: true, volume: 999 } }).ruido).toEqual({ ativo: true, volume: 100 });
+    expect(preparo.normalizarConfig({ modo: 'avancado', ruido: { ativo: true, volume: -50 } }).ruido.volume).toBe(0);
+    expect(preparo.normalizarConfig({ modo: 'avancado' }).ruido).toEqual({ ativo: false, volume: 30 });
+  });
+
+  test('sem ruído ligado, ou sem áudio no original/na saída: segue o -map direto, sem filter_complex de áudio', () => {
+    const comRuido = preparo.normalizarConfig({ modo: 'avancado', ruido: { ativo: true, volume: 50 } });
+    const semRuido = preparo.normalizarConfig({ modo: 'avancado', ruido: { ativo: false } });
+    const base = { entrada: 'a', saida: 'b', formato: '9x16', tipo: 'video' };
+
+    // Ruído desligado: nada muda no comando.
+    expect(preparo.argumentos({ ...base, config: semRuido, info: { temAudio: true } }).join(' ')).not.toContain('anoisesrc');
+    // Original sem áudio: não tem o que misturar.
+    expect(preparo.argumentos({ ...base, config: comRuido, info: { temAudio: false } }).join(' ')).not.toContain('anoisesrc');
+    // "Sem áudio" da tela manda mais que o ruído: a saída não leva nenhum áudio.
+    const comRuidoESemAudio = preparo.normalizarConfig({ modo: 'avancado', semAudio: true, ruido: { ativo: true, volume: 50 } });
+    const semAudioArgs = preparo.argumentos({ ...base, config: comRuidoESemAudio, info: { temAudio: true } });
+    expect(semAudioArgs.join(' ')).not.toContain('anoisesrc');
+    expect(semAudioArgs).toContain('-an');
+  });
+
+  test('ruído ligado: o comando usa filter_complex com anoisesrc e amix, peso proporcional ao volume', () => {
+    const config = preparo.normalizarConfig({ modo: 'avancado', ruido: { ativo: true, volume: 50 } });
+    const args = preparo.argumentos({ entrada: 'a', saida: 'b', config, formato: '9x16', tipo: 'video', info: { temAudio: true } });
+    const i = args.indexOf('-filter_complex');
+    expect(i).toBeGreaterThan(-1);
+    expect(args[i + 1]).toContain('anoisesrc=color=pink');
+    expect(args[i + 1]).toContain('amix=inputs=2:duration=first:weights=1 0.0600:normalize=0');
+    expect(args).toEqual(expect.arrayContaining(['-map', '[v]', '-map', '[mfa]']));
+  });
+
+  test('de verdade: o vídeo com ruído sai com som, e difere do original na trilha de áudio', () => {
+    const config = preparo.normalizarConfig({ modo: 'avancado', ruido: { ativo: true, volume: 80 } });
+    const saida = path.join(DIR, 'com-ruido.mp4');
+    execFileSync(FFMPEG_BIN, preparo.argumentos({ entrada: VIDEO, saida, config, formato: '9x16', tipo: 'video', info: { temAudio: true } }));
+    const d = JSON.parse(execFileSync(FFMPEG_BIN.replace(/ffmpeg$/, 'ffprobe'), ['-v', 'error', '-print_format', 'json', '-show_streams', saida]));
+    expect(d.streams.some(s => s.codec_type === 'audio')).toBe(true);
+    expect(fs.readFileSync(saida).equals(fs.readFileSync(VIDEO))).toBe(false);
+  });
+});
+
 describe('API', () => {
   let servidor, BASE;
   beforeAll(async () => {

@@ -61,6 +61,7 @@ const CONFIG_PADRAO = {
   silencios: 'desligado',
   capa: { ativa: false, segundo: null, titulo: '', posicao: 'centro' },
   logo: { ativa: false, canto: 'sup-dir', tamanho: 'medio', opacidade: 90 },
+  ruido: { ativo: false, volume: 30 },
 };
 
 const STATUS_TOM = { aguardando: 'neutral', processando: 'info', concluido: 'success', erro: 'danger', cancelado: 'neutral' };
@@ -250,6 +251,17 @@ export default function PreparoDeMidia() {
                 </div>
 
                 <Checkbox label="Sem áudio" checked={config.semAudio} onChange={v => setConfig(c => ({ ...c, semAudio: v }))} />
+
+                <div>
+                  <Checkbox label="Ruído de fundo (deixa o áudio levemente diferente)" checked={config.ruido.ativo} disabled={config.semAudio}
+                    onChange={v => setConfig(c => ({ ...c, ruido: { ...c.ruido, ativo: v } }))} />
+                  {config.ruido.ativo && !config.semAudio && (
+                    <div style={{ marginTop: 10, maxWidth: 240 }}>
+                      <TextField label="Volume do ruído (%)" type="number" min={0} max={100} value={config.ruido.volume}
+                        onChange={e => setConfig(c => ({ ...c, ruido: { ...c.ruido, volume: Number(e.target.value) || 0 } }))} />
+                    </div>
+                  )}
+                </div>
 
                 <div>
                   <Checkbox label="Realce de qualidade (upscale)" checked={config.realce} onChange={v => setConfig(c => ({ ...c, realce: v }))} />

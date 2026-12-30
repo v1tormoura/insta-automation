@@ -127,6 +127,13 @@ function normalizarConfig(bruta = {}) {
       saturacao: Math.round(limitar(ajustes.saturacao, -50, 50)),
       nitidez: Math.round(limitar(ajustes.nitidez, 0, 100)),
     } : { brilho: 0, contraste: 0, saturacao: 0, nitidez: 0 },
+    // Ruído de fundo (chiado) somado ao áudio original — só em vídeo, com
+    // áudio, e fora do "sem áudio". `volume` é só a proporção do ruído: o
+    // áudio original não perde força nenhuma (ver RUIDO_PESO_MAXIMO).
+    ruido: {
+      ativo: avancado && c.ruido?.ativo === true,
+      volume: Math.round(limitar(c.ruido?.volume, 0, 100, 30)),
+    },
     /* Valem nos dois modos: são escolhas à parte, visíveis na tela. O corte de
        silêncios vem LIGADO (normal) quando a tela não diz nada. */
     silencios: c.silencios === 'desligado' ? 'desligado' : SILENCIOS[c.silencios] ? c.silencios : 'normal',
@@ -296,6 +303,13 @@ const par = n => Math.max(2, Math.round(n / 2) * 2);
 const REALCE_ANTES = 'hqdn3d=1.5:1.5:4:4';
 const REALCE_DEPOIS = 'cas=0.7,eq=contrast=1.04:saturation=1.08';
 
+/* Ruído: `volume` (0–100) vira o PESO do ruído dentro do amix, não o volume
+   geral — com `normalize=0` o áudio original (peso 1) fica exatamente como
+   estava, só ganha um chiado por baixo. 0,12 no máximo (100) já é um chiado
+   claramente perceptível; mais que isso deixa de ser "pequenos ruídos". */
+const RUIDO_PESO_MAXIMO = 0.12;
+const pesoDoRuido = volume => (Math.max(0, Math.min(100, Number(volume) || 0)) / 100 * RUIDO_PESO_MAXIMO).toFixed(4);
+
 /** Quantas vezes a base de 1080 do formato (1 sem upscale para 4K/8K). */
 const fatorDe = config => (config.realce ? RESOLUCOES[config.resolucao] || 1 : 1);
 
@@ -421,11 +435,27 @@ function argumentos({ entrada, saida, config, formato, tipo, info = {}, logo = n
     const fim = config.trecho.fim;
     if (fim !== null && fim > config.trecho.inicio) args.push('-t', String(Math.round((fim - config.trecho.inicio) * 1000) / 1000));
   }
-  if (f.complexo) args.push('-filter_complex', f.complexo, '-map', '[v]');
-  else args.push('-vf', f.simples, '-map', '0:v:0');
+  /* Ruído de fundo: só com vídeo, áudio ligado e o original tendo áudio de
+     verdade — sem isso, vira um filtro tentando misturar com uma trilha que
+     não existe. Precisa de filter_complex mesmo quando o vídeo em si usava
+     -vf simples, por isso o vídeo entra "empacotado" em [v] nesse caso. */
+  const querRuido = tipo === 'video' && config.ruido.ativo && !config.semAudio && info.temAudio;
+  if (f.complexo || querRuido) {
+    const grafo = f.complexo || `[0:v]${f.simples}[v]`;
+    const partes = [grafo];
+    if (querRuido) {
+      partes.push('anoisesrc=color=pink:amplitude=1:sample_rate=44100[mfruido]');
+      partes.push(`[0:a:0][mfruido]amix=inputs=2:duration=first:weights=1 ${pesoDoRuido(config.ruido.volume)}:normalize=0[mfa]`);
+    }
+    args.push('-filter_complex', partes.join(';'), '-map', '[v]');
+  } else {
+    args.push('-vf', f.simples, '-map', '0:v:0');
+  }
 
   if (tipo === 'video') {
-    if (!config.semAudio) args.push('-map', '0:a:0?');
+    if (config.semAudio) { /* -an mais abaixo */ }
+    else if (querRuido) args.push('-map', '[mfa]');
+    else args.push('-map', '0:a:0?');
     /* -pix_fmt na saída: depois do logo (overlay com transparência) a imagem
        chega em formato com alfa, que o H.264 não aceita. */
     const cod = qualidadeDoVideo(config);
