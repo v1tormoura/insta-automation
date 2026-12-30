@@ -40,22 +40,25 @@ const PADRAO = Object.freeze({
   /**
    * O que está ligado. Desligado não detecta — nem grava histórico.
    *
-   * Pedido de 08/12/2026: só três avisos — views da conta quando bate uma
-   * marca boa (um por conta), publicado e views nos stories. O resto fica
-   * desligado (dá para ligar em Notificações); o Resumo do dia saiu.
+   * Pedido de 30/12/2026: "postPublicado" virou aviso por CONTA — um envio
+   * para 20 contas gerava 20 notificações iguais ("Reel publicado"), sem
+   * nenhuma janela de repetição. Trocado pelo aviso agregado do envio
+   * inteiro ("envioConcluido": X publicadas, Y falhas, uma vez por envio).
+   * Views da conta, views de story e erro de publicação continuam entre os
+   * avisos primordiais — dá pra religar postPublicado em Notificações.
    */
   ativos: Object.freeze({
     contaViews: true,
     storyViews: true,
-    postPublicado: true,
+    erroPublicacao: true,
+    envioConcluido: true,
 
+    postPublicado: false,
     contentViews: false,
     reach: false,
-    erroPublicacao: false,
     contaCaiu: false,
     cotaApi: false,
     envioIniciado: false,
-    envioConcluido: false,
     novoCadastro: false,
     vendaWebhook: false,
     checkoutWebhook: false,

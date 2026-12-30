@@ -16,10 +16,12 @@ afterAll(() => sql.end());
 
 const doDono = () => sql`select * from notificacoes where usuario_id = ${banco.DONO_ID} order by criada_em`;
 
-test('desligado por padrão (só views da conta, publicado e stories avisam)', async () => {
+test('"envio iniciado" desligado por padrão; "envio concluído" é o resumo que fica ligado', async () => {
   await avisos.notificarEnvio({ usuarioId: banco.DONO_ID, origem: 'Postar', nome: 'Lote', contas: 2, publicacoes: 120, postType: 'reel' });
   await avisos.notificarEnvioConcluido({ usuarioId: banco.DONO_ID, nome: 'Lote', publicadas: 118, falhas: 2 });
-  expect(await doDono()).toHaveLength(0);
+  const linhas = await doDono();
+  expect(linhas).toHaveLength(1);
+  expect(linhas[0].eventType).toBe('envioConcluido');
 });
 
 test('envio: "2 conta(s), 120 reels enviados para publicar"', async () => {

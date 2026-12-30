@@ -506,9 +506,9 @@ describe('views da conta no dia', () => {
     expect(hoje[0].contentId).toBe(`dia:${etiqueta(new Date())}`);
   });
 
-  test('padrão: só views da conta, publicado e stories ligados; resumo do dia não existe mais', () => {
+  test('padrão: views da conta, stories, erro e o resumo do envio ligados; publicado por conta saiu (virou spam em lote) e resumo do dia não existe mais', () => {
     const ligados = Object.entries(thresholds.PADRAO.ativos).filter(([, v]) => v).map(([k]) => k).sort();
-    expect(ligados).toEqual(['contaViews', 'postPublicado', 'storyViews']);
+    expect(ligados).toEqual(['contaViews', 'envioConcluido', 'erroPublicacao', 'storyViews']);
     expect(thresholds.PADRAO.ativos.global).toBeUndefined();
     expect(templates.PADRAO.resumo).toBeUndefined();
     expect(detector.resumoDoDia).toBeUndefined();
