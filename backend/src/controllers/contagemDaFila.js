@@ -1,5 +1,7 @@
 'use strict';
 
+const { filaPorConta } = require('../services/distribuicao');
+
 /**
  * Quantas publicações estão na fila.
  *
@@ -22,24 +24,26 @@ function somarFilas(posts, jobs) {
 /**
  * Publicações de um envio saindo AGORA e as que ainda esperam.
  * `currentRound` é o índice da próxima rodada; cada rodada leva
- * `simultaneousLimit` mídias, e cada mídia sai em todas as contas do envio.
+ * `simultaneousLimit` mídias por conta. Com distribuição, cada conta tem a sua
+ * fila; sem ela, cada mídia sai em todas as contas do envio.
  */
 function midiasDoJob(job) {
   if (!job) return { processando: 0, naFila: 0 };
   const total  = Array.isArray(job.mediaFiles) ? job.mediaFiles.length : 0;
   const limite = Math.max(1, Number(job.simultaneousLimit) || 1);
   const rodada = Math.max(0, Number(job.currentRound) || 0);
-  const inicio = Math.min(total, rodada * limite);
   const ids    = job.accountIds || job.accounts;
   const contas = Math.max(1, Array.isArray(ids) ? ids.length : 1);
-  const porConta = n => Math.max(0, n) * contas;
+  const filas  = Array.isArray(job.contasPorMidia)
+    ? [...filaPorConta(job.mediaFiles || [], job.contasPorMidia).values()].map(l => l.length)
+    : Array(contas).fill(total);
+  const somar  = f => filas.reduce((s, n) => s + f(Math.max(0, n - rodada * limite)), 0);
 
   if (job.status === 'running') {
-    const nestaRodada = Math.min(limite, total - inicio);
-    return { processando: porConta(nestaRodada), naFila: porConta(total - inicio - nestaRodada) };
+    return { processando: somar(n => Math.min(limite, n)), naFila: somar(n => Math.max(0, n - limite)) };
   }
   if (job.status === 'waiting_interval' || job.status === 'queued') {
-    return { processando: 0, naFila: porConta(total - inicio) };
+    return { processando: 0, naFila: somar(n => n) };
   }
   return { processando: 0, naFila: 0 };
 }

@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Eraser, List, RotateCcw, Search, X } from 'lucide-react';
+import { useCallback, useState } from 'react';
+import { Eraser, List, RotateCcw } from 'lucide-react';
 import api from '../services/api';
-import { useServerEvents } from '../services/useServerEvents';
-import { Button, Pagination, Select } from '../design/components';
+import { Button } from '../design/components';
 import ConfirmModal from './ConfirmModal';
 import EnvioDaFila from './fila/EnvioDaFila';
-import { ESTADOS, agruparPorDia, plural } from '../utils/fila';
+import { Barra, Rodape } from './fila/Barra';
+import { controlarEnvio, perguntaDeCancelar } from './fila/controlarEnvio';
+import { useConsulta } from './fila/useConsulta';
+import { ESTADOS, agruparPorDia } from '../utils/fila';
 import './FilaDePostagens.css';
 
 /**
@@ -16,89 +18,35 @@ import './FilaDePostagens.css';
  * mídias e o resultado de cada conta ficam dentro dele.
  *
  * As contagens do topo são de MÍDIAS e vêm do servidor, da fila inteira — não
- * da página. Views desconhecidas aparecem como traço, nunca como zero.
+ * da página — com as que ainda esperam a vez dentro de um envio. Views
+ * desconhecidas aparecem como traço, nunca como zero.
  */
 
 const SITUACOES = ['processando', 'pendente', 'concluido', 'parcial', 'erro', 'cancelado'];
-const FORMATOS = [
-  { value: 'todos', label: 'Todos os formatos' },
-  { value: 'reel', label: 'Reels' },
-  { value: 'post', label: 'Posts' },
-  { value: 'story', label: 'Stories' },
-];
 const SEM_FILTRO = { status: '', formato: 'todos', busca: '' };
 
-const mensagemDe = e => e.response?.data?.error || e.message;
-
 export default function FilaDePostagens({ mod = 'publicar' }) {
-  const [dados, setDados] = useState(null);
-  const [erro, setErro] = useState('');
-  const [filtros, setFiltros] = useState(SEM_FILTRO);
-  const [texto, setTexto] = useState('');
-  const [pagina, setPagina] = useState(1);
-  const [porPagina, setPorPagina] = useState(10);
-  const [atualizando, setAtualizando] = useState(true);
+  const consulta = useConsulta('/posts/fila/envios', SEM_FILTRO);
+  const { dados, erro, atualizando, recarga, ocupado, executar, filtros, mudarFiltro, limparFiltros } = consulta;
   const [abertos, setAbertos] = useState(() => new Set());
   const [confirmar, setConfirmar] = useState(null);
-  const [ocupado, setOcupado] = useState('');
-
-  /* Quem quer recarregar incrementa; o efeito abaixo é o único que busca. */
-  const [recarga, setRecarga] = useState(0);
-  const recarregar = useCallback(() => setRecarga(n => n + 1), []);
-  useServerEvents(['posts'], recarregar);
-
-  const mudarFiltro = useCallback(mudanca => {
-    setAtualizando(true);
-    setFiltros(f => ({ ...f, ...mudanca }));
-    setPagina(1);
-  }, []);
-
-  useEffect(() => {
-    if (texto.trim() === filtros.busca) return undefined;
-    const t = setTimeout(() => mudarFiltro({ busca: texto.trim() }), 300);
-    return () => clearTimeout(t);
-  }, [texto, filtros.busca, mudarFiltro]);
-
-  useEffect(() => {
-    // Duas trocas de filtro rápidas podem responder fora de ordem.
-    let ignorar = false;
-    api.get('/posts/fila/envios', {
-      params: {
-        ...(filtros.status ? { status: filtros.status } : {}),
-        ...(filtros.formato !== 'todos' ? { formato: filtros.formato } : {}),
-        ...(filtros.busca ? { busca: filtros.busca } : {}),
-        page: pagina, limit: porPagina,
-      },
-    }).then(({ data }) => {
-      if (ignorar) return;
-      setDados(data);
-      setErro('');
-      // Depois de limpar ou apagar, a página em que se estava pode não existir mais.
-      if (pagina > data.paginacao.paginas) setPagina(data.paginacao.paginas);
-    }).catch(e => { if (!ignorar) setErro(mensagemDe(e)); })
-      .finally(() => { if (!ignorar) setAtualizando(false); });
-    return () => { ignorar = true; };
-  }, [filtros, pagina, porPagina, recarga]);
 
   const buscarMidias = useCallback(params => api.get('/posts/fila', { params }).then(r => r.data), []);
-
-  const executar = useCallback(async (chave, acao) => {
-    setOcupado(chave);
-    try { await acao(); setErro(''); recarregar(); }
-    catch (e) { setErro(mensagemDe(e)); }
-    finally { setOcupado(''); }
-  }, [recarregar]);
-
   const tentarDeNovo = useCallback(id => executar(id, () => api.post(`/posts/${id}/retry`)), [executar]);
   const reenviarEnvio = useCallback(envio => executar(envio.id, () => (envio.jobId
     ? api.post('/posts/retry-errors', { job: envio.jobId })
     : api.post(`/posts/${envio.id}/retry`))), [executar]);
+  const controlar = useCallback((envio, acao) => (acao === 'cancelar'
+    ? setConfirmar({ tipo: 'cancelar', envio })
+    : executar(envio.id, () => controlarEnvio(envio, acao))), [executar]);
 
   const fecharConfirmacao = useCallback(() => setConfirmar(null), []);
   async function confirmarAcao() {
-    await executar('confirmar', () => (confirmar.tipo === 'limpar'
-      ? api.post('/posts/fila/limpar')
-      : api.delete(`/posts/${confirmar.id}`)));
+    await executar('confirmar', () => {
+      if (confirmar.tipo === 'limpar') return api.post('/posts/fila/limpar');
+      if (confirmar.tipo === 'cancelar') return controlarEnvio(confirmar.envio, 'cancelar');
+      return api.delete(`/posts/${confirmar.id}`);
+    });
     setConfirmar(null);
   }
 
@@ -107,12 +55,11 @@ export default function FilaDePostagens({ mod = 'publicar' }) {
     if (!novo.delete(id)) novo.add(id);
     return novo;
   });
-  const limparFiltros = () => { setTexto(''); mudarFiltro(SEM_FILTRO); };
 
   const contagens = dados?.contagens || {};
   const totalDeMidias = Object.values(contagens).reduce((a, b) => a + b, 0);
-  const filtrando = !!filtros.status || filtros.formato !== 'todos' || !!filtros.busca;
-  const p = dados?.paginacao;
+  const outrosFiltros = filtros.formato !== 'todos' || !!filtros.busca;
+  const filtrando = !!filtros.status || outrosFiltros;
 
   return (
     <section className="fila" style={{ '--mf-mod': `var(--mf-mod-${mod})` }} aria-label="Fila de postagens">
@@ -124,15 +71,7 @@ export default function FilaDePostagens({ mod = 'publicar' }) {
         ))}
       </div>
 
-      <div className="fila-barra">
-        <div className="fila-busca">
-          <Search size={15} aria-hidden="true" />
-          <input type="search" className="inp" value={texto} onChange={e => setTexto(e.target.value)}
-            placeholder="Buscar por envio ou @conta" aria-label="Buscar por envio ou conta" />
-        </div>
-        <Select value={filtros.formato} onValueChange={formato => mudarFiltro({ formato })} options={FORMATOS} aria-label="Formato" />
-        {filtrando && <Button variant="ghost" onClick={limparFiltros}><X size={14} /> Limpar filtros</Button>}
-        <span className="fila-barra__espaco" />
+      <Barra consulta={consulta} dica="Buscar por envio ou @conta" filtrando={filtrando}>
         {(contagens.erro > 0 || contagens.parcial > 0) && (
           <Button loading={ocupado === 'todas'} onClick={() => executar('todas', () => api.post('/posts/retry-errors'))}
             title="Coloca de novo na fila tudo o que falhou; cada mídia sai só nas contas em que ainda não saiu.">
@@ -144,45 +83,38 @@ export default function FilaDePostagens({ mod = 'publicar' }) {
             <Eraser size={14} /> Limpar falhas e canceladas
           </Button>
         )}
-      </div>
+      </Barra>
 
       {erro && <p className="fila-erro" role="alert">{erro}</p>}
 
       <div className="fila-lista" aria-busy={atualizando} data-atualizando={(atualizando && !!dados) || undefined}>
         {!dados && !erro && <Esqueleto />}
         {dados?.envios.length === 0 && (
-          <div className="mf-card mf-empty">
-            <span className="mf-empty__ico"><List size={20} /></span>
-            <p className="mf-empty__t">{filtrando ? 'Nada com esses filtros' : 'A fila está vazia'}</p>
-            <p className="mf-empty__d">
-              {filtrando ? 'Tente outra situação, outro formato ou outra busca.' : 'O que você postar em Publicar aparece aqui, envio por envio.'}
-            </p>
-            {filtrando && <Button onClick={limparFiltros}>Limpar filtros</Button>}
-          </div>
+          <Vazia {...(filtros.status === 'pendente' && !outrosFiltros
+            ? { titulo: 'Nada esperando a vez', texto: 'O que você agendar em Publicar fica aqui até sair.' }
+            : filtrando
+              ? { titulo: 'Nada com esses filtros', texto: 'Tente outra situação, outro formato ou outra busca.' }
+              : { titulo: 'A fila está vazia', texto: 'O que você postar em Publicar aparece aqui, envio por envio.' })}>
+            {filtrando && <Button onClick={() => limparFiltros()}>Limpar filtros</Button>}
+          </Vazia>
         )}
-        {agruparPorDia(dados?.envios || []).map(({ dia, envios }) => (
+        {agruparPorDia(dados?.envios || []).map(({ dia, itens }) => (
           <div key={dia} className="fila-dia">
             <h2 className="fila-dia__titulo">{dia}</h2>
-            {envios.map(envio => (
+            {itens.map(envio => (
               <EnvioDaFila key={envio.id} envio={envio} status={filtros.status} recarga={recarga}
                 aberto={abertos.has(envio.id)} onAlternar={() => alternar(envio.id)} ocupado={ocupado === envio.id}
-                buscarMidias={buscarMidias} onReenviar={reenviarEnvio} onTentar={tentarDeNovo}
+                buscarMidias={buscarMidias} onReenviar={reenviarEnvio} onTentar={tentarDeNovo} onControlar={controlar}
                 onApagar={item => setConfirmar({ tipo: 'apagar', id: item.id })} />
             ))}
           </div>
         ))}
       </div>
 
-      {p?.total > 0 && (
-        <div className="fila-rodape">
-          <span>{p.de}–{p.ate} de {plural(p.total, 'envio', 'envios')}</span>
-          <Pagination page={p.pagina} totalPages={p.paginas} onPageChange={n => { setAtualizando(true); setPagina(n); }}
-            pageSize={porPagina} pageSizeOptions={[10, 25, 50]} onPageSizeChange={n => { setAtualizando(true); setPorPagina(n); setPagina(1); }} />
-        </div>
-      )}
+      <Rodape consulta={consulta} nomes={['envio', 'envios']} />
 
       <ConfirmModal open={!!confirmar} carregando={ocupado === 'confirmar'} onCancel={fecharConfirmacao} onConfirm={confirmarAcao}
-        {...(confirmar?.tipo === 'limpar'
+        {...(confirmar?.tipo === 'cancelar' ? perguntaDeCancelar(confirmar.envio) : confirmar?.tipo === 'limpar'
           ? {
             title: 'Limpar falhas e canceladas?', confirmLabel: 'Limpar',
             message: 'Todas as mídias que falharam ou foram canceladas saem da fila, mesmo as que não aparecem nos filtros atuais. As parciais e as que ainda vão sair ficam.',
@@ -201,6 +133,17 @@ function Situacao({ rotulo, tom, n, ativa, onClick }) {
       <strong>{n === null ? '–' : n.toLocaleString('pt-BR')}</strong>
       <span>{rotulo}</span>
     </button>
+  );
+}
+
+function Vazia({ titulo, texto, children }) {
+  return (
+    <div className="mf-card mf-empty">
+      <span className="mf-empty__ico"><List size={20} /></span>
+      <p className="mf-empty__t">{titulo}</p>
+      <p className="mf-empty__d">{texto}</p>
+      {children}
+    </div>
   );
 }
 

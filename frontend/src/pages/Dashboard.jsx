@@ -34,7 +34,8 @@ import {
   cn, displayName, fmtBRL, formatCompact, formatNumber, formatPercent, formatRelative, formatShortDay, imageUrl,
   PERIOD_LABEL, PERIOD_OPTIONS, ranked,
 } from '../nexora/lib';
-import { AccountAvatar, ButtonLink, Card, ErrorState, Eyebrow, Medal, RankRow, Section, Segmented, Skeleton, StatBox, UserAvatar } from '../nexora/ui';
+import FilaDePosts from '../nexora/FilaDePosts';
+import { AccountAvatar, ButtonLink, Card, ErrorState, Eyebrow, Medal, RankRow, Section, Segmented, ShowcaseHeader, Skeleton, StatBox, UserAvatar } from '../nexora/ui';
 import { Donut, PerformanceChart, ProgressRing, Sparkline } from '../nexora/charts';
 
 function greeting() {
@@ -157,34 +158,6 @@ function Hero({ data, loading }) {
         </>
       }
     />
-  );
-}
-
-/* ── Cabeçalho dos quadros de destaque ─────────────────────────────────── */
-
-function ShowcaseHeader({ icon: Icon, title, eyebrow, to, cta, right }) {
-  return (
-    <div className="relative flex items-center gap-3 px-5 pt-5">
-      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-primary to-brand-2 text-primary-foreground shadow-[var(--nx-glow-primary)]">
-        <Icon className="size-5" aria-hidden />
-      </span>
-      <div className="min-w-0 flex-1">
-        <h2 className="text-[15px] leading-tight font-extrabold tracking-tight uppercase sm:truncate sm:text-[17px]">{title}</h2>
-        <Eyebrow icon={Crown} className="mt-0.5 whitespace-nowrap">
-          {eyebrow}
-        </Eyebrow>
-      </div>
-      {right}
-      {to && cta && (
-        <Link
-          to={to}
-          aria-label={cta}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/35 bg-primary/10 px-2 py-1.5 text-[11px] font-bold tracking-wide text-primary uppercase transition-colors hover:bg-primary/20 sm:px-3"
-        >
-          <span className="hidden sm:inline">{cta}</span> <ArrowRight className="size-3.5" aria-hidden />
-        </Link>
-      )}
-    </div>
   );
 }
 
@@ -1217,6 +1190,7 @@ function DashboardContent() {
       {/* Sempre na tela (o antigo escondia sem contas): sem dados, cada quadro diz o que falta. */}
       <Section id="dash-instagram" title="Instagram" hint="O que as contas conectadas ganharam, lido na Meta" icon={Instagram} action={<span className="flex items-center gap-3"><PanelLink to="/diagnostico">Diagnóstico</PanelLink><PanelLink to="/performance">Analytics</PanelLink></span>}>
         <GlobalMetrics />
+        <FilaDePosts />
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <RankingPanel data={data} />
           <TopPostsPanel data={data} />

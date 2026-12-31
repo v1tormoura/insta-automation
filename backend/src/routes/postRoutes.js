@@ -2,7 +2,7 @@ const router = require('express').Router();
 const upload = require('../config/upload');
 
 const {
-  createPost, getPosts, deletePost, cancelPost, retryPost, retryAllErrors, filaDePostagens, enviosDaFila, limparFila,
+  createPost, getPosts, deletePost, cancelPost, retryPost, retryAllErrors, filaDePostagens, enviosDaFila, logs, limparFila,
   fimDaFila, listarIntervalos, salvarIntervalo, ativarIntervalo, apagarIntervalo,
 } = require('../controllers/postController');
 
@@ -16,6 +16,7 @@ router.post('/retry-errors', retryAllErrors);
    rota nunca seria alcançada. */
 router.get('/fila', filaDePostagens);
 router.get('/fila/envios', enviosDaFila);
+router.get('/logs', logs);
 // Configurações de envio (Nexora antigo): iniciar em sequência e intervalos salvos.
 router.get('/fim-da-fila', fimDaFila);
 router.get('/intervalos', listarIntervalos);

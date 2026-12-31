@@ -3,7 +3,7 @@
 /** A fila agrupada por envio: progresso, views somadas, motivos e filtros. */
 
 const { sql, limpar, dono, criarUsuario, criarConta, criarJob, criarPost, req } = require('./helpers/banco');
-const { lerMotivos, montarLinha, montarEnvio, imagemDaMidia } = require('../src/services/filaDePostagens');
+const { lerMotivos, montarLinha, montarEnvio, semPosts, imagemDaMidia } = require('../src/services/filaDePostagens');
 const { enviosDaFila, filaDePostagens, retryAllErrors } = require('../src/controllers/postController');
 
 beforeEach(limpar);
@@ -78,7 +78,8 @@ describe('a imagem da mídia', () => {
 });
 
 describe('a situação do envio', () => {
-  const g = campos => ({ chave: 'k', jobId: 'k', midias: 1, formatos: ['reel'], processando: 0, pendentes: 0, repetiveis: 0, esperadas: 4, publicadas: 0, falhas: 0, canceladas: 0, ...campos });
+  const g = campos => ({ ...semPosts({ id: 'k', name: 'k' }), midias: 1, formatos: ['reel'], arquivos: ['a.mp4'], esperadas: 4, ...campos });
+  const porSair = (media, contas) => ({ media, formato: 'reel', quando: new Date('2030-01-01T10:00:00Z'), contas: Array(contas).fill({}) });
 
   test.each([
     ['concluido', { publicadas: 4 }, null],
@@ -87,14 +88,25 @@ describe('a situação do envio', () => {
     ['cancelado', { canceladas: 4 }, { status: 'cancelled' }],
     ['processando', { processando: 1 }, { status: 'running' }],
     ['pausado', { publicadas: 1 }, { status: 'paused' }],
-    ['pendente', { publicadas: 4 }, { status: 'waiting_interval', postsTotal: 8 }],
+    ['pendente', { publicadas: 4 }, { status: 'waiting_interval', porSair: [] }],
   ])('%s', (situacao, campos, job) => {
     expect(montarEnvio(g(campos), job).situacao).toBe(situacao);
   });
 
-  test('envio em andamento conta as rodadas que ainda não nasceram; loop não', () => {
-    expect(montarEnvio(g({ publicadas: 4 }), { status: 'waiting_interval', postsTotal: 10 })).toMatchObject({ total: 10, restantes: 6 });
-    expect(montarEnvio(g({ publicadas: 4 }), { type: 'loop', status: 'waiting_interval', postsTotal: 10 })).toMatchObject({ total: 4, restantes: 0, loop: true });
+  test('o que ainda não virou post entra no total, na contagem de mídias e no horário', () => {
+    const envio = montarEnvio(g({ publicadas: 4 }), { status: 'waiting_interval', porSair: [porSair('b.mp4', 4), porSair('c.mp4', 2)] });
+    expect(envio).toMatchObject({ total: 10, restantes: 6, midias: 3, linhas: 3, controle: 'ativo', emAndamento: true });
+    expect(envio.proxima.toISOString()).toBe('2030-01-01T10:00:00.000Z');
+  });
+
+  test('no loop a mídia que volta a sair é a mesma mídia', () => {
+    const envio = montarEnvio(g({ midias: 5, publicadas: 4 }), { type: 'loop', status: 'waiting_interval', porSair: [porSair('a.mp4', 4)] });
+    expect(envio).toMatchObject({ midias: 1, linhas: 6, restantes: 4, loop: true });
+  });
+
+  test('cancelado antes do fim: o que não chegou a sair conta como cancelado', () => {
+    expect(montarEnvio(g({ publicadas: 4 }), { status: 'cancelled', postsTotal: 10 }))
+      .toMatchObject({ situacao: 'parcial', total: 10, publicadas: 4, canceladas: 6, restantes: 0, controle: null });
   });
 });
 
@@ -104,7 +116,7 @@ describe('GET /posts/fila/envios', () => {
     const job = await criarJob({ name: 'Lançamento', status: 'completed' });
     const base = { jobId: job.id, jobName: 'Lançamento', accountIds: [ana.id, bia.id] };
     await criarPost({ ...base, status: 'concluido', igMediaId: '2', midiasPublicadas: sql.json([saiuEm(ana, '1'), saiuEm(bia, '2')]) });
-    await criarPost({ ...base, status: 'parcial', igMediaId: '3', midiasPublicadas: sql.json([saiuEm(ana, '3')]), error: '@bia: Token inválido' });
+    await criarPost({ ...base, media: 'b.mp4', status: 'parcial', igMediaId: '3', midiasPublicadas: sql.json([saiuEm(ana, '3')]), error: '@bia: Token inválido' });
     await criarPost({ status: 'erro', accountIds: [bia.id], error: '@bia: Token inválido' });
     await insight(ana, '1', { videoViews: 100 });
     await insight(bia, '2', { videoViews: 50 });
@@ -163,8 +175,8 @@ describe('GET /posts/fila/envios', () => {
   test('pagina por envio, não por mídia', async () => {
     const ana = await criarConta({ username: 'ana' });
     for (const name of ['um', 'dois']) {
-      const job = await criarJob({ name });
-      for (let i = 0; i < 3; i++) await criarPost({ jobId: job.id, jobName: name, accountIds: [ana.id] });
+      const job = await criarJob({ name, status: 'completed' });
+      for (let i = 0; i < 3; i++) await criarPost({ media: `${i}.mp4`, jobId: job.id, jobName: name, accountIds: [ana.id], status: 'concluido' });
     }
     const { corpo } = await chamar(enviosDaFila, { query: { limit: 1, page: 2 } });
     expect(corpo.envios).toHaveLength(1);

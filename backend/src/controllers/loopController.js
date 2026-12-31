@@ -10,7 +10,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { sql, ehUuid } = require('../db');
 const { jobs, comContas, anexarContas, accounts } = require('../repos');
-const { agendarRodada } = require('../worker');
+const { agendarRodada, pausarEnvio, retomarEnvio } = require('../worker');
 const fila = require('../queue');
 const { broadcast } = require('../events/broadcaster');
 const { ordenar } = require('../services/ordemDasMidias');
@@ -127,14 +127,7 @@ exports.togglePause = async (req, res) => {
   const job = await jobs.de(req.user.id).findById(req.params.id);
   if (!job) return res.status(404).json({ error: 'Loop não encontrado' });
 
-  let atualizado;
-  if (job.status === 'paused') {
-    atualizado = await jobs.update(job.id, { status: 'queued', nextRoundAt: new Date(), lastError: '' });
-    await agendarRodada(job.id, 0);
-  } else {
-    atualizado = await jobs.update(job.id, { status: 'paused' });
-    await fila.cancelarPorDados('job_round', 'jobId', job.id);
-  }
+  const atualizado = await (job.status === 'paused' ? retomarEnvio(job) : pausarEnvio(job));
   broadcast('accounts', { action: 'loop_updated' }, req.user.id);
   await responderLoop(res, atualizado);
 };

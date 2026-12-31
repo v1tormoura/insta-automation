@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -12,7 +12,8 @@ import FilaDePostagens from './FilaDePostagens';
 
 const envio = {
   id: 'j1', jobId: 'j1', nome: 'Lançamento', loop: false, formatos: ['reel'], midias: 2, quando: new Date().toISOString(),
-  situacao: 'parcial', total: 4, publicadas: 2, falhas: 2, canceladas: 0, restantes: 0, proximaRodada: null, podeRepetir: true,
+  linhas: 2, situacao: 'parcial', total: 4, publicadas: 2, falhas: 2, canceladas: 0, restantes: 0, proxima: null, podeRepetir: true,
+  emAndamento: false, comecou: true, controle: null,
   views: null, totalDeContas: 2, contasRemovidas: 0, contas: [{ id: 'a', username: 'ana', avatar: '' }], imagens: [null],
   motivos: [{ mensagem: 'Token inválido', vezes: 2, contas: ['bia', 'caio'], tipo: 'erro' }],
 };
@@ -76,6 +77,56 @@ test('apagar só acontece depois de confirmar', async () => {
   expect(api.delete).not.toHaveBeenCalled();
   await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Apagar' }));
   expect(api.delete).toHaveBeenCalledWith('/posts/p1');
+});
+
+describe('envio que ainda não terminou', () => {
+  const amanha = new Date(Date.now() + 86_400_000); amanha.setHours(9, 0, 0, 0);
+  const espera = {
+    ...envio, nome: 'Agendado', situacao: 'pendente', publicadas: 0, falhas: 0, restantes: 4, motivos: [], podeRepetir: false,
+    emAndamento: true, comecou: false, controle: 'ativo', proxima: amanha.toISOString(),
+  };
+  const porSair = { ...midia, id: 'j1:0:a.mp4', porSair: true, status: 'pendente', quando: amanha.toISOString(), views: null, resultados: [{ ...midia.resultados[0], situacao: 'aguardando', views: null, permalink: null }] };
+  const comEnvio = campos => api.get.mockImplementation(async url => ({
+    data: url === '/posts/fila/envios'
+      ? { envios: [{ ...espera, ...campos }], contagens: { ...contagens, pendente: 2 }, paginacao: { pagina: 1, porPagina: 10, total: 1, paginas: 1, de: 1, ate: 1 } }
+      : { itens: [porSair], paginacao: { total: 1 } },
+  }));
+
+  test('conta na fila, diz quando começa e lista o que vem a seguir, sem apagar mídia por mídia', async () => {
+    comEnvio();
+    render(<FilaDePostagens />);
+    expect(await screen.findByText('Começa amanhã às 09:00')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /2\s*Na fila/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Agendado' }));
+    expect(await screen.findByRole('heading', { name: 'A seguir' })).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith('/posts/fila', { params: { job: 'j1', status: 'andamento', limit: 10 } });
+    expect(screen.getByText('Sai amanhã às 09:00')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Apagar esta mídia' })).toBeNull();
+  });
+
+  test('pausar age na hora; cancelar pede confirmação', async () => {
+    comEnvio();
+    render(<FilaDePostagens />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Pausar' }));
+    expect(api.post).toHaveBeenCalledWith('/jobs/j1/pause');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(api.post).not.toHaveBeenCalledWith('/jobs/j1/cancel');
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancelar envio' }));
+    expect(api.post).toHaveBeenCalledWith('/jobs/j1/cancel');
+  });
+
+  test('pausado oferece retomar; publicação sem envio sai da fila apagando o registro', async () => {
+    comEnvio({ situacao: 'pausado', controle: 'pausado', proxima: null });
+    const { unmount } = render(<FilaDePostagens />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Retomar' }));
+    expect(api.post).toHaveBeenCalledWith('/jobs/j1/resume');
+    unmount();
+    comEnvio({ id: 'p9', jobId: null, controle: null });
+    render(<FilaDePostagens />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Tirar da fila' }));
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Tirar da fila' }));
+    expect(api.delete).toHaveBeenCalledWith('/posts/p9');
+  });
 });
 
 test('a recusa do servidor aparece na tela', async () => {

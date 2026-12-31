@@ -3,6 +3,8 @@ const API = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 /** Situação de uma mídia ou de um envio → rótulo e tom do design system. */
 export const ESTADOS = {
   pendente:    { rotulo: 'Na fila',    tom: 'neutral' },
+  agendado:    { rotulo: 'Agendado',   tom: 'neutral' },
+  aguardando:  { rotulo: 'Pendente',   tom: 'neutral' },
   processando: { rotulo: 'Publicando', tom: 'info' },
   concluido:   { rotulo: 'Publicado',  tom: 'success' },
   parcial:     { rotulo: 'Parcial',    tom: 'warning' },
@@ -55,16 +57,49 @@ export function diaDe(quando, agora = new Date()) {
   });
 }
 
-/** Envios já ordenados → [{ dia, envios }]. */
-export function agruparPorDia(envios, agora = new Date()) {
+/** "às 14:40", "amanhã às 09:00", "em 5 de janeiro às 09:00". */
+export function momentoDe(quando, agora = new Date()) {
+  const dia = diaDe(quando, agora);
+  const hora = `às ${horaDe(quando)}`;
+  if (dia === 'Hoje') return hora;
+  return `${['Ontem', 'Amanhã'].includes(dia) ? dia.toLowerCase() : `em ${dia}`} ${hora}`;
+}
+
+/* A hora marcada já passou, mas o servidor só pega a próxima em alguns segundos. */
+const TOLERANCIA_MS = 2 * 60_000;
+
+/** Quando sai o que está à espera: uma mídia ou um envio que ainda não começou. */
+export function previsaoDe({ quando, pausado }, agora = new Date()) {
+  if (pausado) return 'Pausado';
+  const falta = quando ? new Date(quando) - agora : -Infinity;
+  if (falta > 0) return `Sai ${momentoDe(quando, agora)}`;
+  return falta > -TOLERANCIA_MS ? 'Sai em instantes' : 'Aguardando a vez';
+}
+
+/** O que acontece a seguir num envio em andamento. */
+export function aSeguirNoEnvio({ jobId, situacao, proxima, comecou, restantes }, agora = new Date()) {
+  if (situacao === 'pausado') return 'Pausado: nada sai até você retomar';
+  const futura = proxima && new Date(proxima) > agora;
+  if (situacao === 'processando') return futura && restantes > 0 ? `Publicando agora, próxima ${momentoDe(proxima, agora)}` : 'Publicando agora';
+  if (!futura || !jobId) return previsaoDe({ quando: proxima }, agora);
+  return `${comecou ? 'Próxima' : 'Começa'} ${momentoDe(proxima, agora)}`;
+}
+
+export const EM_ANDAMENTO = 'Em andamento e a seguir';
+
+/** Linhas já ordenadas → [{ dia, itens }]. O que ainda vai sair fica num grupo só. */
+export function agruparPorDia(lista, agora = new Date()) {
   const grupos = [];
-  for (const envio of envios) {
-    const dia = diaDe(envio.quando, agora);
-    if (grupos.at(-1)?.dia !== dia) grupos.push({ dia, envios: [] });
-    grupos.at(-1).envios.push(envio);
+  for (const item of lista) {
+    const dia = item.emAndamento ? EM_ANDAMENTO : diaDe(item.quando, agora);
+    if (grupos.at(-1)?.dia !== dia) grupos.push({ dia, itens: [] });
+    grupos.at(-1).itens.push(item);
   }
   return grupos;
 }
+
+/** Quantos @ aparecem antes do "Ver as N contas". */
+export const CONTAS_VISIVEIS = 12;
 
 const ORDEM = ['erro', 'aviso', 'aguardando', 'cancelado', 'publicado'];
 

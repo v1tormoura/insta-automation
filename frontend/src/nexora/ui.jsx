@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Crown } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Crown } from 'lucide-react';
 import { cn, displayName, formatNumber, imageUrl, PERIOD_LABEL } from './lib';
 
 /* ── Cartão, esqueleto e botão ─────────────────────────────────────────── */
@@ -93,6 +93,34 @@ export function ErrorState({ error, onRetry, className }) {
         <Button size="sm" variant="outline" onClick={onRetry}>
           Tentar de novo
         </Button>
+      )}
+    </div>
+  );
+}
+
+/* ── Cabeçalho dos quadros de destaque ─────────────────────────────────── */
+
+export function ShowcaseHeader({ icon: Icon, title, eyebrow, eyebrowIcon = Crown, to, cta, right }) {
+  return (
+    <div className="relative flex items-center gap-3 px-5 pt-5">
+      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-primary to-brand-2 text-primary-foreground shadow-[var(--nx-glow-primary)]">
+        <Icon className="size-5" aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h2 className="text-[15px] leading-tight font-extrabold tracking-tight uppercase sm:truncate sm:text-[17px]">{title}</h2>
+        <Eyebrow icon={eyebrowIcon} className="mt-0.5 whitespace-nowrap">
+          {eyebrow}
+        </Eyebrow>
+      </div>
+      {right}
+      {to && cta && (
+        <Link
+          to={to}
+          aria-label={cta}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/35 bg-primary/10 px-2 py-1.5 text-[11px] font-bold tracking-wide text-primary uppercase transition-colors hover:bg-primary/20 sm:px-3"
+        >
+          <span className="hidden sm:inline">{cta}</span> <ArrowRight className="size-3.5" aria-hidden />
+        </Link>
       )}
     </div>
   );

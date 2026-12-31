@@ -208,8 +208,8 @@ async function cancelarTrabalho(accountId, motivo = 'Conta removida ou suspensa'
       where cardinality(account_ids) = 0 and status in ('queued', 'running', 'waiting_interval', 'paused')`;
     await tx`
       update posts set account_ids = array_remove(account_ids, ${accountId}::uuid)
-      where ${accountId}::uuid = any(account_ids) and status in ('pendente', 'processando', 'erro')`;
-    await tx`delete from posts where cardinality(account_ids) = 0 and status in ('pendente', 'processando', 'erro')`;
+      where ${accountId}::uuid = any(account_ids) and status in ('pendente', 'agendado', 'processando', 'erro')`;
+    await tx`delete from posts where cardinality(account_ids) = 0 and status in ('pendente', 'agendado', 'processando', 'erro')`;
   });
 }
 

@@ -4,7 +4,7 @@
 
 const { sql, ehUuid } = require('../db');
 const { jobs, accounts, comContas, anexarContas } = require('../repos');
-const { agendarRodada } = require('../worker');
+const { agendarRodada, pausarEnvio, retomarEnvio, encerrarPendentes } = require('../worker');
 const fila = require('../queue');
 const { broadcast } = require('../events/broadcaster');
 
@@ -41,8 +41,7 @@ exports.pause = async (req, res) => {
   if (['completed', 'cancelled', 'paused'].includes(job.status)) {
     return res.status(400).json({ error: `Não é possível pausar um envio com status '${job.status}'` });
   }
-  const atualizado = await jobs.update(job.id, { status: 'paused' });
-  await fila.cancelarPorDados('job_round', 'jobId', job.id);
+  const atualizado = await pausarEnvio(job);
   avisar(req, job.id);
   res.json(await comContas(atualizado));
 };
@@ -51,8 +50,7 @@ exports.resume = async (req, res) => {
   const job = await buscar(req, res);
   if (!job) return;
   if (job.status !== 'paused') return res.status(400).json({ error: 'Só é possível retomar um envio pausado' });
-  const atualizado = await jobs.update(job.id, { status: 'queued', nextRoundAt: new Date(), lastError: '' });
-  await agendarRodada(job.id, 0);
+  const atualizado = await retomarEnvio(job);
   avisar(req, job.id);
   res.json(await comContas(atualizado));
 };
@@ -67,9 +65,13 @@ exports.togglePause = async (req, res) => {
 exports.cancel = async (req, res) => {
   const job = await buscar(req, res);
   if (!job) return;
-  if (['completed', 'cancelled'].includes(job.status)) return res.status(400).json({ error: `Envio já está ${job.status}` });
-  const atualizado = await jobs.update(job.id, { status: 'cancelled' });
-  await fila.cancelarPorDados('job_round', 'jobId', job.id);
+  const terminou = ['completed', 'cancelled'].includes(job.status);
+  const atualizado = terminou ? job : await jobs.update(job.id, { status: 'cancelled' });
+  if (!terminou) await fila.cancelarPorDados('job_round', 'jobId', job.id);
+  // Num envio terminado ainda pode haver uma falha reenviada à espera.
+  const tirados = await encerrarPendentes(job.id);
+  if (terminou && !tirados) return res.status(400).json({ error: 'Este envio já terminou.' });
+  broadcast('posts', { action: 'updated' }, req.user.id);
   avisar(req, job.id);
   res.json(await comContas(atualizado));
 };

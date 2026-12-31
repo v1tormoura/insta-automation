@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { agruparPorDia, agruparResultados, diaDe, frase, tituloDoEnvio } from './fila';
+import { EM_ANDAMENTO, aSeguirNoEnvio, agruparPorDia, agruparResultados, diaDe, frase, previsaoDe, tituloDoEnvio } from './fila';
 
 const quando = new Date(2026, 11, 29, 22, 46).toISOString();
 const envio = campos => ({ nome: '', quando, midias: 3, formatos: ['reel'], ...campos });
@@ -30,7 +30,35 @@ describe('dias', () => {
 
   test('agrupa sem mudar a ordem', () => {
     const lista = [31, 31, 30].map((d, id) => ({ id, quando: new Date(2026, 11, d, 12) }));
-    expect(agruparPorDia(lista, agora).map(g => [g.dia, g.envios.map(e => e.id)])).toEqual([['Hoje', [0, 1]], ['Ontem', [2]]]);
+    expect(agruparPorDia(lista, agora).map(g => [g.dia, g.itens.map(e => e.id)])).toEqual([['Hoje', [0, 1]], ['Ontem', [2]]]);
+  });
+});
+
+test('o que está em andamento fica num grupo só, qualquer que seja o dia', () => {
+  const lista = [31, 40].map(d => ({ emAndamento: true, quando: new Date(2026, 11, d) }));
+  expect(agruparPorDia(lista).map(g => [g.dia, g.itens.length])).toEqual([[EM_ANDAMENTO, 2]]);
+});
+
+describe('o que vem a seguir', () => {
+  const agora = new Date(2026, 11, 31, 14, 0);
+  const as = (dia, hora, min = 0) => new Date(2026, 11, dia, hora, min).toISOString();
+  const envio = campos => aSeguirNoEnvio({ jobId: 'j', situacao: 'pendente', comecou: true, restantes: 3, proxima: null, ...campos }, agora);
+
+  test('num envio', () => {
+    expect(envio({ proxima: as(31, 14, 40) })).toBe('Próxima às 14:40');
+    expect(envio({ proxima: as(32, 9), comecou: false })).toBe('Começa amanhã às 09:00');
+    expect(envio({ proxima: as(36, 9) })).toBe('Próxima em 5 de janeiro de 2027 às 09:00');
+    expect(envio({ proxima: as(31, 13, 59) })).toBe('Sai em instantes');
+    expect(envio({ situacao: 'pausado' })).toMatch(/^Pausado/);
+    expect(envio({ situacao: 'processando', proxima: as(31, 15) })).toBe('Publicando agora, próxima às 15:00');
+    expect(envio({ situacao: 'processando' })).toBe('Publicando agora');
+    expect(envio({ jobId: null, proxima: as(31, 18) })).toBe('Sai às 18:00');
+  });
+
+  test('numa mídia', () => {
+    expect(previsaoDe({ quando: as(31, 18) }, agora)).toBe('Sai às 18:00');
+    expect(previsaoDe({ quando: as(31, 10) }, agora)).toBe('Aguardando a vez');
+    expect(previsaoDe({ quando: null, pausado: true }, agora)).toBe('Pausado');
   });
 });
 

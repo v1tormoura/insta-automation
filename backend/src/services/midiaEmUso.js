@@ -15,7 +15,7 @@ async function midiaEmUso(usuarioId, filename) {
   const [job] = await sql`
     select coalesce(nullif(name, ''), 'sem nome') as nome from jobs
     where usuario_id = ${usuarioId} and ${filename} = any(media_files)
-      and status in ('queued', 'running', 'waiting_interval')
+      and status in ('queued', 'running', 'waiting_interval', 'paused')
     limit 1`;
   if (job) return job.nome;
   const [post] = await sql`

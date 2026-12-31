@@ -25,6 +25,7 @@ const cotaDaApi = require('./services/cotaDaApi');
 const { podePublicar } = require('./services/ritmoDaConta');
 const traduzirErro = require('./utils/traduzirErro');
 const avisos = require('./services/smartActivity/eventosDePublicacao');
+const { contasDoEnvio } = require('./services/midiasPorSair');
 
 const { emParalelo } = require('./utils/emParalelo');
 
@@ -50,6 +51,7 @@ const INTERVALO_MINIMO_DA_CONTA_MS = 60_000;
 /* O relógio do envio, trocável nos testes (que não esperam minutos de verdade). */
 const relogio = { agora: () => Date.now(), esperar: ms => delay(ms) };
 const PULSO_MS = 30_000;
+const ESPERA_DA_RODADA_ANTERIOR_MS = 15_000;
 
 /**
  * Espera `ms` no meio de uma rodada sem parecer travada: a cada 30 s dá sinal
@@ -234,6 +236,24 @@ async function agendarRodada(jobId, atrasoMs = 0) {
   await fila.enfileirar('job_round', { jobId }, { atrasoMs });
 }
 
+/* A hora de um envio agendado só existe na fila, que a pausa esvazia: sem
+   guardá-la, retomar publicaria na hora o que era para amanhã. */
+async function pausarEnvio(job) {
+  const [{ proxima }] = await sql`select min(run_at) as proxima from queue_jobs
+    where name = 'job_round' and status = 'queued' and data->>'jobId' = ${String(job.id)}`;
+  const atualizado = await jobs.update(job.id, { status: 'paused', nextRoundAt: proxima || null });
+  await fila.cancelarPorDados('job_round', 'jobId', job.id);
+  return atualizado;
+}
+
+/** Volta na hora em que ia sair; se ela já passou, sai agora. */
+async function retomarEnvio(job) {
+  const espera = Math.max(0, new Date(job.nextRoundAt || 0).getTime() - Date.now());
+  const atualizado = await jobs.update(job.id, { status: 'queued', nextRoundAt: new Date(Date.now() + espera), lastError: '' });
+  await agendarRodada(job.id, espera);
+  return atualizado;
+}
+
 /** Duração do vídeo em ms (para a retenção em %); null se não deu para ler. */
 async function duracaoDoVideo(media) {
   try {
@@ -267,9 +287,41 @@ async function postDaRodada(job, media, rodada, legenda, contasDoPost = null) {
   return existente;
 }
 
+/** Motivo gravado nas contas em que a mídia não saiu porque o envio foi cancelado. */
+const CANCELADO_ANTES = 'envio cancelado antes de publicar nesta conta';
+
+/**
+ * Envio cancelado: a mídia que esperava a vez não sai mais. Sem isto ela
+ * ficaria "na fila" para sempre, porque a rodada que a publicaria não existe.
+ * @returns {Promise<number>} quantas saíram da fila
+ */
+async function encerrarPendentes(jobId) {
+  const lista = await sql`select * from posts where job_id = ${jobId} and status in ('pendente', 'agendado')`;
+  if (!lista.length) return 0;
+  const nomes = new Map((await accounts.porIds(lista.flatMap(p => p.accountIds))).map(c => [String(c.id), c.username]));
+  for (const post of lista) {
+    const saiu = new Set((post.midiasPublicadas || []).map(m => String(m.accountId)));
+    const faltam = (post.accountIds || []).map(String).filter(id => !saiu.has(id) && nomes.has(id));
+    await posts.update(post.id, saiu.size
+      ? { status: 'parcial', error: faltam.map(id => `@${nomes.get(id)}: ${CANCELADO_ANTES}`).join(' | ') }
+      : { status: 'cancelado', error: '' });
+    await fila.cancelarPorDados('post', 'postId', post.id);
+  }
+  return lista.length;
+}
+
 async function processarRodada({ jobId }) {
   const job = await jobs.findById(jobId);
   if (!job || ['cancelled', 'completed', 'paused'].includes(job.status)) return;
+
+  /* Pausar e retomar logo em seguida: a rodada anterior ainda está terminando
+     o que começou. Duas ao mesmo tempo publicariam a mesma mídia duas vezes. */
+  const [{ rodando }] = await sql`
+    select count(*) as rodando from queue_jobs where name = 'job_round' and status = 'running' and data->>'jobId' = ${String(jobId)}`;
+  if (rodando > 1) {
+    await agendarRodada(jobId, ESPERA_DA_RODADA_ANTERIOR_MS);
+    return;
+  }
 
   // Rodadas do envio: com distribuição, a fila da conta mais longa (distribuicao.js).
   const rodadasDoEnvio = require('./services/distribuicao').totalDeRodadas({
@@ -296,7 +348,8 @@ async function processarRodada({ jobId }) {
   broadcast('jobs', { action: 'job_updated', jobId: job.id }, job.usuarioId);
 
   // Só contas do dono do envio — o painel já garante, e o worker confere de novo.
-  const contasDoJob = (await accounts.porIds(job.accountIds)).filter(c => c.status !== 'banida' && c.usuarioId === job.usuarioId);
+  // Na ordem do envio: a do banco muda sozinha, e o rodízio depende dela.
+  const contasDoJob = contasDoEnvio(job, await accounts.porIds(job.accountIds));
   const { midiasDaRodada } = require('./services/rodizioDeMidias');
   const plano = midiasDaRodada({
     midias: job.mediaFiles, contas: contasDoJob, rodada, porRodada: job.simultaneousLimit, rodizio: !!job.rodizioDeMidias,
@@ -448,7 +501,7 @@ async function processarRodada({ jobId }) {
     const status = p.erros.length
       ? (publicadas.size ? 'parcial' : 'erro')
       : todasPublicadas ? 'concluido'
-        : adiadoAte ? 'pendente'
+        : adiadoAte || parado ? 'pendente'
           : publicadas.size ? 'parcial' : 'erro';
     await posts.update(p.post.id, { status, error: [...p.erros, ...p.avisos].join(' | ') });
   }
@@ -457,12 +510,21 @@ async function processarRodada({ jobId }) {
   const temMais = proxima < rodadasDoEnvio || job.type === 'loop';
   await sql`
     update jobs set posts_published = posts_published + ${sucessos}, posts_errors = posts_errors + ${erros},
-      rounds_completed = rounds_completed + ${adiadoAte ? 0 : 1}, current_round = ${adiadoAte ? rodada : proxima}
+      rounds_completed = rounds_completed + ${adiadoAte || parado ? 0 : 1}, current_round = ${adiadoAte || parado ? rodada : proxima}
     where id = ${job.id}`;
   broadcast('posts', { action: 'created' }, job.usuarioId);
 
+  /* Pausado no meio: a rodada fica guardada e, ao retomar, continua nas contas
+     que faltaram. Quem retoma já agendou a rodada; aqui não se agenda nada. */
+  if (parado) {
+    if ((await jobs.findById(job.id))?.status === 'cancelled') await encerrarPendentes(job.id);
+    broadcast('jobs', { action: 'job_updated', jobId: job.id }, job.usuarioId);
+    return;
+  }
+
   if (adiadoAte) {
     const atual = await jobs.findById(job.id);
+    if (atual?.status === 'cancelled') await encerrarPendentes(job.id);
     if (!atual || ['paused', 'cancelled'].includes(atual.status)) return;
     const espera = Math.min(TETO_ESPERA_MS, Math.max(PISO_INTERVALO_MS, adiadoAte - Date.now()));
     await jobs.update(job.id, { status: 'waiting_interval', nextRoundAt: new Date(Date.now() + espera) });
@@ -627,4 +689,4 @@ async function iniciarWorker() {
   await fila.iniciar(handlers(), { concorrencia: Number(process.env.WORKER_CONCURRENCY) || 5 });
 }
 
-module.exports = { iniciarWorker, publicarNaConta, podePublicarAgora, agendarRodada, processarRodada, recuperar, _processarPost: processarPost, _relogio: relogio };
+module.exports = { iniciarWorker, publicarNaConta, podePublicarAgora, agendarRodada, pausarEnvio, retomarEnvio, encerrarPendentes, processarRodada, recuperar, _processarPost: processarPost, _relogio: relogio };

@@ -10,6 +10,8 @@ const { jobs, posts, comContas, anexarContas, accounts } = require('../repos');
 const fila = require('../queue');
 const arquivosDoEnvio = require('../services/arquivosDoEnvio');
 const filaDePostagens = require('../services/filaDePostagens');
+const { EM_ANDAMENTO, enviosEmAndamento } = require('../services/midiasPorSair');
+const { midiaEmUso } = require('../services/midiaEmUso');
 const { agendarRodada } = require('../worker');
 const { broadcast } = require('../events/broadcaster');
 const { ordenar, naOrdemDosIds, ORDENS, ORDEM_PADRAO } = require('../services/ordemDasMidias');
@@ -157,41 +159,124 @@ exports.getPosts = async (req, res) => {
   });
 };
 
-/** As mídias da fila (as de um envio, quando a tela o abre), com o resultado de cada conta. */
-exports.filaDePostagens = async (req, res) => {
-  const uid = req.user.id;
-  const onde = sql`usuario_id = ${uid} and ${filaDePostagens.ondeSql(sql, filaDePostagens.montarConsulta(req.query), uid)}`;
-  const { pagina, porPagina, pular } = filaDePostagens.montarPaginacao(req.query);
-
+/** Uma página de posts com o resultado de cada conta, as views e a imagem. */
+async function linhasDosPosts({ onde, ordem, limite, pular, contas }) {
   /* Uma leva só (a tela é atualizada a cada evento da fila): as views saem
      da mesma página de posts por subconsulta, em vez de esperar a lista. */
-  const [lista, [{ total }], contas, metricas] = await Promise.all([
-    sql`select * from posts where ${onde}
-        order by scheduled_at desc nulls last, created_at desc
-        limit ${porPagina} offset ${pular}`,
+  const [lista, [{ total }], metricas, minhas] = await Promise.all([
+    sql`select * from posts where ${onde} order by ${ordem} limit ${limite} offset ${pular}`,
     sql`select count(*) as total from posts where ${onde}`,
-    accounts.de(uid).findMany(),
     sql`select ig_media_id, video_views, reach, thumbnail_url from insights
         where ig_media_id in (
           select m.id from (
             select ig_media_id, midias_publicadas from posts where ${onde}
-            order by scheduled_at desc nulls last, created_at desc
-            limit ${porPagina} offset ${pular}) pagina
+            order by ${ordem} limit ${limite} offset ${pular}) pagina
           cross join lateral (
             select pagina.ig_media_id as id
             union select x->>'igMediaId' from jsonb_array_elements(pagina.midias_publicadas) x) m)`.catch(err => err),
+    contas,
   ]);
-  anexarContas(lista, contas, ['id', 'username', 'avatar']);
+  anexarContas(lista, minhas, ['id', 'username', 'avatar']);
   const views = await filaDePostagens.viewsPorMidia(lista, async () => {
     if (metricas instanceof Error) throw metricas;
     return metricas;
   });
   const capas = new Map(metricas instanceof Error ? [] : metricas.map(m => [String(m.igMediaId), m.thumbnailUrl]));
+  return { total, posts: lista, itens: lista.map(p => filaDePostagens.montarLinha(p, views, capas)) };
+}
+
+/** As mídias que ainda não viraram post, da próxima a sair para a última. */
+const linhasPorSair = envios => envios
+  .flatMap(envio => envio.porSair.map(item => filaDePostagens.montarPorSair(envio, item)))
+  .sort(porHora);
+/** Da próxima a sair para a última; sem hora marcada, no fim. */
+const porHora = (a, b) => (a.quando ? a.quando.getTime() : Infinity) - (b.quando ? b.quando.getTime() : Infinity) || 0;
+
+/** A página que começa nos posts e continua no que ainda não virou post. */
+const completarPagina = ({ itens, total }, porSair, { porPagina, pular }) => {
+  const inicio = Math.max(0, pular - total);
+  return [...itens, ...porSair.slice(inicio, inicio + porPagina - itens.length)];
+};
+
+/** As mídias da fila (as de um envio, quando a tela o abre), com o resultado de cada conta. */
+exports.filaDePostagens = async (req, res) => {
+  const uid = req.user.id;
+  const consulta = filaDePostagens.montarConsulta(req.query);
+  const { pagina, porPagina, pular } = filaDePostagens.montarPaginacao(req.query);
+  const contas = accounts.de(uid).findMany();
+  const aSeguir = ['pendente', 'andamento'].includes(consulta.status);
+
+  const [doBanco, envios] = await Promise.all([
+    linhasDosPosts({
+      onde: sql`usuario_id = ${uid} and ${filaDePostagens.ondeSql(sql, consulta, uid)}`,
+      ordem: aSeguir ? sql`(status = 'processando') desc, scheduled_at, created_at` : sql`scheduled_at desc nulls last, created_at desc`,
+      limite: porPagina, pular, contas,
+    }),
+    enviosEmAndamento(uid, contas),
+  ]);
+  const porSair = linhasPorSair(filaDePostagens.filtrarPorSair(envios, consulta));
 
   res.json({
-    itens: lista.map(p => filaDePostagens.montarLinha(p, views, capas)),
-    paginacao: paginacaoDe({ pagina, porPagina, pular, total }),
+    itens: completarPagina(doBanco, porSair, { porPagina, pular }),
+    paginacao: paginacaoDe({ pagina, porPagina, pular, total: doBanco.total + porSair.length }),
   });
+};
+
+/**
+ * Os Logs: o que aconteceu com cada mídia, do mais recente para o mais antigo,
+ * e o que ainda vai acontecer. As contagens são da fila inteira, com a busca.
+ */
+exports.logs = async (req, res) => {
+  const uid = req.user.id;
+  const { postType, busca } = filaDePostagens.montarConsulta(req.query);
+  const { pagina, porPagina, pular } = filaDePostagens.montarPaginacao(req.query);
+  const filtro = Object.hasOwn(LOGS, req.query.filtro) ? req.query.filtro : 'atividade';
+  const contas = accounts.de(uid).findMany();
+  const meus = sql`usuario_id = ${uid} and ${filaDePostagens.ondeSql(sql, { postType, busca, buscaNoTexto: true }, uid)}`;
+  const historico = nome => sql`(status not in ('pendente', 'agendado') and ${LOGS[nome].historico || sql`false`})`;
+
+  const [passado, [contagens], postsEsperando, envios] = await Promise.all([
+    linhasDosPosts({
+      onde: sql`${meus} and ${historico(filtro)}`, ordem: sql`updated_at desc, created_at desc`, limite: porPagina, pular, contas,
+    }),
+    sql`select ${Object.keys(LOGS).flatMap((nome, i) => [
+      i ? sql`,` : sql``, sql`count(*) filter (where ${historico(nome)}) as ${sql(nome)}`])} from posts where ${meus}`,
+    sql`select id, scheduled_at as quando from posts where ${meus} and status in ('pendente', 'agendado') order by created_at`,
+    enviosEmAndamento(uid, contas),
+  ]);
+  passado.itens.forEach((item, i) => { item.quando = passado.posts[i].updatedAt; });
+
+  const agora = Date.now();
+  const esperando = [
+    ...postsEsperando.map(p => ({ postId: p.id, quando: p.quando })),
+    ...linhasPorSair(filaDePostagens.filtrarPorSair(envios, { postType, busca })),
+  ].sort(porHora);
+  const doFiltro = nome => (LOGS[nome].esperando ? esperando.filter(i => LOGS[nome].esperando(i, agora)) : []);
+  const daPagina = completarPagina(passado, doFiltro(filtro), { porPagina, pular });
+  const ids = daPagina.flatMap(i => i.postId || []);
+  const porId = new Map(!ids.length ? [] : (await linhasDosPosts({
+    onde: sql`id = any(${ids})`, ordem: sql`created_at`, limite: ids.length, pular: 0, contas,
+  })).itens.map(i => [i.id, i]));
+
+  res.json({
+    filtro,
+    // Um post apagado entre as duas consultas simplesmente não aparece.
+    itens: daPagina.map(i => (i.postId ? porId.get(i.postId) : i)).filter(Boolean),
+    contagens: Object.fromEntries(Object.keys(LOGS).map(nome => [nome, contagens[nome] + doFiltro(nome).length])),
+    paginacao: paginacaoDe({ pagina, porPagina, pular, total: passado.total + doFiltro(filtro).length }),
+  });
+};
+
+/* As abas dos Logs: a parte que já aconteceu e a que ainda espera a vez. */
+const temHora = (item, agora) => !!item.quando && item.quando.getTime() > agora;
+const LOGS = {
+  atividade: { historico: sql`true` },
+  todos: { historico: sql`true`, esperando: () => true },
+  concluido: { historico: sql`status = 'concluido'` },
+  erro: { historico: sql`status in ('erro', 'parcial')` },
+  processando: { historico: sql`status = 'processando'` },
+  agendado: { esperando: temHora },
+  pendente: { esperando: (i, agora) => !temHora(i, agora) },
 };
 
 const paginacaoDe = ({ pagina, porPagina, pular, total }) => ({
@@ -201,33 +286,50 @@ const paginacaoDe = ({ pagina, porPagina, pular, total }) => ({
   ate: Math.min(pular + porPagina, total),
 });
 
-/** A fila agrupada por envio. Publicação sem envio (repostagem) é um grupo só dela. */
+/**
+ * A fila agrupada por envio: primeiro o que está em andamento (o próximo a sair
+ * na frente), depois o que já terminou, do mais recente para o mais antigo.
+ * Publicação sem envio (repostagem, story) é um grupo só dela.
+ */
 exports.enviosDaFila = async (req, res) => {
   const uid = req.user.id;
   const consulta = filaDePostagens.montarConsulta(req.query);
   const { pagina, porPagina, pular } = filaDePostagens.montarPaginacao(req.query);
-  const onde = filaDePostagens.ondeSql(sql, consulta, uid);
-  const semStatus = filaDePostagens.ondeSql(sql, { ...consulta, status: undefined }, uid);
+  const semStatus = { ...consulta, status: undefined };
+  const minhas = accounts.de(uid).findMany();
+  const [contas, ativos] = await Promise.all([minhas, enviosEmAndamento(uid, minhas)]);
 
-  const [paginaDeEnvios, [{ total }], porStatus, contas] = await Promise.all([
-    sql`select coalesce(job_id, id) as chave, max(coalesce(scheduled_at, created_at)) as fim
-        from posts where usuario_id = ${uid}
-        group by 1 having bool_or(${onde})
-        order by 2 desc, 1 limit ${porPagina} offset ${pular}`,
-    sql`select count(*) as total from (
-          select 1 from posts where usuario_id = ${uid} and ${onde} group by coalesce(job_id, id)) g`,
+  /* O que ainda não virou post entra na mesma consulta, para a ordem e a
+     paginação valerem para as duas partes. */
+  const comPorSair = filaDePostagens.filtrarPorSair(ativos, consulta).map((e, i) => ({
+    id: e.id, casa: e.porSair.length > 0, quando: ativos[i].porSair[0]?.quando?.toISOString() || null, vivo: ativos[i].porSair.length > 0,
+  })).filter(e => e.vivo);
+  const linhas = sql`
+    select coalesce(job_id, id) as chave, coalesce(scheduled_at, created_at) as quando,
+      ${filaDePostagens.ondeSql(sql, consulta, uid)} as casa, status = any(${filaDePostagens.GRUPOS.andamento}) as viva
+    from posts where usuario_id = ${uid}
+    union all
+    select x.id, x.quando, x.casa, true
+    from jsonb_to_recordset(${sql.json(comPorSair)}) as x(id uuid, quando timestamptz, casa boolean)`;
+
+  const [paginaDeEnvios, [{ total }], porStatus] = await Promise.all([
+    sql`select chave from (${linhas}) l group by 1 having bool_or(casa)
+        order by bool_or(viva) desc, min(quando) filter (where viva) nulls last, max(quando) desc, 1
+        limit ${porPagina} offset ${pular}`,
+    sql`select count(*) as total from (select 1 from (${linhas}) l group by chave having bool_or(casa)) g`,
     // As contagens ignoram o filtro de situação: são elas que o oferecem.
-    sql`select status, count(*) as total from posts where usuario_id = ${uid} and ${semStatus} group by status`,
-    accounts.de(uid).findMany(),
+    sql`select status, count(*) as total from posts
+        where usuario_id = ${uid} and ${filaDePostagens.ondeSql(sql, semStatus, uid)} group by status`,
   ]);
   const chaves = paginaDeEnvios.map(g => g.chave);
 
   const [grupos, contasDosGrupos, metricas, motivos, capas, envios] = chaves.length ? await Promise.all([
     sql`select coalesce(p.job_id, p.id) as chave, min(p.job_id::text) as job_id, max(p.job_name) as nome,
-          array_agg(distinct p.post_type) as formatos, count(*) as midias,
+          array_agg(distinct p.post_type) as formatos, count(*) as midias, array_agg(distinct p.media) as arquivos,
+          min(p.scheduled_at) filter (where p.status in ('pendente', 'agendado')) as proxima,
           max(coalesce(p.scheduled_at, p.created_at)) as fim,
           count(*) filter (where p.status = 'processando') as processando,
-          count(*) filter (where p.status = 'pendente') as pendentes,
+          count(*) filter (where p.status in ('pendente', 'agendado')) as pendentes,
           count(*) filter (where p.status in ('erro', 'parcial')) as repetiveis,
           sum(c.esperadas) as esperadas, sum(c.publicadas) as publicadas,
           coalesce(sum(greatest(c.esperadas - c.publicadas, 0)) filter (where p.status in ('erro', 'parcial')), 0) as falhas,
@@ -263,32 +365,39 @@ exports.enviosDaFila = async (req, res) => {
           from posts p left join insights i on i.ig_media_id = p.ig_media_id and p.ig_media_id <> ''
           where p.usuario_id = ${uid} and (p.job_id = any(${chaves}) or p.id = any(${chaves}))) x
         where n <= 3 order by n`,
-    sql`select id, type, status, posts_total, next_round_at from jobs where usuario_id = ${uid} and id = any(${chaves})`,
+    sql`select id, type, status, posts_total, created_at from jobs where usuario_id = ${uid} and id = any(${chaves})`,
   ]) : [[], [], [], [], [], []];
 
   const porChave = lista => new Map(lista.map(x => [x.chave, x]));
   const doGrupo = porChave(grupos), contasDe = porChave(contasDosGrupos), viewsDe = porChave(metricas);
   const contaPorId = new Map(contas.map(c => [c.id, c]));
 
-  res.json({
+  const enviosDaPagina = chaves.map(chave => {
+    const ativo = ativos.find(j => j.id === chave);
+    const grupo = doGrupo.get(chave) || (ativo && filaDePostagens.semPosts(ativo));
     // Um envio apagado entre as duas levas some da página em vez de quebrá-la.
-    envios: chaves.filter(chave => doGrupo.has(chave)).map(chave => {
-      const ids = contasDe.get(chave)?.contas || [];
-      const conhecidas = ids.map(id => contaPorId.get(id)).filter(Boolean);
-      return {
-        ...filaDePostagens.montarEnvio(doGrupo.get(chave), envios.find(j => j.id === chave)),
-        views: viewsDe.get(chave)?.views ?? null,
-        totalDeContas: ids.length,
-        contas: conhecidas.slice(0, 4).map(c => ({ id: c.id, username: c.username, avatar: c.avatar || '' })),
-        contasRemovidas: ids.length - conhecidas.length,
-        motivos: motivos.filter(m => m.chave === chave)
-          .map(({ mensagem, vezes, contas: quais }) => ({ mensagem, vezes, contas: quais, tipo: filaDePostagens.tipoDoMotivo(mensagem) })),
-        imagens: capas.filter(c => c.chave === chave).map(c => filaDePostagens.imagemDaMidia(c)),
-      };
-    }),
-    contagens: Object.fromEntries(filaDePostagens.STATUS.map(s => [s, porStatus.find(p => p.status === s)?.total || 0])),
-    paginacao: paginacaoDe({ pagina, porPagina, pular, total }),
-  });
+    if (!grupo) return null;
+    const ids = [...new Set([...(contasDe.get(chave)?.contas || []), ...(ativo?.accountIds || [])])];
+    const conhecidas = ids.map(id => contaPorId.get(id)).filter(Boolean);
+    const proximas = [...new Set((ativo?.porSair || []).map(i => i.media))].slice(0, 3)
+      .map(media => ({ media, mediaType: ehVideo(media) ? 'video' : 'image' }));
+    return {
+      ...filaDePostagens.montarEnvio(grupo, ativo || envios.find(j => j.id === chave)),
+      views: viewsDe.get(chave)?.views ?? null,
+      totalDeContas: ids.length,
+      contas: conhecidas.slice(0, 4).map(c => ({ id: c.id, username: c.username, avatar: c.avatar || '' })),
+      contasRemovidas: ids.length - conhecidas.length,
+      motivos: motivos.filter(m => m.chave === chave)
+        .map(({ mensagem, vezes, contas: quais }) => ({ mensagem, vezes, contas: quais, tipo: filaDePostagens.tipoDoMotivo(mensagem) })),
+      imagens: [...proximas, ...capas.filter(c => c.chave === chave)].slice(0, 3).map(c => filaDePostagens.imagemDaMidia(c)),
+    };
+  }).filter(Boolean);
+
+  const contagens = Object.fromEntries(filaDePostagens.STATUS.map(s => [s, 0]));
+  for (const { status, total: n } of porStatus) contagens[status === 'agendado' ? 'pendente' : status] += n;
+  contagens.pendente += filaDePostagens.filtrarPorSair(ativos, semStatus).reduce((n, e) => n + e.porSair.length, 0);
+
+  res.json({ envios: enviosDaPagina, contagens, paginacao: paginacaoDe({ pagina, porPagina, pular, total }) });
 };
 
 /** Apaga erros e cancelados. `parcial` fica: apagá-lo perderia o registro do que saiu. */
@@ -302,24 +411,31 @@ exports.deletePost = async (req, res) => {
   const post = await posts.de(req.user.id).findById(req.params.id);
   if (!post) return res.status(404).json({ error: 'Post não encontrado' });
 
-  const [emUso] = await sql`
-    select name from jobs
-    where ${post.media} = any(media_files) and status in ('queued', 'running', 'waiting_interval')
-      and usuario_id = ${req.user.id}
-    limit 1`;
-  if (emUso) {
-    return res.status(400).json({ error: `Mídia em uso pelo envio "${emUso.name}" — cancele o envio antes de apagar` });
+  // O registro da rodada em curso é o que impede o worker de publicar a mídia de novo.
+  const [emCurso] = !post.jobId ? [] : await sql`
+    select 1 from jobs where id = ${post.jobId} and status = any(${EM_ANDAMENTO})
+      and ciclo = ${post.jobCiclo || 0} and current_round <= ${post.jobRound || 0}`;
+  if (emCurso) {
+    return res.status(400).json({ error: 'Esta mídia é da rodada atual do envio. Espere a rodada terminar ou cancele o envio para apagar.' });
   }
 
-  // A mídia só sai do disco se nenhum item da biblioteca a referencia.
-  const [naBiblioteca] = await sql`select 1 from media where filename = ${post.media} limit 1`;
-  for (const arquivo of [naBiblioteca ? null : post.media, post.cover]) {
+  await posts.remove(post.id);
+  await fila.cancelarPorDados('post', 'postId', post.id);
+  await fila.cancelarPorDados('story', 'postId', post.id);
+
+  // O arquivo só sai do disco se a biblioteca e outra publicação não o usam.
+  const [[naBiblioteca], emUso, [capaEmUso]] = await Promise.all([
+    sql`select 1 from media where filename = ${post.media} limit 1`,
+    midiaEmUso(req.user.id, post.media),
+    sql`select 1 from jobs where cover = ${post.cover || ''} and status = any(${EM_ANDAMENTO})
+        union all select 1 from posts where cover = ${post.cover || ''} limit 1`,
+  ]);
+  for (const arquivo of [naBiblioteca || emUso ? null : post.media, capaEmUso ? null : post.cover]) {
     if (!arquivo) continue;
     const alvo = path.resolve(UPLOADS, arquivo);
     if (alvo.startsWith(UPLOADS + path.sep)) fs.rmSync(alvo, { force: true });
   }
 
-  await posts.remove(post.id);
   broadcast('posts', { action: 'deleted' }, req.user.id);
   res.json({ success: true });
 };
@@ -328,6 +444,7 @@ exports.cancelPost = async (req, res) => {
   const post = await posts.de(req.user.id).update(req.params.id, { status: 'cancelado' });
   if (!post) return res.status(404).json({ error: 'Post não encontrado' });
   await fila.cancelarPorDados('post', 'postId', post.id);
+  await fila.cancelarPorDados('story', 'postId', post.id);
   res.json(post);
 };
 

@@ -11,13 +11,25 @@
 const fs = require('fs');
 const path = require('path');
 const { ehUuid } = require('../db');
-const { nomeDaMiniatura } = require('./miniaturaDeVideo');
+const { nomeDaMiniatura, ehVideo } = require('./miniaturaDeVideo');
+const { EM_ANDAMENTO } = require('./midiasPorSair');
 
 const UPLOADS = path.resolve(__dirname, '../../uploads');
 
 /* Os status que o worker e os controllers gravam em posts.status. */
 const STATUS = ['pendente', 'processando', 'concluido', 'parcial', 'erro', 'cancelado'];
 const FORMATOS = ['reel', 'post', 'story'];
+
+/* Filtros que juntam status. 'agendado' é a repostagem ou o story com hora
+   marcada: para quem olha a fila, também está esperando a vez. */
+const GRUPOS = {
+  pendente: ['pendente', 'agendado'],
+  andamento: ['pendente', 'agendado', 'processando'],
+  finalizado: ['concluido', 'parcial', 'erro', 'cancelado'],
+};
+
+/** O filtro inclui o que ainda não virou post (as rodadas que faltam de um envio)? */
+const incluiPorSair = status => !status || status === 'pendente' || status === 'andamento';
 
 /* `parcial` NÃO entra: saiu em algumas contas, e apagá-lo perderia esse registro. */
 const LIMPAVEIS = ['erro', 'cancelado'];
@@ -28,7 +40,7 @@ const LIMITE_MAX = 100;
 /** Filtros da tela → { status?, postType?, jobId?, id?, busca? } só com valores válidos. */
 function montarConsulta({ status, formato, job, post, busca } = {}) {
   const q = {};
-  if (STATUS.includes(status)) q.status = status;
+  if (STATUS.includes(status) || Object.hasOwn(GRUPOS, status)) q.status = status;
   if (FORMATOS.includes(formato)) q.postType = formato;
   if (ehUuid(job)) q.jobId = job;
   if (ehUuid(post)) q.id = post;
@@ -40,16 +52,30 @@ function montarConsulta({ status, formato, job, post, busca } = {}) {
 /** Os filtros como condição SQL. A busca olha o nome do envio e o @ das contas do usuário. */
 function ondeSql(sql, filtros, usuarioId) {
   const partes = [];
-  if (filtros.status) partes.push(sql`status = ${filtros.status}`);
+  if (filtros.status) partes.push(sql`status = any(${GRUPOS[filtros.status] || [filtros.status]})`);
   if (filtros.postType) partes.push(sql`post_type = ${filtros.postType}`);
   if (filtros.jobId) partes.push(sql`job_id = ${filtros.jobId}`);
   if (filtros.id) partes.push(sql`id = ${filtros.id}`);
   if (filtros.busca) {
     const trecho = `%${filtros.busca.replace(/[\\%_]/g, '\\$&')}%`;
-    partes.push(sql`(job_name ilike ${trecho} or account_ids && array(
+    const noTexto = filtros.buscaNoTexto ? sql`or error ilike ${trecho} or caption ilike ${trecho}` : sql``;
+    partes.push(sql`(job_name ilike ${trecho} ${noTexto} or account_ids && array(
       select a.id from accounts a where a.usuario_id = ${usuarioId} and a.username ilike ${trecho}))`);
   }
   return partes.length ? partes.reduce((a, b) => sql`${a} and ${b}`) : sql`true`;
+}
+
+/** Os mesmos filtros sobre o que ainda não virou post. */
+function filtrarPorSair(envios, filtros) {
+  if (!incluiPorSair(filtros.status) || filtros.id) return envios.map(e => ({ ...e, porSair: [] }));
+  const busca = filtros.busca?.toLowerCase();
+  return envios.map(envio => ({
+    ...envio,
+    porSair: filtros.jobId && filtros.jobId !== envio.id ? [] : envio.porSair.filter(i =>
+      (!filtros.postType || i.formato === filtros.postType)
+      && (!busca || String(envio.name || '').toLowerCase().includes(busca)
+        || i.contas.some(c => String(c.username || '').toLowerCase().includes(busca)))),
+  }));
 }
 
 /** Página e limite dentro de faixas utilizáveis; não positivo conta como ausente. */
@@ -130,7 +156,7 @@ function resultadosPorConta(post, views) {
     motivos.delete(chave);
     const saiu = !!midia || motivo?.tipo === 'aviso' || post.status === 'concluido';
     const situacao = saiu ? (motivo?.tipo === 'aviso' ? 'aviso' : 'publicado')
-      : ['pendente', 'processando'].includes(post.status) && !motivo ? 'aguardando'
+      : GRUPOS.andamento.includes(post.status) && !motivo ? 'aguardando'
         : post.status === 'cancelado' ? 'cancelado' : 'erro';
     const id = String(midia?.igMediaId || '');
     return {
@@ -175,7 +201,7 @@ function montarLinha(post, views, capas = new Map()) {
     contas,
     ...resultadosPorConta(post, views),
     formato: post.postType || 'reel',
-    status: post.status || 'pendente',
+    status: post.status === 'agendado' ? 'pendente' : post.status || 'pendente',
     erro: post.error || '',
     legenda: String(post.caption || '').trim().slice(0, 140),
     imagem: imagemDaMidia({ media: post.media, mediaType: post.mediaType, capaDaMeta: ids.map(id => capas.get(id)).find(Boolean) }),
@@ -185,19 +211,52 @@ function montarLinha(post, views, capas = new Map()) {
   };
 }
 
-const ENVIO_ATIVO = ['queued', 'running', 'waiting_interval', 'paused'];
+/** Uma mídia que ainda não virou post, no mesmo formato de `montarLinha`. */
+function montarPorSair(envio, item) {
+  const contas = item.contas.map(c => ({ id: String(c.id), username: c.username || '', avatar: c.avatar || '' }));
+  return {
+    id: `${envio.id}:${item.rodada}:${item.media}`,
+    porSair: true,
+    quando: item.quando,
+    envio: envio.name || '',
+    envioId: String(envio.id),
+    contas,
+    resultados: contas.map(c => ({ ...c, situacao: 'aguardando', motivo: '', views: null, permalink: null })),
+    removidas: 0,
+    formato: item.formato,
+    status: 'pendente',
+    pausado: envio.status === 'paused',
+    erro: '',
+    legenda: envio.legendaAleatoria?.ativa ? 'Legenda sorteada na hora de publicar' : String(envio.caption || '').trim().slice(0, 140),
+    imagem: imagemDaMidia({ media: item.media, mediaType: ehVideo(item.media) ? 'video' : 'image' }),
+    views: null,
+    midiaId: null,
+  };
+}
+
+/** Envio que ainda não tem nenhum post: o agregado começa do zero. */
+const semPosts = envio => ({
+  chave: envio.id, jobId: envio.id, nome: envio.name, formatos: [], arquivos: [], midias: 0, fim: null, proxima: null,
+  processando: 0, pendentes: 0, repetiveis: 0, esperadas: 0, publicadas: 0, falhas: 0, canceladas: 0,
+});
 
 /**
  * Um envio inteiro num cartão. Conta publicações (uma mídia em uma conta), não
- * mídias. `g` é o agregado dos posts; `job` pode não existir mais.
+ * mídias. `g` é o agregado dos posts; `job` pode não existir mais, e num envio
+ * em andamento traz `porSair`: o que ainda não virou post.
  */
 function montarEnvio(g, job = null) {
-  const ativo = !!job && ENVIO_ATIVO.includes(job.status);
-  /* O post só nasce quando a rodada dele roda, então num envio em andamento o
-     total vem do envio. Loop não tem total. */
-  const total = Math.max(g.esperadas, ativo && job.type !== 'loop' ? job.postsTotal || 0 : 0);
-  const { publicadas, falhas, canceladas } = g;
+  const ativo = !!job && EM_ANDAMENTO.includes(job.status);
+  const porSair = ativo ? job.porSair || [] : [];
+  const { publicadas, falhas } = g;
+  // Cancelado antes do fim: o que nunca virou post também foi cancelado.
+  const canceladas = g.canceladas + (job?.status === 'cancelled' && job.type !== 'loop' ? Math.max(0, (job.postsTotal || 0) - g.esperadas) : 0);
+  const total = Math.max(g.esperadas, publicadas + falhas + canceladas) + porSair.reduce((n, i) => n + i.contas.length, 0);
   const restantes = Math.max(0, total - publicadas - falhas - canceladas);
+  const horas = [g.proxima, ...porSair.map(i => i.quando)].filter(Boolean).map(d => new Date(d).getTime());
+  const proxima = horas.length && job?.status !== 'paused' ? new Date(Math.min(...horas)) : null;
+  // Mídias diferentes: num loop, a mesma volta a sair a cada volta.
+  const arquivos = new Set([...g.arquivos, ...porSair.map(i => i.media)]);
 
   const situacao = g.processando || (ativo && job.status === 'running') ? 'processando'
     : ativo && job.status === 'paused' ? 'pausado'
@@ -211,18 +270,22 @@ function montarEnvio(g, job = null) {
     jobId: g.jobId || null,
     nome: g.nome || '',
     loop: job?.type === 'loop',
-    formatos: g.formatos,
-    midias: g.midias,
-    quando: g.fim,
+    formatos: [...new Set([...g.formatos, ...porSair.map(i => i.formato)])],
+    midias: arquivos.size,
+    linhas: g.midias + porSair.length,
+    quando: g.fim || proxima || job?.createdAt || null,
+    emAndamento: ativo || !!(g.processando || g.pendentes),
+    controle: !ativo ? null : job.status === 'paused' ? 'pausado' : 'ativo',
     situacao,
     total, publicadas, falhas, canceladas, restantes,
-    proximaRodada: ativo && job.status === 'waiting_interval' ? job.nextRoundAt || null : null,
+    proxima,
+    comecou: g.midias > 0,
     podeRepetir: g.repetiveis > 0,
   };
 }
 
 module.exports = {
-  montarConsulta, ondeSql, montarPaginacao, viewsPorMidia, montarLinha,
+  montarConsulta, ondeSql, filtrarPorSair, montarPaginacao, viewsPorMidia, montarLinha, montarPorSair, semPosts,
   lerMotivos, tipoDoMotivo, imagemDaMidia, montarEnvio,
-  STATUS, FORMATOS, LIMPAVEIS, LIMITE_PADRAO, LIMITE_MAX,
+  STATUS, GRUPOS, FORMATOS, LIMPAVEIS, LIMITE_PADRAO, LIMITE_MAX,
 };

@@ -129,6 +129,15 @@
 .fila-resumo svg, .fila-motivo__texto svg, .fila-grupo__titulo svg { color: var(--tom, var(--mf-text-3)); flex-shrink: 0; }
 .fila-resumo__n { margin-left: auto; padding-left: var(--mf-3); flex-shrink: 0; color: var(--mf-text-3); }
 
+/* ── O que vem a seguir, com pausar e cancelar ──────────────────────────── */
+.fila-controle {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--mf-2); min-width: 0; padding: 6px var(--mf-3) 6px var(--mf-4);
+  border-top: 1px solid var(--mf-border-subtle); font-size: var(--mf-t-xs); color: var(--mf-text-2);
+}
+.fila-controle > svg { color: var(--mf-text-3); flex-shrink: 0; }
+.fila-controle__texto { flex: 1 1 100px; min-width: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.fila-controle__botoes { display: flex; margin-left: auto; }
+
 /* ── O detalhe ──────────────────────────────────────────────────────────── */
 .fila-envio__detalhe { display: grid; gap: var(--mf-5); min-width: 0; padding: var(--mf-4); border-top: 1px solid var(--mf-border); background: color-mix(in oklab, var(--mf-bg) 45%, var(--mf-surface-1)); }
 .fila-secao { display: grid; gap: var(--mf-3); min-width: 0; justify-items: start; }
@@ -152,6 +161,11 @@
 .fila-midia__corpo { flex: 1; min-width: 0; display: grid; gap: 6px; }
 .fila-midia__linha { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--mf-3); }
 .fila-midia__legenda { font-size: var(--mf-t-xs); color: var(--mf-text-2); }
+.fila-midia__legenda strong { color: var(--mf-text); }
+.fila-midia__motivo { display: flex; gap: var(--mf-2); font-size: var(--mf-t-xs); line-height: 1.5; color: var(--mf-text-2); }
+.fila-midia__motivo svg { margin-top: 2px; flex-shrink: 0; color: var(--tom); }
+.fila-midia__motivo span { min-width: 0; overflow-wrap: anywhere; }
+.logs-n { font-weight: 500; color: var(--mf-text-3); font-variant-numeric: tabular-nums; }
 .fila-midia__acoes { display: flex; flex-shrink: 0; gap: 2px; }
 .fila-midia__contas { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; justify-self: start; text-align: left; }
 .fila-midia__contas svg { color: var(--mf-text-3); transition: rotate var(--mf-normal) var(--mf-ease-out); }
