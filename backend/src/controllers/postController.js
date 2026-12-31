@@ -157,46 +157,137 @@ exports.getPosts = async (req, res) => {
   });
 };
 
-/** A fila de postagens, com filtros e paginação. */
+/** As mídias da fila (as de um envio, quando a tela o abre), com o resultado de cada conta. */
 exports.filaDePostagens = async (req, res) => {
-  const onde = sql`usuario_id = ${req.user.id} and ${filaDePostagens.ondeSql(sql, filaDePostagens.montarConsulta(req.query))}`;
+  const uid = req.user.id;
+  const onde = sql`usuario_id = ${uid} and ${filaDePostagens.ondeSql(sql, filaDePostagens.montarConsulta(req.query), uid)}`;
   const { pagina, porPagina, pular } = filaDePostagens.montarPaginacao(req.query);
 
   /* Uma leva só (a tela é atualizada a cada evento da fila): as views saem
      da mesma página de posts por subconsulta, em vez de esperar a lista. */
-  const [lista, [{ total }], envios, contas, metricas] = await Promise.all([
+  const [lista, [{ total }], contas, metricas] = await Promise.all([
     sql`select * from posts where ${onde}
         order by scheduled_at desc nulls last, created_at desc
         limit ${porPagina} offset ${pular}`,
     sql`select count(*) as total from posts where ${onde}`,
-    sql`select job_id as id, max(job_name) as nome, max(created_at) as quando
-        from posts where job_id is not null and usuario_id = ${req.user.id}
-        group by job_id order by quando desc limit 50`,
-    accounts.de(req.user.id).findMany(),
-    sql`select ig_media_id, video_views, reach from insights
+    accounts.de(uid).findMany(),
+    sql`select ig_media_id, video_views, reach, thumbnail_url from insights
         where ig_media_id in (
-          select ig_media_id from (
-            select ig_media_id from posts where ${onde}
+          select m.id from (
+            select ig_media_id, midias_publicadas from posts where ${onde}
             order by scheduled_at desc nulls last, created_at desc
-            limit ${porPagina} offset ${pular}) pagina)`.catch(err => err),
+            limit ${porPagina} offset ${pular}) pagina
+          cross join lateral (
+            select pagina.ig_media_id as id
+            union select x->>'igMediaId' from jsonb_array_elements(pagina.midias_publicadas) x) m)`.catch(err => err),
   ]);
   anexarContas(lista, contas, ['id', 'username', 'avatar']);
   const views = await filaDePostagens.viewsPorMidia(lista, async () => {
     if (metricas instanceof Error) throw metricas;
     return metricas;
   });
+  const capas = new Map(metricas instanceof Error ? [] : metricas.map(m => [String(m.igMediaId), m.thumbnailUrl]));
 
   res.json({
-    itens: lista.map(p => filaDePostagens.montarLinha(p, views)),
-    paginacao: {
-      pagina, porPagina, total,
-      paginas: Math.max(1, Math.ceil(total / porPagina)),
-      de: total === 0 ? 0 : pular + 1,
-      ate: Math.min(pular + porPagina, total),
-    },
-    envios: envios.map(e => ({ id: e.id, nome: e.nome || 'Sem nome' })),
-    status: filaDePostagens.STATUS,
-    formatos: filaDePostagens.FORMATOS,
+    itens: lista.map(p => filaDePostagens.montarLinha(p, views, capas)),
+    paginacao: paginacaoDe({ pagina, porPagina, pular, total }),
+  });
+};
+
+const paginacaoDe = ({ pagina, porPagina, pular, total }) => ({
+  pagina, porPagina, total,
+  paginas: Math.max(1, Math.ceil(total / porPagina)),
+  de: total === 0 ? 0 : Math.min(pular + 1, total),
+  ate: Math.min(pular + porPagina, total),
+});
+
+/** A fila agrupada por envio. Publicação sem envio (repostagem) é um grupo só dela. */
+exports.enviosDaFila = async (req, res) => {
+  const uid = req.user.id;
+  const consulta = filaDePostagens.montarConsulta(req.query);
+  const { pagina, porPagina, pular } = filaDePostagens.montarPaginacao(req.query);
+  const onde = filaDePostagens.ondeSql(sql, consulta, uid);
+  const semStatus = filaDePostagens.ondeSql(sql, { ...consulta, status: undefined }, uid);
+
+  const [paginaDeEnvios, [{ total }], porStatus, contas] = await Promise.all([
+    sql`select coalesce(job_id, id) as chave, max(coalesce(scheduled_at, created_at)) as fim
+        from posts where usuario_id = ${uid}
+        group by 1 having bool_or(${onde})
+        order by 2 desc, 1 limit ${porPagina} offset ${pular}`,
+    sql`select count(*) as total from (
+          select 1 from posts where usuario_id = ${uid} and ${onde} group by coalesce(job_id, id)) g`,
+    // As contagens ignoram o filtro de situação: são elas que o oferecem.
+    sql`select status, count(*) as total from posts where usuario_id = ${uid} and ${semStatus} group by status`,
+    accounts.de(uid).findMany(),
+  ]);
+  const chaves = paginaDeEnvios.map(g => g.chave);
+
+  const [grupos, contasDosGrupos, metricas, motivos, capas, envios] = chaves.length ? await Promise.all([
+    sql`select coalesce(p.job_id, p.id) as chave, min(p.job_id::text) as job_id, max(p.job_name) as nome,
+          array_agg(distinct p.post_type) as formatos, count(*) as midias,
+          max(coalesce(p.scheduled_at, p.created_at)) as fim,
+          count(*) filter (where p.status = 'processando') as processando,
+          count(*) filter (where p.status = 'pendente') as pendentes,
+          count(*) filter (where p.status in ('erro', 'parcial')) as repetiveis,
+          sum(c.esperadas) as esperadas, sum(c.publicadas) as publicadas,
+          coalesce(sum(greatest(c.esperadas - c.publicadas, 0)) filter (where p.status in ('erro', 'parcial')), 0) as falhas,
+          coalesce(sum(greatest(c.esperadas - c.publicadas, 0)) filter (where p.status = 'cancelado'), 0) as canceladas
+        from posts p cross join lateral (
+          select cardinality(p.account_ids) as esperadas,
+            -- Publicação de antes de existir o registro por conta: vale o status.
+            case when p.status = 'concluido' then cardinality(p.account_ids)
+              else (select count(distinct m->>'accountId') from jsonb_array_elements(p.midias_publicadas) m) end as publicadas) c
+        where p.usuario_id = ${uid} and (p.job_id = any(${chaves}) or p.id = any(${chaves}))
+        group by 1`,
+    sql`select coalesce(job_id, id) as chave, array_agg(distinct conta) as contas
+        from posts, unnest(account_ids) conta
+        where usuario_id = ${uid} and (job_id = any(${chaves}) or id = any(${chaves})) group by 1`,
+    sql`select m.chave, sum(case when i.video_views > 0 then i.video_views else i.reach end) as views
+        from (
+          select coalesce(job_id, id) as chave, ig_media_id as midia from posts
+            where usuario_id = ${uid} and (job_id = any(${chaves}) or id = any(${chaves}))
+          union
+          select coalesce(job_id, id), x->>'igMediaId' from posts, jsonb_array_elements(midias_publicadas) x
+            where usuario_id = ${uid} and (job_id = any(${chaves}) or id = any(${chaves}))) m
+        join insights i on i.ig_media_id = m.midia
+        group by 1`.catch(err => { console.log(`⚠️ [Fila] não deu para somar as views: ${err.message}`); return []; }),
+    sql`select chave, regexp_replace(parte, '^@[^: ]+: ', '') as mensagem, count(*) as vezes,
+          array_remove(array_agg(distinct substring(parte from '^@([^: ]+): ')), null) as contas
+        from (
+          select coalesce(job_id, id) as chave, regexp_split_to_table(error, ' [|] (?=@|hashtags: )') as parte from posts
+          where usuario_id = ${uid} and error <> '' and (job_id = any(${chaves}) or id = any(${chaves}))) e
+        group by 1, 2 order by 3 desc`,
+    sql`select chave, media, media_type, capa_da_meta from (
+          select coalesce(p.job_id, p.id) as chave, p.media, p.media_type, nullif(i.thumbnail_url, '') as capa_da_meta,
+            row_number() over (partition by coalesce(p.job_id, p.id) order by p.scheduled_at desc nulls last, p.created_at desc) as n
+          from posts p left join insights i on i.ig_media_id = p.ig_media_id and p.ig_media_id <> ''
+          where p.usuario_id = ${uid} and (p.job_id = any(${chaves}) or p.id = any(${chaves}))) x
+        where n <= 3 order by n`,
+    sql`select id, type, status, posts_total, next_round_at from jobs where usuario_id = ${uid} and id = any(${chaves})`,
+  ]) : [[], [], [], [], [], []];
+
+  const porChave = lista => new Map(lista.map(x => [x.chave, x]));
+  const doGrupo = porChave(grupos), contasDe = porChave(contasDosGrupos), viewsDe = porChave(metricas);
+  const contaPorId = new Map(contas.map(c => [c.id, c]));
+
+  res.json({
+    // Um envio apagado entre as duas levas some da página em vez de quebrá-la.
+    envios: chaves.filter(chave => doGrupo.has(chave)).map(chave => {
+      const ids = contasDe.get(chave)?.contas || [];
+      const conhecidas = ids.map(id => contaPorId.get(id)).filter(Boolean);
+      return {
+        ...filaDePostagens.montarEnvio(doGrupo.get(chave), envios.find(j => j.id === chave)),
+        views: viewsDe.get(chave)?.views ?? null,
+        totalDeContas: ids.length,
+        contas: conhecidas.slice(0, 4).map(c => ({ id: c.id, username: c.username, avatar: c.avatar || '' })),
+        contasRemovidas: ids.length - conhecidas.length,
+        motivos: motivos.filter(m => m.chave === chave)
+          .map(({ mensagem, vezes, contas: quais }) => ({ mensagem, vezes, contas: quais, tipo: filaDePostagens.tipoDoMotivo(mensagem) })),
+        imagens: capas.filter(c => c.chave === chave).map(c => filaDePostagens.imagemDaMidia(c)),
+      };
+    }),
+    contagens: Object.fromEntries(filaDePostagens.STATUS.map(s => [s, porStatus.find(p => p.status === s)?.total || 0])),
+    paginacao: paginacaoDe({ pagina, porPagina, pular, total }),
   });
 };
 
@@ -256,7 +347,12 @@ exports.retryPost = async (req, res) => {
 };
 
 exports.retryAllErrors = async (req, res) => {
-  const lista = await sql`select * from posts where usuario_id = ${req.user.id} and status in ('erro', 'parcial')`;
+  // Com `job`, só as deste envio. Id inválido é recusado: ignorá-lo reenviaria tudo.
+  const job = req.body?.job;
+  if (job && !ehUuid(job)) return res.status(400).json({ error: 'Envio inválido' });
+  const lista = await sql`
+    select * from posts where usuario_id = ${req.user.id} and status in ('erro', 'parcial')
+      ${job ? sql`and job_id = ${job}` : sql``}`;
   if (!lista.length) return res.json({ success: true, total: 0, message: 'Nenhum post com erro encontrado' });
   for (const post of lista) await reenfileirar(post);
   res.json({ success: true, total: lista.length });

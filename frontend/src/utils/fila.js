@@ -1,0 +1,87 @@
+const API = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+
+/** Situação de uma mídia ou de um envio → rótulo e tom do design system. */
+export const ESTADOS = {
+  pendente:    { rotulo: 'Na fila',    tom: 'neutral' },
+  processando: { rotulo: 'Publicando', tom: 'info' },
+  concluido:   { rotulo: 'Publicado',  tom: 'success' },
+  parcial:     { rotulo: 'Parcial',    tom: 'warning' },
+  erro:        { rotulo: 'Falhou',     tom: 'danger' },
+  pausado:     { rotulo: 'Pausado',    tom: 'warning' },
+  cancelado:   { rotulo: 'Cancelado',  tom: 'neutral' },
+};
+
+const FORMATOS = {
+  reel:  ['Reel', 'Reels'],
+  post:  ['Post', 'Posts'],
+  story: ['Story', 'Stories'],
+};
+
+export const nomeDoFormato = (formato, quantos = 1) => FORMATOS[formato]?.[quantos === 1 ? 0 : 1] || formato;
+
+export const plural = (n, um, muitos) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : muitos}`;
+
+/** "3 Reels", ou "3 mídias" quando o envio mistura formatos. */
+export const contagemDeMidias = ({ midias, formatos }) => (formatos.length === 1
+  ? `${midias.toLocaleString('pt-BR')} ${nomeDoFormato(formatos[0], midias)}`
+  : plural(midias, 'mídia', 'mídias'));
+
+/** O motivo chega emendado depois do "@conta: ", em minúscula. */
+export const frase = texto => texto.charAt(0).toLocaleUpperCase('pt-BR') + texto.slice(1);
+
+export const horaDe = quando => (quando ? new Date(quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '');
+
+/* O servidor batiza o envio sem nome de "Post 29/12/2026, 22:46:49". */
+const NOME_AUTOMATICO = /^(post|loop|envio|reels?|stor(?:y|ies))\s+\d{1,2}\/\d{1,2}\/\d{4}/i;
+
+/** O nome que a pessoa deu, ou um que diga o que é: "3 Reels às 22:46". */
+export function tituloDoEnvio(envio) {
+  if (envio.nome && !NOME_AUTOMATICO.test(envio.nome)) return { titulo: envio.nome, proprio: true };
+  const hora = horaDe(envio.quando);
+  return { titulo: `${contagemDeMidias(envio)}${hora ? ` às ${hora}` : ''}`, proprio: false };
+}
+
+/** "Hoje", "Ontem", "29 de dezembro" (com o ano quando não é o atual). */
+export function diaDe(quando, agora = new Date()) {
+  if (!quando) return 'Sem data';
+  const d = new Date(quando);
+  const meiaNoite = x => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+  const dias = Math.round((meiaNoite(d) - meiaNoite(agora)) / 86_400_000);
+  if (dias === 0) return 'Hoje';
+  if (dias === -1) return 'Ontem';
+  if (dias === 1) return 'Amanhã';
+  return d.toLocaleDateString('pt-BR', {
+    day: 'numeric', month: 'long', ...(d.getFullYear() === agora.getFullYear() ? {} : { year: 'numeric' }),
+  });
+}
+
+/** Envios já ordenados → [{ dia, envios }]. */
+export function agruparPorDia(envios, agora = new Date()) {
+  const grupos = [];
+  for (const envio of envios) {
+    const dia = diaDe(envio.quando, agora);
+    if (grupos.at(-1)?.dia !== dia) grupos.push({ dia, envios: [] });
+    grupos.at(-1).envios.push(envio);
+  }
+  return grupos;
+}
+
+const ORDEM = ['erro', 'aviso', 'aguardando', 'cancelado', 'publicado'];
+
+/** Contas da mídia agrupadas pelo que aconteceu; o mesmo motivo aparece uma vez só. */
+export function agruparResultados(resultados) {
+  const grupos = new Map();
+  for (const r of resultados) {
+    const chave = `${r.situacao}|${r.motivo}`;
+    if (!grupos.has(chave)) grupos.set(chave, { chave, situacao: r.situacao, motivo: r.motivo, contas: [] });
+    grupos.get(chave).contas.push(r);
+  }
+  return [...grupos.values()].sort((a, b) =>
+    ORDEM.indexOf(a.situacao) - ORDEM.indexOf(b.situacao) || b.contas.length - a.contas.length);
+}
+
+/** Imagem da fila: arquivo nosso vai direto; a do Instagram passa pelo proxy. */
+export function urlDaImagem(imagem) {
+  if (!imagem) return null;
+  return imagem.startsWith('http') ? `${API}/image-proxy?url=${encodeURIComponent(imagem)}` : `${API}${imagem}`;
+}
