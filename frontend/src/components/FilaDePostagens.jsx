@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 /* `Instagram` não existe nesta versão do lucide-react — o build recusa o
    import com "Missing export". `AtSign` diz a mesma coisa aqui e melhor: a
    coluna mostra um @, não a marca. */
-import { List, Eye, Trash2, Info, ChevronRight, ChevronLeft, Eraser, RotateCcw } from 'lucide-react';
+import { List, Eye, Trash2, Info, ChevronRight, ChevronLeft, Eraser, RotateCcw, Filter } from 'lucide-react';
 import api from '../services/api';
 import { useServerEvents } from '../services/useServerEvents';
 import { urlDoAvatar } from '../utils/avatar';
@@ -35,6 +35,15 @@ import { Button } from '../design/components';
  * saiu, ou que saiu antes de o id da mídia passar a ser gravado, não tem
  * métrica — e "0 views" seria uma afirmação falsa sobre um post que pode ter
  * tido mil.
+ *
+ * ── Por que não há "cartões de resumo" (quantos na fila, publicando…)
+ *
+ * A API devolve só os status PRESENTES na página atual (`dados.status`, pra
+ * montar o filtro) e o total da PAGINAÇÃO atual — nunca a contagem de cada
+ * status no universo inteiro da fila. Um resumo construído com esse dado
+ * mentiria ("3 publicando" quando na verdade são 15, só que a página mostra
+ * 3) — pior que não ter resumo nenhum. Se um dia a API passar a somar isso,
+ * aí sim entra um resumo de verdade.
  */
 
 /* Cada status ganha uma cor e um rótulo. Sem isto a coluna seria a palavra do
@@ -146,27 +155,31 @@ export default function FilaDePostagens({ mod = 'publicar' }) {
 
   const p = dados?.paginacao;
   const itens = dados?.itens || [];
+  const filtroAtivo = filtros.status !== 'todos' || filtros.formato !== 'todos' || filtros.job !== 'todos';
 
   return (
     <motion.section
       initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .3 }}
       className="mf-card"
-      style={{ '--mf-mod': `var(--mf-mod-${mod})`, minWidth: 0 }}
+      style={{ '--mf-mod': `var(--mf-mod-${mod})`, minWidth: 0, overflow: 'hidden' }}
     >
-      <div className="mf-card__head">
-        <div className="mf-row" style={{ gap: 'var(--mf-2)', minWidth: 0 }}>
-          <span style={{ width: 26, height: 26, borderRadius: 'var(--mf-r-sm)', display: 'grid', placeItems: 'center', flexShrink: 0,
-            background: 'color-mix(in oklch, var(--mf-mod) 12%, transparent)',
-            border: '1px solid color-mix(in oklch, var(--mf-mod) 26%, transparent)' }}>
-            <List size={12} style={{ color: 'var(--mf-mod)' }} />
+      <div className="mf-card__head" style={{
+        background: 'linear-gradient(180deg, color-mix(in oklch, var(--mf-mod) 7%, transparent), transparent)',
+      }}>
+        <div className="mf-row" style={{ gap: 'var(--mf-3)', minWidth: 0 }}>
+          <span style={{ width: 34, height: 34, borderRadius: 'var(--mf-r-md)', display: 'grid', placeItems: 'center', flexShrink: 0,
+            background: 'color-mix(in oklch, var(--mf-mod) 14%, transparent)',
+            border: '1px solid color-mix(in oklch, var(--mf-mod) 30%, transparent)',
+            boxShadow: '0 0 0 1px color-mix(in oklch, var(--mf-mod) 10%, transparent) inset' }}>
+            <List size={16} style={{ color: 'var(--mf-mod)' }} />
           </span>
-          <span style={{ fontSize: 'var(--mf-t-h2)', fontWeight: 800, color: 'var(--mf-text)' }}>Fila de Postagens</span>
+          <div style={{ display: 'grid', minWidth: 0 }}>
+            <span style={{ fontSize: 'var(--mf-t-h2)', fontWeight: 800, color: 'var(--mf-text)', lineHeight: 1.2 }}>Fila de Postagens</span>
+            <span style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)' }}>
+              {carregando ? 'Carregando…' : p && p.total > 0 ? `${p.total} publicaç${p.total === 1 ? 'ão' : 'ões'}${filtroAtivo ? ' com esse filtro' : ''}` : 'Nada por aqui ainda'}
+            </span>
+          </div>
         </div>
-        {p && p.total > 0 && (
-          <span className="mf-mono" style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', flexShrink: 0 }}>
-            {p.total} no total
-          </span>
-        )}
       </div>
 
       {/* ── Filtros ────────────────────────────────────────────────────────
@@ -176,7 +189,9 @@ export default function FilaDePostagens({ mod = 'publicar' }) {
           Não há filtro de REDE. O sistema publica só no Instagram — um seletor
           com uma opção é um controle que não filtra nada, e a tela já tem
           controles demais para ganhar um decorativo. */}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: '0 var(--mf-4) var(--mf-3)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '0 var(--mf-4) var(--mf-3)' }}>
+        <Filter size={12} style={{ color: 'var(--mf-text-3)', flexShrink: 0 }} aria-hidden="true" />
+
         <Pilula rotulo="status" valor={filtros.status} onChange={v => mudarFiltro('status', v)}
           opcoes={[['todos', 'Todos os status'], ...(dados?.status || []).map(s => [s, ESTADOS[s]?.rotulo || s])]} />
 
@@ -189,6 +204,8 @@ export default function FilaDePostagens({ mod = 'publicar' }) {
         <Pilula rotulo="por página" valor={String(porPagina)}
           onChange={v => { setPorPagina(Number(v)); setPagina(1); }}
           opcoes={[['10', '10 postagens'], ['25', '25 postagens'], ['50', '50 postagens']]} />
+
+        <span style={{ flex: 1 }} />
 
         {itens.some(i => ['erro', 'parcial'].includes(i.status)) && (
           <button onClick={reenviarFalhas} disabled={!!reenviando} className="btn-ghost tom-modulo"
@@ -224,22 +241,22 @@ export default function FilaDePostagens({ mod = 'publicar' }) {
         {carregando ? (
           <Vazio texto="Carregando…" />
         ) : itens.length === 0 ? (
-          <Vazio texto={filtros.status !== 'todos' || filtros.formato !== 'todos' || filtros.job !== 'todos'
-            ? 'Nenhuma publicação com esses filtros.'
-            : 'A fila está vazia.'} />
+          <Vazio texto={filtroAtivo ? 'Nenhuma publicação com esses filtros.' : 'A fila está vazia.'} />
         ) : (
           <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 700 }}>
             <thead>
-              <tr>
+              <tr style={{ borderBottom: '1px solid var(--mf-border)' }}>
                 {['Data/hora', 'Envio', 'Conta', 'Post', 'Status', 'Views', ''].map((h, i) => (
-                  <th key={h || i} style={{ textAlign: i === 5 ? 'right' : 'left', padding: '0 10px 8px',
+                  <th key={h || i} style={{ textAlign: i === 5 ? 'right' : 'left', padding: '0 10px 10px',
                     fontSize: 'var(--mf-t-nano)', fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase',
                     color: 'var(--mf-text-3)', whiteSpace: 'nowrap' }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {itens.map(item => <Linha key={item.id} item={item} onApagar={apagar} onTentar={tentarDeNovo} reenviando={reenviando === item.id} />)}
+              {itens.map((item, i) => (
+                <Linha key={item.id} item={item} impar={i % 2 === 1} onApagar={apagar} onTentar={tentarDeNovo} reenviando={reenviando === item.id} />
+              ))}
             </tbody>
           </table>
         )}
@@ -247,12 +264,14 @@ export default function FilaDePostagens({ mod = 'publicar' }) {
 
       {p && p.total > 0 && (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap',
-          padding: 'var(--mf-3) var(--mf-4)', borderTop: '1px solid var(--mf-border)' }}>
+          padding: 'var(--mf-3) var(--mf-4)', borderTop: '1px solid var(--mf-border)',
+          background: 'color-mix(in oklch, var(--mf-surface-2) 40%, transparent)' }}>
           <span className="mf-mono" style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)' }}>
             Mostrando {p.de}–{p.ate} de {p.total}
           </span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="mf-mono" style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)' }}>
+            <span className="mf-mono" style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)',
+              padding: '3px 9px', borderRadius: 'var(--mf-r-xl)', background: 'var(--mf-surface-2)', border: '1px solid var(--mf-border)' }}>
               Página {p.pagina} de {p.paginas}
             </span>
             <Button variant="ghost" size="sm" disabled={p.pagina <= 1} onClick={() => setPagina(n => Math.max(1, n - 1))}>
@@ -268,12 +287,21 @@ export default function FilaDePostagens({ mod = 'publicar' }) {
   );
 }
 
-function Linha({ item, onApagar, onTentar, reenviando }) {
+function Linha({ item, impar, onApagar, onTentar, reenviando }) {
   const estado = ESTADOS[item.status] || { rotulo: item.status, tom: 'var(--mf-text-3)' };
   const quando = item.quando ? new Date(item.quando) : null;
+  const [sobre, setSobre] = useState(false);
 
   return (
-    <tr style={{ borderTop: '1px solid var(--mf-border)' }}>
+    <tr
+      onMouseEnter={() => setSobre(true)}
+      onMouseLeave={() => setSobre(false)}
+      style={{
+        borderTop: '1px solid var(--mf-border)',
+        background: sobre ? 'color-mix(in oklch, var(--mf-mod) 5%, transparent)' : impar ? 'color-mix(in oklch, var(--mf-surface-2) 30%, transparent)' : 'transparent',
+        transition: 'background-color .12s var(--mf-ease-inout, ease)',
+      }}
+    >
       <td style={{ padding: '10px', whiteSpace: 'nowrap' }}>
         <span className="mf-mono" style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)' }}>
           {quando
@@ -393,14 +421,16 @@ function Pilula({ rotulo, valor, onChange, opcoes }) {
     <select aria-label={`Filtrar por ${rotulo}`} value={valor} onChange={e => onChange(e.target.value)}
       style={{
         appearance: 'none', cursor: 'pointer', maxWidth: 190,
-        padding: '5px 11px', borderRadius: 'var(--mf-r-xl)',
+        padding: '6px 13px', borderRadius: 'var(--mf-r-xl)',
         fontSize: 'var(--mf-t-nano)', fontWeight: 700,
         color: valor === 'todos' ? 'var(--mf-text-2)' : 'var(--mf-mod)',
         background: valor === 'todos'
           ? 'var(--mf-surface-2)'
           : 'color-mix(in oklch, var(--mf-mod) 12%, transparent)',
         border: `1px solid ${valor === 'todos' ? 'var(--mf-border)' : 'color-mix(in oklch, var(--mf-mod) 30%, transparent)'}`,
+        boxShadow: valor === 'todos' ? 'none' : `0 0 0 3px color-mix(in oklch, var(--mf-mod) 8%, transparent)`,
         textOverflow: 'ellipsis',
+        transition: 'box-shadow .12s var(--mf-ease-inout, ease), border-color .12s var(--mf-ease-inout, ease)',
       }}>
       {opcoes.map(([v, r]) => <option key={v} value={v}>{r}</option>)}
     </select>
