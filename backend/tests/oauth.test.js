@@ -97,6 +97,14 @@ describe('URL de autorização', () => {
     expect(new URL(url).searchParams.get('config_id')).toBe('999');
   });
 
+  test('chave secreta salva no campo do config_id nunca vai para a URL', async () => {
+    const chave = 'abcdef0123456789abcdef0123456789';
+    metaApps.credenciais.mockResolvedValueOnce({ id: 'a', appId: '1', appSecret: 's', loginConfigId: chave });
+    const { url } = await conexao.urlDeAutorizacao({ usuarioId: DONO });
+    expect(url).not.toContain(chave);
+    expect(new URL(url).searchParams.has('config_id')).toBe(false);
+  });
+
   test('sem app cadastrado não há URL', async () => {
     metaApps.credenciais.mockResolvedValueOnce(null);
     expect(await conexao.urlDeAutorizacao({ usuarioId: DONO })).toBeNull();

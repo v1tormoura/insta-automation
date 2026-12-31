@@ -113,6 +113,19 @@ describe('a rota de cadastro', () => {
     expect(apagada.corpo.loginUrlTemplate).toBe('');
   });
 
+  test.each(['loginConfigId', 'fbLoginConfigId'])('%s com cara de chave secreta é recusado sem repetir o valor', async campo => {
+    const chave = 'abcdef0123456789abcdef0123456789';
+    const base = { name: 'A', appId: '1', appSecret: 's' };
+    const criado = await chamar('post', '/', { body: { ...base, [campo]: chave } });
+    expect(criado.code).toBe(400);
+    expect(criado.corpo.error).toMatch(/só tem números/);
+    expect(criado.corpo.error).not.toContain(chave);
+
+    const { corpo: app } = await chamar('post', '/', { body: { ...base, [campo]: ' 123 ' } });
+    expect((await chamar('patch', '/:id', { params: { id: app.id }, body: { [campo]: chave } })).code).toBe(400);
+    expect((await chamar('patch', '/:id', { params: { id: app.id }, body: { [campo]: '' } })).corpo[campo]).toBe('');
+  });
+
   test('editar o ID do Instagram leva junto a coluna antiga', async () => {
     const { corpo: app } = await chamar('post', '/', { body: { name: 'A', instagramAppId: '1', instagramAppSecret: 's1' } });
     await chamar('patch', '/:id', { params: { id: app.id }, body: { instagramAppId: '2', instagramAppSecret: 's2' } });

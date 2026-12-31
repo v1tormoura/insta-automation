@@ -28,6 +28,17 @@ function urlDeLoginValida(v) {
   }
 }
 
+/** Mensagem de erro quando um Config ID não é número (em geral, a chave secreta no campo errado). */
+function erroNoConfigId({ loginConfigId, fbLoginConfigId }) {
+  const campo = [
+    ['Config ID do Instagram Login clássico', loginConfigId],
+    ['Config ID do Login Unificado', fbLoginConfigId],
+  ].find(([, valor]) => aparado(valor) && !/^\d+$/.test(aparado(valor)));
+  return campo
+    ? `O ${campo[0]} só tem números. O valor colado parece uma chave secreta: apague esse campo e use o da chave secreta.`
+    : null;
+}
+
 router.get('/', async (req, res) => {
   if (req.query?.gerenciar === '1') return res.json(await metaApps.listar(donoDoCadastro(req)));
   const lista = await metaApps.listar(req.user.id, { incluirCompartilhados: true });
@@ -73,6 +84,8 @@ router.post('/', async (req, res) => {
   if (igId && !igSegredo) return res.status(400).json({ error: 'Chave secreta do app do Instagram obrigatória' });
   if (metaId && !metaSegredo) return res.status(400).json({ error: 'Meta App Secret obrigatório' });
   if (metaSegredo && !metaId) return res.status(400).json({ error: 'Meta App ID obrigatório' });
+  const erroDoConfigId = erroNoConfigId(req.body);
+  if (erroDoConfigId) return res.status(400).json({ error: erroDoConfigId });
   const urlLogin = urlDeLoginValida(loginUrlTemplate);
   if (!urlLogin.ok) return res.status(400).json({ error: ERRO_URL_DE_LOGIN });
   const app = await metaApps.criar({
@@ -87,6 +100,8 @@ router.post('/', async (req, res) => {
 });
 
 router.patch('/:id', async (req, res) => {
+  const erroDoConfigId = erroNoConfigId(req.body || {});
+  if (erroDoConfigId) return res.status(400).json({ error: erroDoConfigId });
   const campos = {};
   for (const k of ['name', 'appId', 'appSecret', 'loginConfigId', 'fbLoginConfigId', 'instagramAppId', 'instagramAppSecret']) {
     if (req.body?.[k] !== undefined) campos[k] = aparado(req.body[k]);

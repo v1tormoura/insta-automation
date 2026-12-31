@@ -51,7 +51,9 @@ async function urlDeAutorizacao({ accountId = 'new', metaAppId = null, usuarioId
      A página guiada desliga: ela abre no navegador da PRÓPRIA conta, já
      logada — pedir login de novo ali só atrapalha. */
   if (forcarLogin) params.set('force_reauth', 'true');
-  if (app.loginConfigId) params.set('config_id', app.loginConfigId);
+  /* Só número é Config ID. O que não é costuma ser a chave secreta colada no
+     campo errado, e esta URL abre no navegador de quem conecta. */
+  if (/^\d+$/.test(app.loginConfigId || '')) params.set('config_id', app.loginConfigId);
 
   return { url: `https://www.instagram.com/oauth/authorize?${params}`, metaAppId: app.id };
 }
