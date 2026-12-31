@@ -80,9 +80,16 @@ const PREFERIR_IP_MS = 6 * 60 * MINUTO;
 const memoria = { ipFuncionou: 0 };
 const temLegenda = entrada => !!String(entrada.legenda || '').trim();
 
-const cabeEnvioDireto = entrada => UPLOAD_DIRETO && entrada.midia.kind === 'video'
+/* O upload resumable (rupload.facebook.com) só existe pra quem entrou pelo
+   Login do Facebook/Unified Login — a documentação da Meta não lista esse
+   host pro Login do Instagram puro (token "IG…", graph.instagram.com). Pra
+   essas contas a tentativa de envio direto falhava com uma mensagem que
+   parecia "token inválido", mesmo o token tendo acabado de funcionar na
+   criação do container — não era a conta, era o host errado pro tipo de
+   token dela. */
+const cabeEnvioDireto = (conta, entrada) => UPLOAD_DIRETO && api.ehTokenDoFacebook(conta.accessToken) && entrada.midia.kind === 'video'
   && !!entrada.midia.arquivo && (entrada.tipo === 'STORY' || (entrada.tipo === 'REEL' && !temLegenda(entrada) && !entrada.capaUrl && entrada.thumbOffsetMs == null));
-const podeEnviarDireto = (entrada, estado = {}) => cabeEnvioDireto(entrada) && !estado.porUrl;
+const podeEnviarDireto = (conta, entrada, estado = {}) => cabeEnvioDireto(conta, entrada) && !estado.porUrl;
 
 /**
  * As URLs que a Meta vai baixar nesta tentativa: as do domínio, ou as de
@@ -113,7 +120,7 @@ function lembrarEndereco(entrada, estado) {
 
 async function criarContainer(conta, entrada, estado = {}) {
   const end = await enderecos(entrada, estado);
-  if (podeEnviarDireto(entrada, estado)) {
+  if (podeEnviarDireto(conta, entrada, estado)) {
     let etapa = 'container';
     try {
       const campos = entrada.tipo === 'REEL'
@@ -284,7 +291,7 @@ async function uma(conta, entrada, estado) {
         console.log(`↪️ [Publicação] @${conta.username} — tentando ${estado.viaIp ? 'pelo IP da VPS (plano B)' : 'pelo domínio'}`);
         return uma(conta, entrada, estado);
       }
-      if (!estado.tentouDireto && cabeEnvioDireto(entrada)) {
+      if (!estado.tentouDireto && cabeEnvioDireto(conta, entrada)) {
         // A URL falhou pelos dois endereços: último recurso, o vídeo vai direto para a Meta.
         console.log(`↪️ [Publicação] @${conta.username} — URL recusada; enviando o vídeo direto`);
         estado.porUrl = false;

@@ -15,7 +15,11 @@
 const publicacao = require('../src/services/publicacao');
 const { GraphError } = require('../src/services/instagramAPI');
 
-const conta = { id: 'c1', username: 'loja', igUserId: '1784', accessToken: 'TOKEN' };
+/* Token "EAA…" = Login do Facebook, o único que a Meta documenta pro upload
+   resumable (rupload.facebook.com) — ver o comentário de cabeEnvioDireto em
+   publicacao.js. As contas por Login do Instagram puro (token "IG…", sem
+   esse prefixo) têm seu próprio describe mais abaixo. */
+const conta = { id: 'c1', username: 'loja', igUserId: '1784', accessToken: 'EAATOKEN' };
 let chamadas, roteiro;
 
 function responder(corpo, status = 200) {
@@ -164,7 +168,7 @@ describe('envio direto do vídeo', () => {
     expect(criar.corpo.video_url).toBeUndefined();
     expect(uploads()).toHaveLength(1);
     expect(uploads()[0].url).toMatch(/\/ig-api-upload\/v\d+\.\d+\/C1$/);
-    expect(uploads()[0].cabecalhos).toMatchObject({ Authorization: 'OAuth TOKEN', offset: '0', file_size: '2048' });
+    expect(uploads()[0].cabecalhos).toMatchObject({ Authorization: 'OAuth EAATOKEN', offset: '0', file_size: '2048' });
   });
 
   test('upload recusado: a mesma tentativa segue pela URL (o jeito antigo)', async () => {
@@ -282,7 +286,7 @@ describe('envio direto do vídeo', () => {
       return original(url, opcoes);
     });
     await publicacao.publicarNoInstagram(conta, reelDiretoSemLegenda());
-    expect(pedido.headers).toMatchObject({ 'Content-Type': 'application/json', Authorization: 'Bearer TOKEN' });
+    expect(pedido.headers).toMatchObject({ 'Content-Type': 'application/json', Authorization: 'Bearer EAATOKEN' });
     expect(JSON.parse(pedido.body)).toMatchObject({ media_type: 'REELS', upload_type: 'resumable' });
   });
 
@@ -328,6 +332,36 @@ describe('envio direto do vídeo', () => {
     await publicacao.publicarNoInstagram(conta, { tipo: 'STORY', midia: { kind: 'video', url: 'https://x/s.mp4', arquivo } });
     expect(chamadas[0].corpo).toMatchObject({ media_type: 'STORIES', upload_type: 'resumable' });
     expect(uploads()).toHaveLength(1);
+  });
+
+  /* O upload resumable (rupload.facebook.com) não é documentado pela Meta
+     pro Login do Instagram puro — só Facebook/Unified Login. Uma conta com
+     token "IG…" (sem o prefixo "EAA") nunca deve tentar o envio direto: vai
+     direto pela URL, sem a volta extra (e sem risco de a Meta recusar o
+     upload com uma mensagem que parece "token inválido"). */
+  test('story em vídeo numa conta por Login do Instagram: vai direto pela URL, sem tentar o upload resumable', async () => {
+    const contaInstagram = { ...conta, accessToken: 'IGTOKEN' };
+    comUpload(responder({ success: true }));
+    const r = await publicacao.publicarNoInstagram(contaInstagram, { tipo: 'STORY', midia: { kind: 'video', url: 'https://x/s.mp4', arquivo } });
+    expect(r.mediaId).toBe('MIDIA_NO_AR');
+    expect(uploads()).toHaveLength(0);
+    expect(chamadas[0].corpo).toMatchObject({ media_type: 'STORIES', video_url: 'https://x/s.mp4' });
+  });
+
+  test('reel sem legenda numa conta por Login do Instagram: também vai direto pela URL', async () => {
+    const contaInstagram = { ...conta, accessToken: 'IGTOKEN' };
+    comUpload(responder({ success: true }));
+    await publicacao.publicarNoInstagram(contaInstagram, reelDiretoSemLegenda());
+    expect(uploads()).toHaveLength(0);
+    expect(chamadas[0].corpo).toMatchObject({ video_url: 'https://x/uploads/v.mp4' });
+  });
+
+  test('ERROR na URL numa conta por Login do Instagram: não tenta o envio direto como último recurso', async () => {
+    const contaInstagram = { ...conta, accessToken: 'IGTOKEN' };
+    comUpload(responder({ success: true }));
+    roteiro.status = ['ERROR', 'ERROR'];
+    await expect(publicacao.publicarNoInstagram(contaInstagram, reelDiretoSemLegenda())).rejects.toThrow('processar a mídia');
+    expect(uploads()).toHaveLength(0);
   });
 });
 
