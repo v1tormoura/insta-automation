@@ -133,8 +133,15 @@ async function criarContainer(conta, entrada, estado = {}) {
       estado.direto = true;
       return String(d.id);
     } catch (err) {
-      // Conta com problema, ou instabilidade/limite ao criar o container: a próxima tentativa tenta direto de novo.
-      if (ehErroDaConta(err) || (etapa === 'container' && passageiro(err))) throw err;
+      /* A conta só prova problema de verdade (token, banimento) na CRIAÇÃO do
+         container — foi aí que o token acabou de ser usado com sucesso ou
+         não. Uma falha no ENVIO DOS BYTES (rede, vídeo recusado, o que for)
+         não é prova de conta ruim — o token já funcionou segundos antes, ali
+         mesmo. Achar o contrário e desistir na hora, sem tentar a URL (que
+         costuma funcionar), foi visto em produção: o aviso de "token
+         inválido — reconecte a conta" disparava para uma conta saudável, só
+         porque a MENSAGEM do erro de upload parecia a de um token vencido. */
+      if (etapa === 'container' && (ehErroDaConta(err) || passageiro(err))) throw err;
       // Envio direto recusado: esta publicação segue pelo jeito antigo (a Meta baixa pela URL).
       console.log(`↪️ [Publicação] @${conta.username} — envio direto do vídeo falhou (${err.message}); indo pela URL`);
       estado.porUrl = true;

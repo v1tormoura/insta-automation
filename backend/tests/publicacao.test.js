@@ -176,6 +176,21 @@ describe('envio direto do vídeo', () => {
     expect(criados[1]).toMatchObject({ video_url: 'https://x/uploads/v.mp4' });
   });
 
+  test('upload direto recusado com mensagem de token: o token ACABOU de funcionar pra criar o container — cai pra URL, não desiste da conta', async () => {
+    // O container (que exige o token de verdade) foi criado com sucesso —
+    // só o passo de ENVIAR OS BYTES falhou, com uma mensagem que bate no
+    // regex de "token inválido". Antes isso desistia na hora e marcava a
+    // conta como caída; agora, como o token acabou de provar que funciona,
+    // cai pro jeito da URL em vez de declarar a conta ruim à toa.
+    comUpload(responder({ error: { message: 'Error validating access token: Session has expired' } }, 400));
+    const r = await publicacao.publicarNoInstagram(conta, reelDiretoSemLegenda());
+    expect(r.mediaId).toBe('MIDIA_NO_AR');
+    const criados = chamadas.filter(c => /\/1784\/media$/.test(c.url) && c.metodo === 'POST').map(c => c.corpo);
+    expect(criados).toHaveLength(2);
+    expect(criados[0].upload_type).toBe('resumable');
+    expect(criados[1]).toMatchObject({ video_url: 'https://x/uploads/v.mp4' });
+  });
+
   test('ERROR no vídeo enviado direto: tenta na hora pela URL', async () => {
     comUpload(responder({ success: true }));
     roteiro.status = ['ERROR', 'FINISHED'];
