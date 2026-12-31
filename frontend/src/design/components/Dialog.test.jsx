@@ -78,4 +78,27 @@ describe('Dialog', () => {
     await userEvent.keyboard('{Escape}');
     expect(abrir).toHaveFocus();
   });
+
+  /* `onClose` quase sempre chega como uma função nova a cada render do pai
+     (uma declaração comum dentro do componente, sem useCallback) — não pode
+     fazer parte da armadilha de foco perder o foco do campo a cada letra
+     digitada. Reproduz o bug relatado: digitar num campo controlado dentro
+     do Dialog, onde CADA tecla muda o estado do pai (e por isso o onClose). */
+  test('onClose sendo uma função nova a cada render não tira o foco de quem está digitando', async () => {
+    function Tela() {
+      const [valor, setValor] = useState('');
+      return (
+        <Dialog open onClose={() => {}} title="x">
+          <input aria-label="nome" value={valor} onChange={e => setValor(e.target.value)} />
+        </Dialog>
+      );
+    }
+    render(<Tela />);
+    await proximoTique();
+    const campo = screen.getByLabelText('nome');
+    campo.focus();
+    await userEvent.type(campo, 'Nexora 2');
+    expect(campo).toHaveFocus();
+    expect(campo).toHaveValue('Nexora 2');
+  });
 });

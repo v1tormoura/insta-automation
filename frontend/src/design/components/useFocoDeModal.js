@@ -9,6 +9,16 @@ import { useEffect, useRef } from 'react';
  */
 export default function useFocoDeModal(open, onClose, caixaRef) {
   const focoAnterior = useRef(null);
+  /* `onClose` quase sempre chega como uma função nova a cada render de quem
+     abriu o Dialog (uma declaração comum dentro do componente, sem
+     useCallback) — e digitar num campo controlado do formulário dispara
+     esse re-render a cada tecla. Se `onClose` estivesse nas dependências do
+     efeito abaixo, ele recriava o CLEANUP e o efeito a cada letra — e o
+     cleanup devolve o foco a quem tinha antes de abrir, tirando o foco do
+     campo no meio da digitação. Por isso a versão mais recente mora numa
+     ref: o efeito só reage a `open` de verdade abrir/fechar. */
+  const aoFechar = useRef(onClose);
+  aoFechar.current = onClose;
 
   useEffect(() => {
     if (!open) return undefined;
@@ -25,7 +35,7 @@ export default function useFocoDeModal(open, onClose, caixaRef) {
     }, 0);
 
     const aoTeclar = e => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose?.(); return; }
+      if (e.key === 'Escape') { e.preventDefault(); aoFechar.current?.(); return; }
       if (e.key !== 'Tab') return;
       const focaveis = caixaRef.current?.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
       if (!focaveis?.length) return;
@@ -39,5 +49,5 @@ export default function useFocoDeModal(open, onClose, caixaRef) {
       document.removeEventListener('keydown', aoTeclar);
       focoAnterior.current?.focus?.();
     };
-  }, [open, onClose, caixaRef]);
+  }, [open, caixaRef]);
 }
