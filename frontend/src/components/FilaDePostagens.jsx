@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 /* `Instagram` não existe nesta versão do lucide-react — o build recusa o
    import com "Missing export". `AtSign` diz a mesma coisa aqui e melhor: a
    coluna mostra um @, não a marca. */
-import { List, Eye, Trash2, Info, ChevronRight, ChevronLeft, Eraser, RotateCcw, Filter } from 'lucide-react';
+import { List, Eye, Trash2, Info, ChevronRight, ChevronLeft, ChevronDown, Eraser, RotateCcw, Filter } from 'lucide-react';
 import api from '../services/api';
 import { useServerEvents } from '../services/useServerEvents';
 import { urlDoAvatar } from '../utils/avatar';
@@ -373,12 +373,7 @@ function Linha({ item, impar, onApagar, onTentar, reenviando }) {
         </span>
         {/* O motivo do erro, na própria linha. Antes ele existia no documento e
             não aparecia em lugar nenhum: a linha dizia "erro" e pronto. */}
-        {item.erro && (
-          <span className="mf-trunc" title={item.erro}
-            style={{ display: 'block', marginTop: 3, fontSize: 'var(--mf-t-nano)', color: 'var(--mf-danger-500)' }}>
-            {item.erro}
-          </span>
-        )}
+        {item.erro && <MotivosDoErro texto={item.erro} />}
       </td>
 
       <td style={{ padding: '10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -412,6 +407,43 @@ function Linha({ item, impar, onApagar, onTentar, reenviando }) {
         </button>
       </td>
     </tr>
+  );
+}
+
+/* O backend junta o aviso/erro de cada conta de um envio em lotes numa única
+   string (`@conta_a: … | @conta_b: … | …`) — era assim que uma publicação
+   em 20 contas virava UMA linha com 20 avisos emendados, ilegível. Aqui
+   separamos de volta pelo mesmo delimitador: uma conta só mostra a frase
+   inteira; mais de uma vira uma lista expansível, um motivo por linha. */
+function MotivosDoErro({ texto }) {
+  const partes = texto.split(' | ').filter(Boolean);
+  const [aberto, setAberto] = useState(false);
+
+  if (partes.length <= 1) {
+    return (
+      <span className="mf-trunc" title={texto}
+        style={{ display: 'block', marginTop: 3, fontSize: 'var(--mf-t-nano)', color: 'var(--mf-danger-500)' }}>
+        {texto}
+      </span>
+    );
+  }
+
+  return (
+    <div style={{ marginTop: 3 }}>
+      <button type="button" onClick={() => setAberto(a => !a)}
+        style={{ all: 'unset', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 3,
+          fontSize: 'var(--mf-t-nano)', fontWeight: 700, color: 'var(--mf-danger-500)' }}>
+        {partes.length} avisos — ver {aberto ? 'menos' : 'cada conta'}
+        <ChevronDown size={10} style={{ transform: aberto ? 'rotate(180deg)' : 'none', transition: 'transform .12s ease' }} />
+      </button>
+      {aberto && (
+        <ul style={{ margin: '4px 0 0', padding: 0, listStyle: 'none', display: 'grid', gap: 3, maxWidth: 320 }}>
+          {partes.map((p, i) => (
+            <li key={i} className="mf-trunc" title={p} style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-danger-500)' }}>{p}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
