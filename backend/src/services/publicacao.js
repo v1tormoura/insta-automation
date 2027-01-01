@@ -339,9 +339,10 @@ async function uma(conta, entrada, estado) {
 }
 
 /**
- * O link da publicação e a conferência da legenda: a Meta já publicou Reel
- * do envio direto sem a legenda mandada. Sem legenda lá, o resultado avisa e
- * os próximos Reels com legenda vão primeiro pela URL.
+ * O link da publicação e a conferência da legenda. `CAPTION_NOT_ATTACHED` é a
+ * Meta avisando que publicou sem a legenda porque o texto não passou na
+ * verificação dela (changelog da API, out/2026). Não dá para corrigir depois:
+ * a API não edita legenda de post publicado.
  */
 async function conferirPublicada(conta, entrada, estado, mediaId, problemaDaMeta) {
   let info = null;
@@ -375,7 +376,7 @@ async function conferirPublicada(conta, entrada, estado, mediaId, problemaDaMeta
     }
   }
   if (recusouLegenda) console.warn(`[Publicação] @${conta.username} — Meta respondeu CAPTION_NOT_ATTACHED para ${mediaId}`);
-  return { mediaId, permalink: info?.permalink || null, ...(semLegenda ? { semLegenda: true } : {}),
+  return { mediaId, permalink: info?.permalink || null, ...(semLegenda ? { semLegenda: true } : {}), ...(recusouLegenda ? { legendaRecusada: true } : {}),
     ...(legendaEsperada && !semLegenda && !bate(info) ? { legendaNaoVerificada: true } : {}) };
 }
 

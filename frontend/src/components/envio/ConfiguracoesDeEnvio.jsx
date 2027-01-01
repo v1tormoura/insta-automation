@@ -293,8 +293,8 @@ export default function ConfiguracoesDeEnvio(p) {
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ fontSize: 'var(--mf-t-sm)', fontWeight: 750, color: 'var(--mf-text)' }}>Intervalo entre posts</div>
           <Ajuda>{intervaloLigado
-            ? 'Tempo mínimo entre rodadas.'
-            : 'Desligado usa o mínimo de 1 min entre rodadas.'}</Ajuda>
+            ? `Cada conta posta a cada ${rotuloDeMinutos(intervaloMin)}. Se a rodada demorar mais que isso, a próxima sai 1 min depois dela.`
+            : 'Desligado: um post atrás do outro, com 1 min de pausa.'}</Ajuda>
           </div>
           <Switch checked={intervaloLigado} onChange={onIntervaloLigado} label="Intervalo entre posts" />
         </div>

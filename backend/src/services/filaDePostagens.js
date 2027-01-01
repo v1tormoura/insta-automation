@@ -127,16 +127,16 @@ async function viewsPorMidia(posts, buscar = _insightsPorMidia) {
  * conta, porque a própria frase pode ter uma barra.
  */
 function lerMotivos(texto) {
-  return String(texto || '').split(/ \| (?=@|hashtags: )/).filter(Boolean).map(parte => {
+  return String(texto || '').split(/ \| (?=@|hashtags: |legenda: )/).filter(Boolean).map(parte => {
     const [, username, resto] = parte.match(/^@([^:\s]+): ([\s\S]*)$/) || [];
     const mensagem = resto || parte;
     return { username: username || null, mensagem, tipo: tipoDoMotivo(mensagem) };
   });
 }
 
-/** "publicado, mas…" e "hashtags: …" são avisos: a publicação saiu. */
+/** "publicado, mas…", "hashtags: …" e "legenda: …" são avisos: a publicação saiu. */
 function tipoDoMotivo(mensagem) {
-  return /^(publicado|hashtags:)/i.test(mensagem) ? 'aviso' : 'erro';
+  return /^(publicado|hashtags:|legenda:)/i.test(mensagem) ? 'aviso' : 'erro';
 }
 
 /**

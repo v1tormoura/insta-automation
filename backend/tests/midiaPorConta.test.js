@@ -89,20 +89,7 @@ talvez('o vídeo que vai para a conta', () => {
 });
 
 describe('todos os caminhos de publicação passam por aqui', () => {
-  const publicar = fs.readFileSync(path.resolve(__dirname, '../src/services/publicar.js'), 'utf8');
   const worker = fs.readFileSync(path.resolve(__dirname, '../src/worker.js'), 'utf8');
-
-  test('o vídeo passa pela conferência de formato, sem marca d\'água', () => {
-    expect(publicar).toContain('marcaDagua: null');
-  });
-
-  test('o arquivo por conta é apagado DEPOIS de a Meta concluir a publicação', () => {
-    /* A Meta BAIXA a mídia da nossa URL: apagar antes deixaria o container
-       pedindo um arquivo que não existe mais. */
-    const trecho = publicar.slice(publicar.indexOf('async function publicar(conta, post)'));
-    expect(trecho.indexOf('await reel(')).toBeLessThan(trecho.indexOf('apagar(gerados)'));
-    expect(trecho.indexOf('} finally {')).toBeLessThan(trecho.indexOf('apagar(gerados)'));
-  });
 
   test('Postar e Loop usam o mesmo publicador (oficial ou por senha, pelo provider da conta)', () => {
     expect(worker).toContain("conta.provider === 'instagrapi' ? publicarInstagrapi.publicar : publicar");

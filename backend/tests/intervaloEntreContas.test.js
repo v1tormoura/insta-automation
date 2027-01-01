@@ -203,11 +203,11 @@ describe('o que a tela Postar manda vira o envio', () => {
       simultaneousLimit: 2, totalRounds: 2, currentRound: 0,
       intervalMinutes: 10, intervaloEntreContas: 5, rodizioDeMidias: false,
     };
-    expect(_estimarDuracaoMinimaDoEnvio(job)).toBe(21);
+    expect(_estimarDuracaoMinimaDoEnvio(job)).toBe(15);
     expect(_estimarDuracaoMinimaDoEnvio({
       ...job, mediaFiles: ['1', '2', '3', '4', '5'], totalRounds: 3,
       rodizioDeMidias: true,
-    })).toBe(38);
+    })).toBe(26);
   });
 
   test('com uma conta só não se aplica; valor inválido vira 0', async () => {

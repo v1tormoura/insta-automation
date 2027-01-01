@@ -13,8 +13,8 @@
  *   torcer: o schema é validado pela própria API, então não há parse defensivo
  *   de texto solto nem sugestão perdida por uma vírgula a mais.
  *
- * • Sem marcações entre chaves ({username}…): a legenda do Postar e do Loop é
- *   publicada exatamente como escrita, e uma marcação sairia como texto literal.
+ * • Sem marcações entre chaves ({username}…): quem quer variável na legenda a
+ *   acrescenta depois; inventada pela IA, sairia como texto literal.
  *
  * • Sem chave configurada, `disponivel()` devolve false e a rota responde 503
  *   com instrução — em vez de estourar um erro cru na tela do usuário.
@@ -22,7 +22,7 @@
 
 const MODELO = 'claude-opus-5';
 
-// Nenhuma marcação é substituída na publicação da legenda (só no comentário).
+// A IA não usa marcações: a pessoa as acrescenta se quiser (variarLegenda.js).
 const MARCACOES = [];
 
 const TONS = {

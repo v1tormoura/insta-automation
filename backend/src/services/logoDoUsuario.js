@@ -65,4 +65,14 @@ async function resolverNaMarca(marca, usuarioId) {
   return marca.arroba || marca.logo ? marca : null;
 }
 
-module.exports = { ler, salvar, remover, resolverNaMarca, absoluto, PASTA };
+/**
+ * A marca do envio na hora de publicar. Quem troca o logo apaga o arquivo
+ * anterior: um envio agendado antes da troca passa a usar o logo atual.
+ */
+async function marcaDaConta(marca, usuarioId) {
+  if (!marca?.ativa) return null;
+  if (!marca.logo || (marca.logoArquivo && fs.existsSync(absoluto(marca.logoArquivo)))) return marca;
+  return { ...marca, logoArquivo: (await ler(usuarioId)) || '' };
+}
+
+module.exports = { ler, salvar, remover, resolverNaMarca, marcaDaConta, absoluto, PASTA };

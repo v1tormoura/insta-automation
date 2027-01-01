@@ -148,9 +148,21 @@ describe('sortearParaRodada — com o banco', () => {
 
   test('biblioteca vazia: `vazia`, sem gravar histórico — o worker cai na legenda da caixa', async () => {
     const job = await banco.criarJob({ legendaAleatoria: { ativa: true } });
-    expect(await sortearParaRodada(job, 3)).toEqual({ vazia: true, legendas: [] });
+    expect(await sortearParaRodada(job, 3)).toEqual({ vazia: true, categoria: '', legendas: [] });
     const [j] = await banco.sql`select legenda_aleatoria from jobs where id = ${job.id}`;
     expect(j.legendaAleatoria.ultimas).toBeUndefined();
+  });
+
+  test('legenda em branco não entra, e a categoria casa como a tela mostra (sem espaços; vazia = Geral)', async () => {
+    await banco.criarLegenda({ title: 'branca', text: ' \n ', category: 'Geral' });
+    await banco.criarLegenda({ title: 'sem categoria', text: 'do geral', category: '' });
+    await banco.criarLegenda({ title: 'espaço', text: 'da promo', category: ' Promo ' });
+    const sorteadas = async categoria => {
+      const job = await banco.criarJob({ legendaAleatoria: { ativa: true, categoria } });
+      return [...new Set((await sortearParaRodada(job, 3)).legendas.map(l => l.texto))];
+    };
+    expect(await sorteadas('Geral')).toEqual(['do geral']);
+    expect(await sorteadas('Promo')).toEqual(['da promo']);
   });
 
   test('uma legenda por mídia, com sufixo, e o histórico gravado no job', async () => {

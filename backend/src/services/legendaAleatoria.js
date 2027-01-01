@@ -129,9 +129,9 @@ async function sortearParaRodada(job, quantidade, { aleatorio } = {}) {
   const { sql } = require('../db');
   const docs = await sql`
     select id, title, text from legends
-    where is_active and usuario_id = ${job.usuarioId}
-      ${cfg.categoria ? sql`and category = ${cfg.categoria}` : sql``}`;
-  if (!docs.length) return { vazia: true, legendas: [] };
+    where is_active and usuario_id = ${job.usuarioId} and text ~ '[^[:space:]]'
+      ${cfg.categoria ? sql`and coalesce(nullif(trim(category), ''), 'Geral') = ${cfg.categoria}` : sql``}`;
+  if (!docs.length) return { vazia: true, categoria: cfg.categoria, legendas: [] };
 
   const escolhidas = sortear(docs, quantidade, { evitar: cfg.ultimas, aleatorio });
   const historico = cfg.ultimas.concat(escolhidas.map(d => String(d.id))).slice(-TAMANHO_DO_HISTORICO);

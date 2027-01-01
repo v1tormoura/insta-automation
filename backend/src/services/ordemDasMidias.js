@@ -116,7 +116,8 @@ function ordenar(itens, opcoes = {}) {
      si a ordem da escolha, em vez de trocarem de lugar a cada execução.
      `Array.sort` só passou a ser estável por especificação no ES2019, e mesmo
      estável ela não define nada sobre empates vindos de chaves iguais. */
-  const comIndice = lista.map((item, i) => ({ item, i, q: instanteDe(item) }));
+  const agora = Date.now(); // um só para todas: o relógio andando no meio da lista trocaria a ordem dos uploads
+  const comIndice = lista.map((item, i) => ({ item, i, q: instanteDe(item, agora) }));
   const sinal = ordem === 'recentes_primeiro' ? -1 : 1;
   comIndice.sort((a, b) => (a.q - b.q) * sinal || a.i - b.i);
   return comIndice.map(x => x.item);
@@ -129,11 +130,11 @@ function ordenar(itens, opcoes = {}) {
  * registro na biblioteca. Devolver NaN aqui envenenaria a comparação inteira —
  * qualquer conta com NaN é falsa, e a ordenação sairia arbitrária.
  */
-function instanteDe(item) {
+function instanteDe(item, agora) {
   const q = item?.quando;
-  if (q === null || q === undefined || q === '') return Date.now();
+  if (q === null || q === undefined || q === '') return agora;
   const n = q instanceof Date ? q.getTime() : Number(new Date(q).getTime());
-  return Number.isFinite(n) ? n : Date.now();
+  return Number.isFinite(n) ? n : agora;
 }
 
 module.exports = {

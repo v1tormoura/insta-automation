@@ -10,8 +10,8 @@
  *      processado e publicado (publicacao.js)
  *   4. apaga o que foi gerado para a publicação (nunca o original)
  *
- * A legenda vai como foi escrita; só a sintaxe `{a|b}`, quando usada, é
- * resolvida (semente estável no par post+conta).
+ * A legenda vai como foi escrita; só as opções `{a|b}` (semente estável no par
+ * post+conta) e as variáveis (`{username}`, `{data}`…) são resolvidas.
  */
 
 const fs = require('fs');
@@ -21,8 +21,9 @@ const graph = require('./instagramAPI');
 const publicacao = require('./publicacao');
 const midiaPorConta = require('./midiaPorConta');
 const { jpegParaInstagram, isVideo, convertToReelFormat } = require('./videoProcessor');
-const { resolverLegenda } = require('./variarLegenda');
-const { limitarHashtags } = require('./limiteDeHashtags');
+const { filtroDaMarca } = require('./marcaDagua');
+const { legendaDaConta } = require('./variarLegenda');
+const { marcaDaConta } = require('./logoDoUsuario');
 
 const RAIZ_UPLOADS = path.resolve(__dirname, '../../uploads');
 
@@ -83,9 +84,9 @@ async function conferirId(conta) {
   }
 }
 
-/** O vídeo como foi enviado; convertido só se o formato não for aceito pela API. */
-async function videoParaAConta(post, conta, gerados) {
-  const midia = await midiaPorConta.prepararParaConta({ id: post.id, media: post.media, marcaDagua: null }, conta);
+/** A mídia como foi enviada; refeita só se o formato não for aceito ou se houver logo/marca a desenhar. */
+async function midiaParaAConta(post, conta, gerados) {
+  const midia = await midiaPorConta.prepararParaConta({ id: post.id, media: post.media, marcaDagua: post.marcaDagua || null }, conta);
   if (midia.proprio) gerados.push(midia.caminho);
   return midia.caminho;
 }
@@ -128,7 +129,7 @@ async function reel(conta, post, legenda, gerados) {
   }
 
   if (preparoAntigo) {
-    const video = await videoParaAConta(post, conta, gerados);
+    const video = await midiaParaAConta(post, conta, gerados);
     console.info(`[Publicar] @${conta.username} — preparo antigo do Reel: ${video === post.media ? 'original' : 'convertido para compatibilidade'}`);
     try {
       return await enviar(video);
@@ -145,15 +146,10 @@ async function reel(conta, post, legenda, gerados) {
 
   let video;
   try {
-    /* qualidade 'high' (não 'max'): Reel com legenda SEMPRE sobe pela URL (a
-       Meta baixa daqui, nunca por upload direto — ver cabeEnvioDireto em
-       publicacao.js). Um arquivo bem maior demora mais pra Meta baixar, e
-       demorar demais nessa etapa é exatamente quando a Meta processa o vídeo
-       mas não prende a legenda nele (CAPTION_NOT_ATTACHED) — visto de verdade
-       com 'max' em produção. 'high' é o nível testado e confiável aqui; mais
-       qualidade pode ser pedida sob demanda pelo Preparo de Mídia (que não
-       entra automático em toda publicação). */
-    video = await convertToReelFormat(absoluto(post.media), { limparMetadados: true, quality: 'high' });
+    /* 'high' e não 'max': o arquivo é baixado pela Meta a cada conta, e mais
+       qualidade pode ser pedida no Preparo de Mídia. */
+    const marca = filtroDaMarca(post.marcaDagua, conta.username);
+    video = await convertToReelFormat(absoluto(post.media), { limparMetadados: true, quality: 'high', ...(marca ? { marcaDagua: marca } : {}) });
   } catch (err) {
     throw new Error('Não foi possível gerar o Reel com os metadados limpos.', { cause: err });
   }
@@ -163,7 +159,7 @@ async function reel(conta, post, legenda, gerados) {
 
 /** Foto no feed: JPEG na proporção do feed (a API só aceita JPEG). */
 async function imagem(conta, post, legenda, gerados) {
-  const jpeg = await jpegParaInstagram(absoluto(post.media), 'feed', { limparMetadados: true });
+  const jpeg = await jpegParaInstagram(absoluto(await midiaParaAConta(post, conta, gerados)), 'feed', { limparMetadados: true });
   gerados.push(jpeg);
   return publicacao.publicarNoInstagram(conta, { tipo: 'IMAGE', midia: { kind: 'image', url: urlPublica(jpeg) }, legenda });
 }
@@ -181,14 +177,16 @@ async function story(conta, s, gerados) {
     if (r.queimado) { arquivo = r.caminho; gerados.push(arquivo); }
   }
 
+  const daConta = { id: s.id || arquivo, media: arquivo, marcaDagua: s.marcaDagua };
   if (isVideo(arquivo)) {
+    const marca = filtroDaMarca(s.marcaDagua, conta.username);
     const video = limparMetadados
-      ? await convertToReelFormat(absoluto(arquivo), { limparMetadados: true, quality: 'high' })
-      : await videoParaAConta({ id: s.id || arquivo, media: arquivo }, conta, gerados);
+      ? await convertToReelFormat(absoluto(arquivo), { limparMetadados: true, quality: 'high', ...(marca ? { marcaDagua: marca } : {}) })
+      : await midiaParaAConta(daConta, conta, gerados);
     if (limparMetadados) gerados.push(video);
     return publicacao.publicarNoInstagram(conta, { tipo: 'STORY', midia: { kind: 'video', url: urlPublica(video), arquivo: absoluto(video) } });
   }
-  const jpeg = await jpegParaInstagram(absoluto(arquivo), 'story', { limparMetadados });
+  const jpeg = await jpegParaInstagram(absoluto(await midiaParaAConta(daConta, conta, gerados)), 'story', { limparMetadados });
   gerados.push(jpeg);
   return publicacao.publicarNoInstagram(conta, { tipo: 'STORY', midia: { kind: 'image', url: urlPublica(jpeg) } });
 }
@@ -197,7 +195,8 @@ async function story(conta, s, gerados) {
  * Publica o post nesta conta.
  * @returns {Promise<{mediaId: string|null, permalink: string|null}>}
  */
-async function publicar(conta, post) {
+async function publicar(conta, original) {
+  const post = { ...original, marcaDagua: await marcaDaConta(original.marcaDagua, conta.usuarioId) };
   const local = String(post.media || '');
   if (local && !/^https?:\/\//i.test(local) && !fs.existsSync(absoluto(local))) {
     throw Object.assign(new Error('O arquivo desta mídia foi apagado do servidor (Biblioteca) antes de esta conta publicar — envie de novo'), { code: 'MIDIA_APAGADA' });
@@ -209,9 +208,9 @@ async function publicar(conta, post) {
   try {
     const tipo = post.postType || 'reel';
     if (tipo === 'story') {
-      return await story(conta, { media: post.media, id: post.id, textoLivre: post.textoLivre }, gerados);
+      return await story(conta, { media: post.media, id: post.id, textoLivre: post.textoLivre, marcaDagua: post.marcaDagua }, gerados);
     }
-    const { legenda, total, cortadas } = limitarHashtags(resolverLegenda(post.caption || '', `${post.id}:${conta.id}`));
+    const { legenda, total, cortadas } = legendaDaConta(post, conta);
     console.log(`📝 [Publicar] @${conta.username} — legenda: ${legenda.length} caracteres, ${total} hashtag(s)${cortadas ? ` (${cortadas} cortada(s): o Instagram aceita 5)` : ''}`);
     const r = isVideo(post.media)
       ? await reel(conta, post, legenda, gerados)

@@ -10,7 +10,7 @@
  *   `temVariacao` não é estatal → o footgun do regex global
  */
 
-const { resolverLegenda, temVariacao } = require('../src/services/variarLegenda');
+const { resolverLegenda, temVariacao, legendaDaConta } = require('../src/services/variarLegenda');
 
 const TPL = '{Bom dia|Oi|E aí}! {salva|guarda} pra não perder';
 
@@ -64,24 +64,18 @@ describe('resolverLegenda', () => {
   });
 });
 
-describe('a publicação aplica a variação por conta', () => {
-  const fs = require('fs');
-  const path = require('path');
-  const fonte = fs.readFileSync(path.resolve(__dirname, '../src/services/publicar.js'), 'utf8');
+describe('a legenda que vai para cada conta', () => {
+  const caption = '{a|b|c|d|e|f} {a|b|c|d|e|f}';
 
-  test('resolve a legenda com semente post+conta', () => {
-    expect(fonte).toContain("require('./variarLegenda')");
-    expect(fonte).toMatch(/resolverLegenda\(post\.caption \|\| '', `\$\{post\.id\}:\$\{conta\.id\}`\)/);
+  test('a variação é estável no par post+conta: reenviar não muda o texto', () => {
+    const esperada = resolverLegenda(caption, 'p1:c1');
+    expect(legendaDaConta({ id: 'p1', caption }, { id: 'c1', username: 'ana' }).legenda).toBe(esperada);
+    expect(legendaDaConta({ id: 'p1', caption }, { id: 'c1', username: 'ana' }).legenda).toBe(esperada);
   });
 
-  test('publica com a legenda resolvida, e antes do publish', () => {
-    const iResolve = fonte.indexOf('resolverLegenda(post.caption');
-    const iPublish = fonte.lastIndexOf('reel(conta, post, legenda, gerados)');
-    expect(iResolve).toBeGreaterThan(0);
-    expect(iPublish).toBeGreaterThan(iResolve);
-    // A legenda resolvida é a que vai para a Meta (vídeo e imagem).
-    expect(fonte).toMatch(/tipo: 'REEL',[\s\S]*?legenda,/);
-    expect(fonte).toMatch(/tipo: 'IMAGE', midia: \{ kind: 'image', url: urlPublica\(jpeg\) \}, legenda/);
+  test('sem legenda sai vazia, e a mais de 5 hashtags é cortada', () => {
+    expect(legendaDaConta({ id: 'p1' }, { id: 'c1' }).legenda).toBe('');
+    expect(legendaDaConta({ id: 'p1', caption: 'oi #a #b #c #d #e #f' }, { id: 'c1' }).legenda).toBe('oi #a #b #c #d #e');
   });
 });
 

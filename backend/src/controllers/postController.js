@@ -47,11 +47,11 @@ exports.createPost = async (req, res) => {
   let daBiblioteca = [];
   if (mediaIds.length) {
     const docs = await sql`select id, filename, created_at from media where id = any(${mediaIds}::uuid[]) and usuario_id = ${uid}`;
-    daBiblioteca = naOrdemDosIds(docs, mediaIds).map(d => ({ filename: d.filename, quando: d.createdAt }));
+    daBiblioteca = naOrdemDosIds(docs, mediaIds).map(d => ({ filename: d.filename, quando: d.createdAt, _naTela: mediaIds.indexOf(d.id) }));
   }
 
   // A posição de cada mídia na tela (a distribuição personalizada vem nessa ordem).
-  const midias = [...enviados, ...midiasEmLotes, ...daBiblioteca].map((m, i) => Object.assign(m, { _naTela: i }));
+  const midias = [...enviados, ...midiasEmLotes, ...daBiblioteca].map((m, i) => Object.assign(m, { _naTela: m._naTela ?? i }));
   if (!midias.length) return res.status(400).json({ error: 'Nenhuma mídia enviada' });
 
   const pedidas = [...new Set(lerJson(req.body.accounts, []).map(String).filter(ehUuid))];
@@ -356,7 +356,7 @@ exports.enviosDaFila = async (req, res) => {
     sql`select chave, regexp_replace(parte, '^@[^: ]+: ', '') as mensagem, count(*) as vezes,
           array_remove(array_agg(distinct substring(parte from '^@([^: ]+): ')), null) as contas
         from (
-          select coalesce(job_id, id) as chave, regexp_split_to_table(error, ' [|] (?=@|hashtags: )') as parte from posts
+          select coalesce(job_id, id) as chave, regexp_split_to_table(error, ' [|] (?=@|hashtags: |legenda: )') as parte from posts
           where usuario_id = ${uid} and error <> '' and (job_id = any(${chaves}) or id = any(${chaves}))) e
         group by 1, 2 order by 3 desc`,
     sql`select chave, media, media_type, capa_da_meta from (
@@ -524,8 +524,8 @@ function estimarDuracaoMinimaDoEnvio(job) {
       duracaoDaRodada = Math.max(0, ...ativos.map(n => (n - 1) * pausaPosts));
     }
 
-    duracao += duracaoDaRodada;
-    if (r < totalRodadas - 1) duracao += pausaRodadas;
+    // De começo a começo, como o worker (e 1 min depois da rodada, se ela passar do intervalo).
+    duracao += r < totalRodadas - 1 ? Math.max(pausaRodadas, duracaoDaRodada + 1) : duracaoDaRodada;
   }
   return duracao;
 }

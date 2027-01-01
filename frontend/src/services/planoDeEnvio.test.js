@@ -26,25 +26,30 @@ describe('o plano', () => {
     const cpm = distribuir(5, ['A', 'B'], 'rodizio');
     const p = plano({ midias: 5, contas: ['A', 'B'], contasPorMidia: cpm, intervaloMin: 30, entreContasMin: 5, inicio: new Date(0), agora: 0 });
     // As duas filas têm publicações nas duas primeiras rodadas; na última só A.
-    expect(p).toMatchObject({ publicacoes: 5, rodadas: 3, duracaoMin: 70 });
-    expect(p.terminaEm.getTime()).toBe(70 * 60_000);
+    expect(p).toMatchObject({ publicacoes: 5, rodadas: 3, duracaoMin: 60 });
+    expect(p.terminaEm.getTime()).toBe(60 * 60_000);
   });
 
   test('conta o minuto entre posts da mesma conta e agenda a próxima conta após a fila', () => {
     const cpm = distribuir(3, ['A', 'B'], 'todas');
     const p = plano({ midias: 3, contas: ['A', 'B'], contasPorMidia: cpm, porRodada: 2, intervaloMin: 10, entreContasMin: 5, inicio: new Date(0), agora: 0 });
-    expect(p).toMatchObject({ publicacoes: 6, rodadas: 2, duracaoMin: 21 });
+    expect(p).toMatchObject({ publicacoes: 6, rodadas: 2, duracaoMin: 15 });
+  });
+
+  test('rodada mais longa que o intervalo: a seguinte começa 1 min depois dela', () => {
+    const p = plano({ midias: 2, contas: ['A', 'B', 'C'], contasPorMidia: distribuir(2, ['A', 'B', 'C'], 'todas'), intervaloMin: 10, entreContasMin: 15, agora: 0 });
+    expect(p.duracaoMin).toBe(61);
   });
 
   test('fila deslocada reflete a fatia final repetida pelo worker', () => {
     const cpm = distribuir(5, ['A', 'B'], 'todas');
     const p = plano({ midias: 5, contas: ['A', 'B'], contasPorMidia: cpm, porRodada: 2, intervaloMin: 10, entreContasMin: 5, filaDeslocada: true });
-    expect(p).toMatchObject({ publicacoes: 12, rodadas: 3, duracaoMin: 38, picoPorContaEm24h: 6 });
+    expect(p).toMatchObject({ publicacoes: 12, rodadas: 3, duracaoMin: 26, picoPorContaEm24h: 6 });
   });
 
   test('pico por conta em 24 h e mídia sem conta', () => {
     const cpm = distribuir(1000, ['A'], 'todas');
-    expect(plano({ midias: 1000, contas: ['A'], contasPorMidia: cpm, porRodada: 10, intervaloMin: 30 }).picoPorContaEm24h).toBe(370);
+    expect(plano({ midias: 1000, contas: ['A'], contasPorMidia: cpm, porRodada: 10, intervaloMin: 30 }).picoPorContaEm24h).toBe(481);
     expect(plano({ midias: 2, contas: ['A'], contasPorMidia: [['A'], []] }).semConta).toBe(1);
   });
 });

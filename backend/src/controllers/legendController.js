@@ -44,8 +44,8 @@ exports.deleteLegend = async (req, res) => {
 
 exports.getRandomLegend = async (req, res) => {
   const [legenda] = await sql`
-    select * from legends where is_active and usuario_id = ${req.user.id}
-    ${req.query.category ? sql`and category = ${String(req.query.category)}` : sql``}
+    select * from legends where is_active and usuario_id = ${req.user.id} and text ~ '[^[:space:]]'
+    ${req.query.category ? sql`and coalesce(nullif(trim(category), ''), 'Geral') = ${String(req.query.category).trim()}` : sql``}
     order by random() limit 1`;
   if (!legenda) return res.status(404).json({ error: 'Nenhuma legenda encontrada' });
   res.json(legenda);

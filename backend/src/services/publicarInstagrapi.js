@@ -24,8 +24,10 @@ const accounts = require('../repos/accounts');
 const instagrapi = require('./instagrapiAPI');
 const { midiaLocal } = require('./publicar');
 const { jpegParaInstagram, isVideo, convertToReelFormat } = require('./videoProcessor');
-const { resolverLegenda } = require('./variarLegenda');
-const { limitarHashtags } = require('./limiteDeHashtags');
+const { legendaDaConta } = require('./variarLegenda');
+const { filtroDaMarca } = require('./marcaDagua');
+const { marcaDaConta } = require('./logoDoUsuario');
+const { prepararParaConta } = require('./midiaPorConta');
 
 const RAIZ_UPLOADS = path.resolve(__dirname, '../../uploads');
 
@@ -76,12 +78,18 @@ async function tratarErro(conta, err, acao) {
   throw Object.assign(new Error(msg || err?.message || `Não foi possível ${acao} (instagrapi)`), { code: err?.code });
 }
 
-/** O vídeo preparado como Reel, metadados limpos — mesmo pipeline do caminho oficial. */
-async function videoDoReel(post, gerados) {
-  // 'high', não 'max': ver o comentário equivalente em publicar.js (reel()).
-  const video = await convertToReelFormat(absoluto(post.media), { limparMetadados: true, quality: 'high' });
-  gerados.push(video);
-  return absoluto(video);
+/** O vídeo no formato de Reel, metadados limpos e com o logo do envio — como no caminho oficial. */
+async function videoPreparado(media, marcaDagua, conta) {
+  const marca = filtroDaMarca(marcaDagua, conta.username);
+  return convertToReelFormat(absoluto(media), { limparMetadados: true, quality: 'high', ...(marca ? { marcaDagua: marca } : {}) });
+}
+
+/** A foto com o logo do envio, quando houver. */
+async function fotoDaConta(post, conta, gerados) {
+  if (!post.marcaDagua) return post.media;
+  const midia = await prepararParaConta(post, conta);
+  if (midia.proprio) gerados.push(midia.caminho);
+  return midia.caminho;
 }
 
 async function reel(conta, post, legenda, gerados) {
@@ -96,7 +104,8 @@ async function reel(conta, post, legenda, gerados) {
       capaAbs = absoluto(capa);
     } catch { /* capa é só um enfeite — sem ela, publica mesmo assim */ }
   }
-  const videoAbs = await videoDoReel(post, gerados);
+  const videoAbs = absoluto(await videoPreparado(post.media, post.marcaDagua, conta));
+  gerados.push(videoAbs);
   await garantirSessao(conta);
   try {
     const r = await instagrapi.publicarReel(conta.id, videoAbs, legenda, capaAbs);
@@ -108,7 +117,7 @@ async function reel(conta, post, legenda, gerados) {
 }
 
 async function imagem(conta, post, legenda, gerados) {
-  const jpeg = await jpegParaInstagram(absoluto(post.media), 'feed', { limparMetadados: true });
+  const jpeg = await jpegParaInstagram(absoluto(await fotoDaConta(post, conta, gerados)), 'feed', { limparMetadados: true });
   gerados.push(jpeg);
   await garantirSessao(conta);
   try {
@@ -130,8 +139,8 @@ async function story(conta, s, gerados) {
     if (r.queimado) { arquivo = r.caminho; gerados.push(arquivo); }
   }
   const preparado = isVideo(arquivo)
-    ? await convertToReelFormat(absoluto(arquivo), { limparMetadados: true, quality: 'high' })
-    : await jpegParaInstagram(absoluto(arquivo), 'story', { limparMetadados: true });
+    ? await videoPreparado(arquivo, s.marcaDagua, conta)
+    : await jpegParaInstagram(absoluto(await fotoDaConta({ id: s.id || arquivo, media: arquivo, marcaDagua: s.marcaDagua }, conta, gerados)), 'story', { limparMetadados: true });
   gerados.push(preparado);
   await garantirSessao(conta);
   try {
@@ -147,7 +156,8 @@ async function story(conta, s, gerados) {
  * Publica o post nesta conta.
  * @returns {Promise<{mediaId: string|null, permalink: string|null}>}
  */
-async function publicar(conta, post) {
+async function publicar(conta, original) {
+  const post = { ...original, marcaDagua: await marcaDaConta(original.marcaDagua, conta.usuarioId) };
   const local = String(post.media || '');
   if (local && !/^https?:\/\//i.test(local) && !fs.existsSync(absoluto(local))) {
     throw Object.assign(new Error('O arquivo desta mídia foi apagado do servidor (Biblioteca) antes de esta conta publicar — envie de novo'), { code: 'MIDIA_APAGADA' });
@@ -155,9 +165,9 @@ async function publicar(conta, post) {
   const gerados = [];
   try {
     const tipo = post.postType || 'reel';
-    if (tipo === 'story') return await story(conta, { media: post.media, id: post.id, textoLivre: post.textoLivre }, gerados);
+    if (tipo === 'story') return await story(conta, { media: post.media, id: post.id, textoLivre: post.textoLivre, marcaDagua: post.marcaDagua }, gerados);
 
-    const { legenda, total, cortadas } = limitarHashtags(resolverLegenda(post.caption || '', `${post.id}:${conta.id}`));
+    const { legenda, total, cortadas } = legendaDaConta(post, conta);
     console.log(`📝 [Publicar/senha] @${conta.username} — legenda: ${legenda.length} caracteres, ${total} hashtag(s)${cortadas ? ` (${cortadas} cortada(s))` : ''}`);
     const r = isVideo(post.media)
       ? await reel(conta, post, legenda, gerados)

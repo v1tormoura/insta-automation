@@ -67,7 +67,7 @@ function projetar(job, contas, { maisRodadas, agora = Date.now() } = {}) {
         contas: contas.filter(c => porConta.get(String(c.id))?.includes(media)),
       });
     }
-    quando += duracaoDaRodada(porConta, job) + Math.max(1, job.intervalMinutes || 0) * MINUTO;
+    quando += Math.max(duracaoDaRodada(porConta, job) + MINUTO, (job.intervalMinutes || 0) * MINUTO);
   }
   return itens;
 }

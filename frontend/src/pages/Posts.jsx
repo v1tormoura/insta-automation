@@ -22,6 +22,9 @@ import { EsqueletoLista } from '../components/Estados';
 import { rodar, useTarefa, consumir } from '../services/tarefas';
 import ConfiguracoesDeEnvio from '../components/envio/ConfiguracoesDeEnvio';
 import { contasPorMidiaParaEnvio, contasDeCadaMidia } from '../services/planoDeEnvio';
+import { VARIAVEIS, mudaPorConta, previaDaLegenda } from '../services/previaDeLegenda';
+import { soContasQueExistem, soPreferencias } from '../services/rascunhoDoPostar';
+import ConfirmModal from '../components/ConfirmModal';
 import { Button, Checkbox, Pagination, Select } from '../design/components';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:3000';
@@ -153,27 +156,6 @@ function MediaCard({ file, index, onRemove }) {
       </div>
     </div>
   );
-}
-
-/* ── Prévia da variação de legenda (spintax) ──────────────────────────────
-   Espelha backend/services/variarLegenda.js: só grupos COM `|` são escolha
-   (`{data}`, uma variável, fica intacta). A prévia é ilustrativa — no publish a
-   semente é post+conta e aqui é só a conta, mas a propriedade que importa (cada
-   conta uma combinação FIXA e DIFERENTE) é a mesma. */
-function _temVariacao(tpl) {
-  return /\{[^{}]*\|[^{}]*\}/.test(String(tpl || ''));
-}
-function _previewLegenda(tpl, seed) {
-  const texto = String(tpl == null ? '' : tpl);
-  if (texto.indexOf('{') === -1) return texto;
-  let h = 0;
-  for (const c of String(seed)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  let k = 0;
-  return texto.replace(/\{([^{}]*\|[^{}]*)\}/g, (_todo, corpo) => {
-    const opcoes = corpo.split('|');
-    const idx = (h + k * 2654435761) >>> 0; k += 1;
-    return opcoes[idx % opcoes.length].trim();
-  });
 }
 
 export default function Posts() {
@@ -338,7 +320,7 @@ export default function Posts() {
   /* A biblioteca, do jeito que o sorteio a vê: só ativas, agrupadas por
      categoria. É o que o bloco "sortear a cada post" mostra — o mesmo filtro
      que o worker aplica (`isActive`, e `category` quando escolhida). */
-  const legendasAtivas = legends.filter(l => l.isActive !== false);
+  const legendasAtivas = legends.filter(l => l.isActive !== false && String(l.text || '').trim());
   const categoriasDeLegenda = [...legendasAtivas.reduce((m, l) => {
     const nome = (l.category || 'Geral').trim() || 'Geral';
     m.set(nome, (m.get(nome) || 0) + 1);
@@ -347,6 +329,10 @@ export default function Posts() {
   const legendasNoSorteio = legendaAleatoria.categoria
     ? legendasAtivas.filter(l => ((l.category || 'Geral').trim() || 'Geral') === legendaAleatoria.categoria).length
     : legendasAtivas.length;
+
+  const [confirmarSemLegenda, setConfirmarSemLegenda] = useState(false);
+  const sorteioSemLegenda = legendaAleatoria.ativa && !legendasNoSorteio;
+  const sairiaSemLegenda = postType !== 'story' && !applyCTASuffix(caption, ctaSuffix).trim() && !(legendaAleatoria.ativa && legendasNoSorteio);
 
   const selectedCount  = selectedAccounts.length;
   const activeMediaCount = mediaSource === 'library' ? libraryMedia.length : media.length;
@@ -409,7 +395,7 @@ export default function Posts() {
        as outras. */
     const [postsR, accountsR, legendsR] = await Promise.allSettled([
       api.get(`/posts?page=${targetPage}&limit=20`),
-      api.get('/accounts?limit=200'),
+      api.get('/accounts?limit=500'),
       api.get('/legends'),
     ]);
     if (postsR.status === 'fulfilled') {
@@ -417,7 +403,9 @@ export default function Posts() {
       setPostPagination(postsR.value.data.pagination || null);
     }
     if (accountsR.status === 'fulfilled') {
-      setAccounts(accountsR.value.data.accounts || []);
+      const { accounts: lista = [], pagination } = accountsR.value.data;
+      setAccounts(lista);
+      if (!pagination || pagination.total <= lista.length) setSelectedAccounts(ids => soContasQueExistem(ids, lista));
     } else {
       console.warn('[Posts] falha ao carregar contas:', accountsR.reason?.message);
     }
@@ -428,8 +416,10 @@ export default function Posts() {
   }
 
   function goToPostPage(p) { setPostPage(p); load(p); }
-  useServerEvents(['posts', 'accounts'], load);
-  useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- roda só quando estes mudam, de propósito
+  const recarregar = useRef(load);
+  recarregar.current = load;
+  useServerEvents(['posts', 'accounts'], () => load());
+  useEffect(() => { recarregar.current(); const t = setInterval(() => recarregar.current(), 30000); return () => clearInterval(t); }, []);
 
   async function retryPost(id) {
     try { setRetryingId(id); await api.post(`/posts/${id}/retry`); showToast('success', 'Reprocessando', 'Post adicionado à fila novamente.'); load(); }
@@ -459,11 +449,12 @@ export default function Posts() {
     if (files.length) setMedia(prev => [...prev, ...files]);
   }
 
-  async function createPost(e) {
-    e.preventDefault();
+  async function createPost(e, { semLegenda = false } = {}) {
+    e?.preventDefault();
     const hasMedia = mediaSource === 'library' ? libraryMedia.length > 0 : media.length > 0;
     if (!hasMedia) return showToast('warning', 'Atenção', 'Selecione pelo menos uma mídia');
     if (!selectedAccounts.length) return showToast('warning', 'Atenção', 'Selecione uma conta');
+    if (sairiaSemLegenda && !semLegenda) return setConfirmarSemLegenda(true);
     /* Envio grande: sobe em lotes temporários e associa os arquivos ao envio. */
     const passaDoLimite = mediaSource !== 'library'
       && media.reduce((s, f) => s + f.size, 0) + (cover?.size || 0) > LIMITE_POR_ENVIO;
@@ -548,8 +539,8 @@ export default function Posts() {
       await api.post('/posts', form, {
         onUploadProgress: e => { if (!passaDoLimite && e.total) progresso({ pct: Math.min(99, Math.round((e.loaded / e.total) * 100)), etapa: 'Subindo os arquivos' }); },
       });
-      // Concluído: o rascunho sai já — se a tela não estiver aberta, ela volta limpa.
-      try { localStorage.removeItem(DRAFT_POSTS_KEY); } catch { /* segue */ }
+      // Concluído: o que era deste envio sai do rascunho já — se a tela não estiver aberta, ela volta limpa.
+      try { localStorage.setItem(DRAFT_POSTS_KEY, JSON.stringify(soPreferencias(JSON.parse(localStorage.getItem(DRAFT_POSTS_KEY) || '{}')))); } catch { /* segue */ }
       return { mensagem: mensagemDoFim, dados: { detalhe: detalheDoFim } };
     }).catch(() => { /* o erro chega pela tarefa (efeito abaixo) */ });
   }
@@ -631,6 +622,13 @@ export default function Posts() {
   return (
     <>
       <Toast toast={toast} onClose={() => setToast(null)} />
+      <ConfirmModal open={confirmarSemLegenda} tone="primary" title="Publicar sem legenda?"
+        message={sorteioSemLegenda
+          ? `O sorteio está ligado, mas não há nenhuma legenda ativa${legendaAleatoria.categoria ? ` em ${legendaAleatoria.categoria}` : ' na biblioteca'}, e a caixa de legenda está vazia.`
+          : 'A caixa de legenda está vazia. Depois de publicado, só dá para colocar a legenda pelo app do Instagram.'}
+        confirmLabel="Publicar sem legenda" cancelLabel="Voltar e escrever"
+        onCancel={() => setConfirmarSemLegenda(false)}
+        onConfirm={() => { setConfirmarSemLegenda(false); createPost(null, { semLegenda: true }); }} />
 
       <PageShell
         icon={pageIcon}
@@ -857,7 +855,7 @@ export default function Posts() {
 
                     Só aparecem com duas ou mais mídias: com uma, ordem não é
                     uma pergunta. */}
-                {activeMediaCount > 1 && (
+                {(activeMediaCount > 1 || loopInfinito) && (
                   <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--mf-border)' }}>
                     <label style={{ fontSize: 'var(--mf-t-micro)', fontWeight: 700, color: 'var(--mf-text-3)', letterSpacing: .5, textTransform: 'uppercase', display: 'block', marginBottom: 7 }}>
                       Ordem de postagem
@@ -928,7 +926,7 @@ export default function Posts() {
                   placeholder="Legenda — #hashtags e {variáveis} funcionam"
                   value={caption} maxLength={2200} onChange={e => setCaption(e.target.value)} rows={4} />
                 <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', marginTop: 4, fontFamily: 'var(--mf-mono)' }}>
-                  Variáveis: {'{data}'} {'{hora}'} {'{username}'} {'{nome}'} {'{cidade}'}
+                  Variáveis: {VARIAVEIS.join(' ')}
                 </div>
                 {(() => {
                   /* O Instagram aceita até 5 hashtags por post; acima disso a Meta
@@ -975,7 +973,7 @@ export default function Posts() {
                         <>Cada post recebe uma das <strong style={{ color: 'var(--mf-text-2)' }}>{legendasNoSorteio}</strong> legendas{legendaAleatoria.categoria ? <> de <strong style={{ color: 'var(--mf-text-2)' }}>{legendaAleatoria.categoria}</strong></> : ''}, sem repetir em sequência. Variáveis, <code style={{ fontFamily: 'var(--mf-mono)', color: 'var(--mf-mod-publicar)' }}>{'{a|b}'}</code> e o sufixo continuam valendo. O texto acima só entra se a biblioteca ficar vazia.</>
                       ) : (
                         <span style={{ color: 'var(--mf-warning-500)' }}>
-                          Nenhuma legenda ativa{legendaAleatoria.categoria ? ` em ${legendaAleatoria.categoria}` : ' na biblioteca'} — o envio sairia com o texto acima.{' '}
+                          Nenhuma legenda ativa{legendaAleatoria.categoria ? ` em ${legendaAleatoria.categoria}` : ' na biblioteca'} — {caption.trim() ? 'o envio sairia com o texto acima.' : 'o envio sairia sem legenda.'}{' '}
                           <button type="button" onClick={() => navigate('/legends')} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--mf-mod-publicar)', cursor: 'pointer', fontSize: 'inherit', fontWeight: 700 }}>Cadastrar legendas →</button>
                         </span>
                       )}
@@ -997,7 +995,7 @@ export default function Posts() {
                   <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', lineHeight: 1.65 }}>
                     Escreva opções entre chaves separadas por <code style={{ fontFamily: 'var(--mf-mono)', color: 'var(--mf-mod-publicar)' }}>|</code>: <code style={{ fontFamily: 'var(--mf-mono)', color: 'var(--mf-text-2)' }}>{'{Bom dia|Oi|E aí}'} pessoal</code>. Cada conta recebe uma combinação fixa e diferente — evita a mesma legenda idêntica em todas.
                   </div>
-                  {_temVariacao(applyCTASuffix(caption, ctaSuffix)) && selectedCount > 0 && (
+                  {mudaPorConta(applyCTASuffix(caption, ctaSuffix)) && selectedCount > 0 && (
                     <div style={{ marginTop: 8, border: '1px solid var(--mf-border)', borderRadius: 'var(--mf-r-sm)', overflow: 'hidden' }}>
                       <div style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 700, letterSpacing: .5, textTransform: 'uppercase', color: 'var(--mf-text-3)', padding: '7px 10px', background: 'var(--mf-surface-2)', borderBottom: '1px solid var(--mf-border)' }}>
                         Prévia por conta
@@ -1006,7 +1004,7 @@ export default function Posts() {
                         <div key={a.id} style={{ padding: '8px 10px', borderBottom: '1px solid var(--mf-border-subtle)' }}>
                           <div style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 700, color: 'var(--mf-mod-publicar)', fontFamily: 'var(--mf-mono)' }}>@{a.username}</div>
                           <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-2)', lineHeight: 1.5, marginTop: 2, whiteSpace: 'pre-wrap' }}>
-                            {_previewLegenda(applyCTASuffix(caption, ctaSuffix), a.username)}
+                            {previaDaLegenda(applyCTASuffix(caption, ctaSuffix), a)}
                           </div>
                         </div>
                       ))}

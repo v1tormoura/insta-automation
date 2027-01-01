@@ -68,4 +68,16 @@ function temVariacao(template) {
   return new RegExp(GRUPO_SRC).test(String(template || ''));
 }
 
-module.exports = { resolverLegenda, temVariacao };
+/**
+ * A legenda como ela vai para esta conta: opções `{a|b}` e variáveis
+ * (`{username}`, `{nome}`, `{data}`, `{hora}`) resolvidas, no teto de hashtags.
+ * @returns {{ legenda: string, total: number, cortadas: number }}
+ */
+function legendaDaConta(post, conta) {
+  const { montarMensagem } = require('./comentarioDoPost');
+  const { limitarHashtags } = require('./limiteDeHashtags');
+  const texto = resolverLegenda(post.caption || '', `${post.id}:${conta.id}`);
+  return limitarHashtags(texto.includes('{') ? montarMensagem(texto, { username: conta.username, nome: conta.name }) : texto);
+}
+
+module.exports = { resolverLegenda, temVariacao, legendaDaConta };

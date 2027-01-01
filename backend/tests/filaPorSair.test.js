@@ -58,9 +58,10 @@ describe('a projeção das rodadas que faltam', () => {
     expect(itens.map(i => [i.media, i.formato, hora(i.quando), i.contas.length])).toEqual([['2.jpg', 'post', '10:20', 2], ['3.mp4', 'reel', '10:50', 2]]);
   });
 
-  test('o intervalo entre contas empurra a rodada seguinte', () => {
-    const itens = projetar({ ...job, intervaloEntreContas: 15 }, contas, { agora });
-    expect(itens.map(i => hora(i.quando))).toEqual(['10:00', '10:45', '11:30']);
+  test('as rodadas contam de começo a começo; só a que passa do intervalo empurra a seguinte', () => {
+    const horas = entre => projetar({ ...job, intervaloEntreContas: entre }, contas, { agora }).map(i => hora(i.quando));
+    expect(horas(15)).toEqual(['10:00', '10:30', '11:00']);
+    expect(horas(40)).toEqual(['10:00', '10:41', '11:22']);
   });
 
   test('com distribuição, cada mídia só tem as contas dela', () => {

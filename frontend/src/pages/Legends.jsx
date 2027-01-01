@@ -7,6 +7,7 @@ import AiCaptionModal from '../components/AiCaptionModal';
 import { EsqueletoGrade } from '../components/Estados';
 import { Vazio } from '../components/Estados';
 import { Button, Pagination, Select } from '../design/components';
+import { VARIAVEIS } from '../services/previaDeLegenda';
 import './Legends.css';
 
 /**
@@ -66,7 +67,6 @@ const Svg = ({ k, s = 14 }) => (
 
 /* As variáveis que o publicador sabe resolver (templateResolver.js). A lista
    vive aqui só como rótulo — quem substitui é o backend, na hora de publicar. */
-const VARIAVEIS = ['{username}', '{nome}', '{data}', '{hora}', '{cidade}'];
 
 function quandoCurto(iso) {
   if (!iso) return '';

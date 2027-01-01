@@ -64,7 +64,7 @@ export function porConta(contasPorMidia) {
  * @param {string[]} p.contas          ids, na ordem
  * @param {string[][]} p.contasPorMidia
  * @param {number} p.porRodada
- * @param {number} p.intervaloMin      entre rodadas
+ * @param {number} p.intervaloMin      do começo de uma rodada ao da seguinte
  * @param {number} p.entreContasMin    entre uma conta e a próxima na rodada
  * @param {Date|null} p.inicio         null = agora
  * @param {boolean} p.loop
@@ -130,7 +130,8 @@ export function plano({ contas, contasPorMidia, porRodada = 1, intervaloMin = 1,
         fimDaRodada = Math.max(fimDaRodada, fimMinimo + posts - 1);
       }
     }
-    fimMinimo = fimDaRodada + (rodada < rodadas - 1 ? intervaloRodadas : 0);
+    // Rodada mais longa que o intervalo: a próxima começa 1 min depois dela.
+    fimMinimo = rodada < rodadas - 1 ? Math.max(fimMinimo + intervaloRodadas, fimDaRodada + 1) : fimDaRodada;
   }
   const duracaoMin = rodadas ? fimMinimo : 0;
   const pico = Math.max(0, ...janelas.map(f => f.pico));

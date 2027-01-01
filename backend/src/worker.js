@@ -171,7 +171,7 @@ async function publicarNaConta(contaAlvo, post, { respeitarRitmo = true } = {}) 
     const postDaConta = tipo === 'story' ? post : require('./services/capaPorConta').aplicar(post, conta);
     console.log(`[Publicar] @${conta.username} — ${tipo} ${post.media}`);
     const publicarNesteProvider = conta.provider === 'instagrapi' ? publicarInstagrapi.publicar : publicar;
-    const { mediaId, permalink, semLegenda, legendaNaoVerificada, hashtagsCortadas } = await publicarNesteProvider(conta, postDaConta);
+    const { mediaId, permalink, ...resultado } = await publicarNesteProvider(conta, postDaConta);
 
     await accounts.update(conta.id, {
       postsToday: (conta.postsToday || 0) + 1, lastPostDate: new Date(), lastPostAt: new Date(),
@@ -187,7 +187,7 @@ async function publicarNaConta(contaAlvo, post, { respeitarRitmo = true } = {}) 
     broadcast('accounts', { action: 'synced' }, conta.usuarioId);
     avisos.notificarPublicado({ conta, contentType: tipo }).catch(e => console.log('[Aviso]', e.message));
     await agendarComentarioFixado(conta, post, mediaId);
-    return { ok: true, mediaId, ...(semLegenda ? { semLegenda: true } : {}), ...(legendaNaoVerificada ? { legendaNaoVerificada: true } : {}), ...(hashtagsCortadas ? { hashtagsCortadas } : {}) };
+    return { ok: true, mediaId, ...resultado };
   } catch (err) {
     console.log(`❌ [Publicar] @${conta.username}: ${err.message}`);
     const update = { isBusy: false, busySince: null, busyReason: '' };
@@ -212,6 +212,14 @@ async function publicarNaConta(contaAlvo, post, { respeitarRitmo = true } = {}) 
     avisos.notificarErro({ conta, contentType: tipo, erro: update.lastError }).catch(e => console.log('[Aviso]', e.message));
     throw err;
   }
+}
+
+/** O que dizer quando a publicação saiu mas a legenda não (ou não deu para confirmar). */
+function avisoDaLegenda(r) {
+  if (r?.legendaRecusada) return 'publicado sem a legenda: o Instagram recusou o texto na verificação dele. Coloque outra pelo app e mude a dos próximos envios.';
+  if (r?.semLegenda) return 'publicado, mas a legenda não apareceu na conferência. Confira no Instagram.';
+  if (r?.legendaNaoVerificada) return 'publicado, mas não deu para confirmar a legenda. Confira no Instagram.';
+  return '';
 }
 
 // ── Envios (Postar e Loop) ───────────────────────────────────────────────────
@@ -368,7 +376,7 @@ async function processarRodada({ jobId }) {
   }
   const disponiveis = vereditos.filter(v => v.ritmo.pode).map(v => v.conta);
 
-  // O intervalo pedido, exato (como o planner do Publicador).
+  const inicioDaRodada = relogio.agora();
   const intervaloDoJob = () => Math.max(PISO_INTERVALO_MS, (job.intervalMinutes || 0) * 60_000);
 
   /* Uma espera de cota/janela tem hora para tentar de novo. Verificação do
@@ -399,11 +407,14 @@ async function processarRodada({ jobId }) {
   const sorteio = await require('./services/legendaAleatoria').sortearParaRodada(job, plano.distintas.length)
     .catch(e => { console.log(`[Envio] sorteio de legenda falhou: ${e.message}`); return null; });
 
+  const semLegendaNoSorteio = sorteio?.vazia && !String(job.caption || '').trim();
+  const avisoDoSorteio = `legenda: nenhuma legenda ativa${sorteio?.categoria ? ` em "${sorteio.categoria}"` : ' na biblioteca'} para sortear, e a caixa de legenda estava vazia`;
+
   const preparadas = [];
   for (const [i, media] of plano.distintas.entries()) {
     try {
       const post = await postDaRodada(job, media, rodada, sorteio?.legendas?.[i]?.texto, contasDaMidia(media));
-      preparadas.push({ media, post, sucessos: 0, sucessoIds: [], erros: [], avisos: [] });
+      preparadas.push({ media, post, sucessos: 0, sucessoIds: [], erros: [], avisos: semLegendaNoSorteio ? [avisoDoSorteio] : [] });
     } catch (err) {
       console.log(`⚠️ [Envio] "${job.name}" — preparo de ${media} falhou: ${err.message}`);
     }
@@ -453,8 +464,8 @@ async function processarRodada({ jobId }) {
       try {
         const r = await publicarNaConta(conta, preparada.post);
         preparada.sucessos++; preparada.sucessoIds.push(String(conta.id)); sucessos++;
-        if (r?.legendaNaoVerificada) preparada.avisos.push(`@${conta.username}: publicado, mas a legenda não pôde ser confirmada na Meta. Confira o Reel no Instagram.`);
-        if (r?.semLegenda) preparada.avisos.push(`@${conta.username}: publicado sem legenda confirmada pela Meta. Confira o Reel no Instagram.`);
+        const aviso = avisoDaLegenda(r);
+        if (aviso) preparada.avisos.push(`@${conta.username}: ${aviso}`);
         if (r?.hashtagsCortadas && !preparada.avisos.some(x => x.startsWith('hashtags:'))) {
           preparada.avisos.push(`hashtags: ${r.hashtagsCortadas} retirada(s) da legenda — o Instagram aceita até 5 por post`);
         }
@@ -542,7 +553,10 @@ async function processarRodada({ jobId }) {
   const atual = await jobs.findById(job.id);
   if (!atual || ['paused', 'cancelled'].includes(atual.status)) return;
 
-  const espera = intervaloDoJob();
+  /* De começo a começo: "a cada 30 min" é uma publicação às 10:00 e outra às
+     10:30, não 30 min depois de a última conta terminar. Rodada mais longa que
+     o intervalo: a próxima sai 1 min depois dela. */
+  const espera = Math.max(PISO_INTERVALO_MS, inicioDaRodada + intervaloDoJob() - relogio.agora());
   const cicloDoLoop = job.type === 'loop' && proxima >= rodadasDoEnvio;
   await jobs.update(job.id, {
     status: 'waiting_interval', nextRoundAt: new Date(Date.now() + espera),
@@ -572,9 +586,8 @@ async function processarPost({ postId }) {
     try {
       const resultado = await publicarNaConta(conta, post);
       ok++;
-      if (resultado.semLegenda || resultado.legendaNaoVerificada) {
-        avisosDaLegenda.push(`@${conta.username}: publicado sem legenda confirmada pela Meta. Confira no Instagram.`);
-      }
+      const aviso = avisoDaLegenda(resultado);
+      if (aviso) avisosDaLegenda.push(`@${conta.username}: ${aviso}`);
     }
     catch (err) {
       if (err?.code === 'RHYTHM_WAIT') {
