@@ -3,6 +3,8 @@ import { RefreshCw, Send, Flame, ExternalLink, Layers3, ImagePlus } from 'lucide
 import PageShell from '../components/PageShell';
 import api from '../services/api';
 import { useServerEvents } from '../services/useServerEvents';
+import { carregarContas } from '../services/gruposDeContas';
+import AccountPicker from '../components/AccountPicker';
 import { EsqueletoGrade } from '../components/Estados';
 import { Button, Checkbox, Dialog, Progress, Select } from '../design/components';
 
@@ -30,7 +32,7 @@ function mediaLabel(type) {
 
 /* ── PostCard ── */
 
-function RepublishModal({ ins, onClose, accounts }) {
+function RepublishModal({ ins, onClose, accounts, grupos }) {
   const [selectedAccounts, setSelectedAccounts] = useState([]);
   const [postType, setPostType]   = useState(ins.mediaType === 'IMAGE' ? 'post' : 'reel');
   const [interval, setInterval]   = useState('3');
@@ -56,10 +58,6 @@ function RepublishModal({ ins, onClose, accounts }) {
   useEffect(() => {
     api.get('/legends').then(r => setLegends(r.data || [])).catch(() => {});
   }, []);
-
-  const toggle    = id => setSelectedAccounts(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
-  const selectAll = () => setSelectedAccounts(accounts.map(a => a.id));
-  const clearAll  = () => setSelectedAccounts([]);
 
   const onCoverChange = e => {
     const file = e.target.files?.[0];
@@ -138,7 +136,7 @@ function RepublishModal({ ins, onClose, accounts }) {
             </div>
           </div>
           <div style={{ padding:'16px 24px', display:'flex', flexDirection:'column', gap:16 }}>
-            <AccountSelector accounts={accounts} selectedAccounts={selectedAccounts} onToggle={toggle} onSelectAll={selectAll} onClearAll={clearAll} sourceId={ins.accountId} />
+            <AccountPicker accounts={accounts} grupos={grupos} selected={selectedAccounts} onChange={setSelectedAccounts} />
 
             {/* Legenda */}
             <div>
@@ -222,7 +220,7 @@ function MiniaturaSelecionada({ ins, i }) {
   );
 }
 
-function BulkRepublishModal({ insArray, onClose, accounts }) {
+function BulkRepublishModal({ insArray, onClose, accounts, grupos }) {
   const [selectedAccounts, setSelectedAccounts] = useState([]);
   const [postType, setPostType]   = useState('reel');
   const [interval, setInterval]   = useState('3');
@@ -245,10 +243,6 @@ function BulkRepublishModal({ insArray, onClose, accounts }) {
   useEffect(() => {
     api.get('/legends').then(r => setLegends(r.data || [])).catch(() => {});
   }, []);
-
-  const toggle    = id => setSelectedAccounts(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
-  const selectAll = () => setSelectedAccounts(accounts.map(a => a.id));
-  const clearAll  = () => setSelectedAccounts([]);
 
   const onCoverChange = e => {
     const file = e.target.files?.[0];
@@ -339,7 +333,7 @@ function BulkRepublishModal({ insArray, onClose, accounts }) {
 
           {/* Right: settings */}
           <div style={{ padding:'16px 24px', display:'flex', flexDirection:'column', gap:16, maxHeight:520, overflowY:'auto' }}>
-            <AccountSelector accounts={accounts} selectedAccounts={selectedAccounts} onToggle={toggle} onSelectAll={selectAll} onClearAll={clearAll} />
+            <AccountPicker accounts={accounts} grupos={grupos} selected={selectedAccounts} onChange={setSelectedAccounts} />
             <PostSettings postType={postType} setPostType={setPostType} interval={interval} setInterval={setInterval} />
 
             {/* Caption mode */}
@@ -418,39 +412,6 @@ function BulkRepublishModal({ insArray, onClose, accounts }) {
 }
 
 /* ── Shared form sub-components ── */
-function AccountSelector({ accounts, selectedAccounts, onToggle, onSelectAll, onClearAll, sourceId }) {
-  return (
-    <div>
-      <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:8 }}>
-        <span style={{ fontSize: 'var(--mf-t-xs)', fontWeight:600, color:'var(--mf-text-2)' }}>Contas de destino ({selectedAccounts.length}/{accounts.length})</span>
-        <div style={{ display:'flex', gap:8 }}>
-          <button onClick={onSelectAll} style={{ fontSize: 'var(--mf-t-micro)', color:'var(--mf-mod, var(--mf-accent-500))', background:'none', border:'none', cursor:'pointer', padding:0 }}>Todas</button>
-          <span style={{ color:'var(--mf-border-strong)' }}>·</span>
-          <button onClick={onClearAll}  style={{ fontSize: 'var(--mf-t-micro)', color:'var(--mf-text-3)', background:'none', border:'none', cursor:'pointer', padding:0 }}>Limpar</button>
-        </div>
-      </div>
-      <div style={{ maxHeight:140, overflowY:'auto', display:'flex', flexDirection:'column', gap:4 }}>
-        {accounts.map(acc => {
-          const isCreator = acc.id === sourceId || acc.igUserId === sourceId;
-          const checked   = selectedAccounts.includes(acc.id);
-          return (
-            <label key={acc.id} style={{ display:'flex', alignItems:'center', gap:10, padding:'4px 8px', borderRadius: 'var(--mf-r-sm)', cursor:'pointer', background: checked?'color-mix(in oklch, var(--mf-mod-contas) 8%, transparent)':'transparent', border:`1px solid ${checked?'color-mix(in oklch, var(--mf-mod-contas) 25%, transparent)':'transparent'}` }}>
-              <Checkbox checked={checked} onChange={() => onToggle(acc.id)} />
-              {acc.avatar
-                ? <img src={proxyImg(acc.avatar)} alt="" style={{ width:26, height:26, borderRadius: 'var(--mf-r-full)', objectFit:'cover', flexShrink:0 }} />
-                : <span style={{ width:26, height:26, borderRadius: 'var(--mf-r-full)', background:'color-mix(in oklch, var(--mf-mod-contas) 20%, transparent)', color:'var(--mf-mod, var(--mf-accent-500))', fontSize: 'var(--mf-t-nano)', fontWeight:700, display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>{acc.username?.slice(0,2).toUpperCase()}</span>
-              }
-              <span style={{ fontSize: 'var(--mf-t-xs)', color:'var(--mf-text)', flex:1 }}>@{acc.username}</span>
-              {isCreator && <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight:700, color:'var(--mf-text-3)', letterSpacing:'.06em', background:'color-mix(in oklch, var(--mf-border-strong) 50%, transparent)', padding:'2px 4px', borderRadius: 'var(--mf-r-xs)' }}>CREATOR</span>}
-            </label>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-
 function PostSettings({ postType, setPostType, interval, setInterval }) {
   return (
     <div className="g3" style={{ gap:12 }}>
@@ -531,6 +492,7 @@ export default function TopPosts() {
   const [lastSync, setLastSync] = useState(null);
   const [carregou, setCarregou] = useState(false);
   const [accounts, setAccounts] = useState([]);
+  const [grupos, setGrupos] = useState([]);
 
   const [period, setPeriod] = useState('30d');
   const [tipo, setTipo] = useState('all');
@@ -558,8 +520,8 @@ export default function TopPosts() {
   const loadRef = useRef(load);
   useEffect(() => { loadRef.current = load; load(); }, [load]);
   useEffect(() => {
-    api.get('/accounts?limit=200')
-      .then(r => setAccounts((r.data.accounts || []).filter(a => a.healthStatus !== 'banida')))
+    carregarContas()
+      .then(({ contas, grupos: meusGrupos }) => { setAccounts(contas.filter(a => a.healthStatus !== 'banida')); setGrupos(meusGrupos); })
       .catch(() => {});
     const t = setInterval(() => loadRef.current?.(), 60_000);
     return () => clearInterval(t);
@@ -746,10 +708,10 @@ export default function TopPosts() {
       )}
 
       {republishIns && (
-        <RepublishModal ins={republishIns} accounts={accounts} onClose={() => setRepublishIns(null)} />
+        <RepublishModal ins={republishIns} accounts={accounts} grupos={grupos} onClose={() => setRepublishIns(null)} />
       )}
       {bulkRepublish && (
-        <BulkRepublishModal insArray={bulkRepublish} accounts={accounts} onClose={() => { setBulkRepublish(null); sairDaSelecao(); }} />
+        <BulkRepublishModal insArray={bulkRepublish} accounts={accounts} grupos={grupos} onClose={() => { setBulkRepublish(null); sairDaSelecao(); }} />
       )}
     </PageShell>
   );

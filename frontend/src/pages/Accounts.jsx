@@ -1,6 +1,7 @@
-import { useEffect, useState, useRef } from 'react';
+import { Fragment, useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { ChevronDown, FolderInput, FolderPlus } from 'lucide-react';
 import api from '../services/api';
 import { isAdmin } from '../services/auth';
 import { lerAviso, deveAnunciar, chaveDoArroba } from './janelaDeAutorizacao';
@@ -16,7 +17,11 @@ import ConectarPeloBM from '../components/ConectarPeloBM';
 import ConectarComSenha from '../components/ConectarComSenha';
 import PageShell from '../components/PageShell';
 import { EsqueletoLista } from '../components/Estados';
-import { Button, Dialog, Select, TextField } from '../design/components';
+import { Button, Dialog, DropdownMenu, Pagination, Select, TextField } from '../design/components';
+import BarraDeGrupos from '../components/contas/BarraDeGrupos';
+import EditarGrupo from '../components/contas/EditarGrupo';
+import { MarcaDoGrupo, SeloDeHoje } from '../components/contas/SinaisDaConta';
+import { SEM_GRUPO, TODAS, carregarContas, contasDoGrupo, porGrupo, publicouHoje, resumoDoDia } from '../services/gruposDeContas';
 import './Accounts.css';
 
 
@@ -44,6 +49,10 @@ const IcoBM = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" 
 /* Cadeado: entrar com usuário e senha. */
 const IcoSenha = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>;
 
+const CONTAS_POR_PAGINA = 60;
+const GRUPOS_CACHE_KEY = 'instaflow_grupos_cache';
+const GRUPO_ABERTO_KEY = 'contas-grupo';
+
 const PAGE_ICON = (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
@@ -66,7 +75,10 @@ export default function Accounts() {
   const [modoLista, setModoLista] = useState(() => { try { return localStorage.getItem('contas-visao') === 'lista'; } catch { return false; } });
   const trocarVisao = lista => { setModoLista(lista); try { localStorage.setItem('contas-visao', lista ? 'lista' : 'cards'); } catch { /* sem armazenamento */ } };
   const [page,           setPage]           = useState(1);
-  const [pagination,     setPagination]     = useState(null);
+  const [grupos, setGrupos] = useState(() => { try { return JSON.parse(localStorage.getItem(GRUPOS_CACHE_KEY)) || []; } catch { return []; } });
+  const [grupoEscolhido, setGrupoEscolhido] = useState(() => { try { return localStorage.getItem(GRUPO_ABERTO_KEY) || TODAS; } catch { return TODAS; } });
+  const [editando, setEditando] = useState(null); // { grupo } ou { marcadas } para um novo
+  const [grupoParaExcluir, setGrupoParaExcluir] = useState(null);
   const [oauthModal,     setOauthModal]     = useState(null);
   const [oauthWaiting,   setOauthWaiting]   = useState(false);
   const [callbackUrl,    setCallbackUrl]    = useState('');
@@ -125,12 +137,12 @@ export default function Accounts() {
     catch { return true; }
   });
 
-  async function loadAccounts(targetPage = page) {
+  async function loadAccounts() {
     try {
-      const res = await api.get(`/accounts?page=${targetPage}&limit=50`);
-      const list = Array.isArray(res.data.accounts) ? res.data.accounts : [];
-      setAccounts(list); setPagination(res.data.pagination || null);
-      localStorage.setItem(ACCOUNTS_CACHE_KEY, JSON.stringify(list));
+      const { contas, grupos: meusGrupos } = await carregarContas();
+      setAccounts(contas); setGrupos(meusGrupos);
+      localStorage.setItem(ACCOUNTS_CACHE_KEY, JSON.stringify(contas));
+      localStorage.setItem(GRUPOS_CACHE_KEY, JSON.stringify(meusGrupos));
     } catch (err) { console.log('Erro ao carregar contas:', err.message); }
     /* Só a PRIMEIRA carga mostra esqueleto. A tela recarrega sozinha a cada
        trinta segundos, e trocar a lista por blocos cinzas a cada ciclo faria
@@ -156,8 +168,6 @@ export default function Accounts() {
       showToast('success', 'Sincronizado!', 'Todas as contas foram sincronizadas.');
     } finally { setSyncing(false); }
   }
-
-  function goToPage(p) { setPage(p); loadAccounts(p); }
 
   const loadRef = useRef(null);
   loadRef.current = loadAccounts;
@@ -224,7 +234,7 @@ export default function Accounts() {
   useEffect(() => {
     loadRef.current?.();
     loadMetaApps();
-    const t = setInterval(() => loadRef.current?.(), 3000);
+    const t = setInterval(() => loadRef.current?.(), 30_000);
     return () => clearInterval(t);
   }, []);
 
@@ -244,7 +254,7 @@ export default function Accounts() {
     }
     else if (oauth === 'error') { showToast('error', 'Erro na conexão', params.get('msg') || 'Falha no OAuth'); }
     window.history.replaceState({}, '', '/accounts');
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- roda só quando estes mudam, de propósito
+  }, []);
 
   /** Reconectar/editar: pela API oficial (OAuth) ou, se foi assim que a conta entrou, com a senha. */
   function reconectar(account) {
@@ -528,6 +538,46 @@ export default function Accounts() {
     });
   }
 
+  /* ── Grupos ── */
+
+  function abrirGrupo(id) {
+    setGrupoEscolhido(id); setPage(1);
+    try { localStorage.setItem(GRUPO_ABERTO_KEY, id); } catch { /* sem armazenamento */ }
+  }
+
+  async function moverPara(ids, grupo) {
+    try {
+      await api.put('/accounts/grupo', { contas: ids, grupoId: grupo?.id || null });
+      await loadAccounts();
+      const quantas = ids.length === 1 ? '1 conta' : `${ids.length} contas`;
+      showToast('success', grupo ? `Movida${ids.length === 1 ? '' : 's'} para ${grupo.nome}` : 'Fora de grupos', quantas);
+      setSelectedIds(new Set()); setSelectMode(false);
+    } catch (err) { showToast('error', 'Não foi possível mover', err.response?.data?.error || err.message); }
+  }
+
+  async function grupoSalvo(grupo) {
+    setEditando(null); setSelectedIds(new Set()); setSelectMode(false);
+    await loadAccounts();
+    abrirGrupo(grupo.id);
+  }
+
+  async function excluirGrupo() {
+    try {
+      await api.delete(`/accounts/grupos/${grupoParaExcluir.id}`);
+      abrirGrupo(TODAS); setEditando(null);
+      await loadAccounts();
+    } catch (err) { showToast('error', 'Não foi possível excluir o grupo', err.response?.data?.error || err.message); }
+    setGrupoParaExcluir(null);
+  }
+
+  /** Os destinos do menu "mover para", a partir do grupo em que as contas estão. */
+  const destinos = (ids, atual) => [
+    ...grupos.filter(g => g.id !== atual).map(g => ({ label: g.nome, icon: <MarcaDoGrupo grupo={g}>{''}</MarcaDoGrupo>, onSelect: () => moverPara(ids, g) })),
+    ...(grupos.length && atual !== null ? [{ label: 'Tirar do grupo', onSelect: () => moverPara(ids, null) }] : []),
+    ...(grupos.length ? [{ separator: true }] : []),
+    { label: 'Novo grupo…', icon: <FolderPlus size={14} />, onSelect: () => setEditando({ marcadas: ids }) },
+  ];
+
   async function bulkDelete() {
     const count = selectedIds.size;
     setBulkDeleting(true);
@@ -540,7 +590,10 @@ export default function Accounts() {
     finally { setBulkDeleting(false); }
   }
 
-  const safeAccounts    = Array.isArray(accounts) ? accounts : [];
+  const todasAsContas = Array.isArray(accounts) ? accounts : [];
+  // O grupo guardado neste navegador pode já ter sido apagado.
+  const grupoAberto = grupoEscolhido === SEM_GRUPO || grupos.some(g => g.id === grupoEscolhido) ? grupoEscolhido : TODAS;
+  const safeAccounts    = contasDoGrupo(todasAsContas, grupos.length ? grupoAberto : TODAS);
   const totalFollowers  = safeAccounts.reduce((s, a) => s + Number(a.followers  || 0), 0);
   const totalPosts      = safeAccounts.reduce((s, a) => s + Number(a.postsCount || 0), 0);
   const activeAccounts  = safeAccounts.filter(a => !a.healthStatus || a.healthStatus === 'ativa').length;
@@ -549,6 +602,8 @@ export default function Accounts() {
   const countBy = s => safeAccounts.filter(a => a.healthStatus === s).length;
   const FILTERS = [
     { key: 'all',         label: 'Todas',          count: safeAccounts.length },
+    { key: 'hoje',        label: 'Publicaram hoje', count: safeAccounts.filter(publicouHoje).length },
+    { key: 'faltam',      label: 'Faltam hoje',     count: safeAccounts.filter(a => !publicouHoje(a)).length },
     { key: 'active',      label: 'Ativas',          count: activeAccounts },
     { key: 'restricted',  label: 'Em verificação',  count: countBy('restrita') },
     { key: 'token',       label: 'Token inválido',  count: countBy('token_invalido') },
@@ -561,6 +616,8 @@ export default function Accounts() {
     const q = search.toLowerCase();
     const match = acc.username?.toLowerCase().includes(q) || acc.name?.toLowerCase().includes(q);
     if (!match) return false;
+    if (filter === 'hoje')       return publicouHoje(acc);
+    if (filter === 'faltam')     return !publicouHoje(acc);
     if (filter === 'active')     return !acc.healthStatus || acc.healthStatus === 'ativa';
     if (filter === 'restricted') return acc.healthStatus === 'restrita';
     if (filter === 'token')      return acc.healthStatus === 'token_invalido';
@@ -569,6 +626,26 @@ export default function Accounts() {
     if (filter === 'offline')    return !acc.hasApiToken;
     return true;
   });
+
+  /* Em "Todas", as contas vêm separadas por grupo; a página corta a lista já na ordem. */
+  const separar = grupos.length > 0 && grupoAberto === TODAS;
+  const emOrdem = separar ? porGrupo(filteredAccounts, grupos).flatMap(g => g.contas) : filteredAccounts;
+  const paginas = Math.max(1, Math.ceil(emOrdem.length / CONTAS_POR_PAGINA));
+  const pagina = Math.min(page, paginas);
+  const naPagina = emOrdem.slice((pagina - 1) * CONTAS_POR_PAGINA, pagina * CONTAS_POR_PAGINA);
+  const grupoDe = conta => grupos.find(g => g.id === conta.grupoId) || null;
+
+  function tituloDoGrupo(conta, anterior) {
+    if (!separar || (anterior && anterior.grupoId === conta.grupoId)) return null;
+    const grupo = grupoDe(conta);
+    const dia = resumoDoDia(contasDoGrupo(todasAsContas, grupo?.id || SEM_GRUPO));
+    return (
+      <h3 className="grupo-titulo">
+        <MarcaDoGrupo grupo={grupo || { nome: 'Sem grupo' }} />
+        <small>{dia.publicaram} de {dia.total} {dia.total === 1 ? 'publicou' : 'publicaram'} hoje</small>
+      </h3>
+    );
+  }
 
   function fmt(v) { return Number(v || 0).toLocaleString('pt-BR'); }
   function fmtDateCompact(d) {
@@ -583,6 +660,7 @@ export default function Accounts() {
     if (s === 'conta_pessoal')   return 'Conta pessoal';
     return 'Saudável';
   }
+  const tom = (cor, pct) => `color-mix(in oklab, ${cor} ${pct}%, transparent)`;
   function healthColor(s) {
     if (s === 'restrita')        return 'var(--mf-warning-500)';
     if (s === 'banida')          return 'var(--mf-danger-500)';
@@ -637,6 +715,18 @@ export default function Accounts() {
         message={`Tem certeza que deseja excluir ${selectedIds.size} conta(s) selecionada(s)? Esta ação não pode ser desfeita.`}
         onConfirm={bulkDelete}
         onCancel={() => setBulkDeleteModal(false)}
+      />
+      {editando && (
+        <EditarGrupo key={editando.grupo?.id || 'novo'} grupo={editando.grupo} marcadas={editando.marcadas}
+          grupos={grupos} contas={todasAsContas} aoFechar={() => setEditando(null)} aoSalvar={grupoSalvo} aoExcluir={setGrupoParaExcluir} />
+      )}
+      <ConfirmModal
+        open={!!grupoParaExcluir}
+        title={`Excluir o grupo ${grupoParaExcluir?.nome}?`}
+        message="As contas continuam no painel, só ficam sem grupo."
+        confirmLabel="Excluir grupo"
+        onConfirm={excluirGrupo}
+        onCancel={() => setGrupoParaExcluir(null)}
       />
 
       <PageShell
@@ -768,13 +858,21 @@ export default function Accounts() {
           ))}
         </div>
 
+        <BarraDeGrupos
+          contas={todasAsContas} grupos={grupos} ativo={grupos.length ? grupoAberto : TODAS}
+          aoTrocar={abrirGrupo}
+          aoCriar={() => setEditando({ marcadas: [...selectedIds] })}
+          aoEditar={grupo => setEditando({ grupo })}
+          aoPostar={contas => navigate('/posts', { state: { contas } })}
+        />
+
         {/* ── Filters + search ── */}
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:10, flexWrap:'wrap' }}>
           <div style={{ display:'flex', gap:5, flexWrap:'wrap' }}>
             {FILTERS.filter(f => f.key === 'all' || f.count > 0 || filter === f.key).map(f => {
               const active = filter === f.key;
               return (
-                <button key={f.key} onClick={() => setFilter(f.key)} style={{
+                <button key={f.key} onClick={() => { setFilter(f.key); setPage(1); }} style={{
                   fontSize: 'var(--mf-t-xs)', fontWeight:600, padding:'4px 12px', borderRadius: 'var(--mf-r-xl)', cursor:'pointer', whiteSpace:'nowrap',
                   display:'flex', alignItems:'center', gap:6, transition:'all .15s',
                   background: active ? 'color-mix(in oklch, var(--mf-mod-contas) 12%, transparent)' : 'var(--mf-border-subtle)',
@@ -818,7 +916,7 @@ export default function Accounts() {
                 style={{ background:'var(--mf-border-subtle)', border:'1px solid var(--mf-border)', borderRadius: 'var(--mf-r-md)', padding:'8px 12px 8px 32px', fontSize: 'var(--mf-t-sm)', color:'var(--mf-text)', outline:'none', width:'min(220px,100%)', minWidth:0, transition:'border-color .18s', fontFamily:'var(--font)' }}
                 placeholder="Buscar conta..."
                 value={search}
-                onChange={e => setSearch(e.target.value)}
+                onChange={e => { setSearch(e.target.value); setPage(1); }}
                 onFocus={e => e.target.style.borderColor='color-mix(in oklch, var(--mf-mod-contas) 35%, transparent)'}
                 onBlur={e => e.target.style.borderColor='var(--mf-border)'}
               />
@@ -834,14 +932,14 @@ export default function Accounts() {
             <div style={{ gridColumn: '1 / -1' }}><EsqueletoLista itens={6} /></div>
           )}
 
-          {filteredAccounts.map((account, idx) => {
+          {naPagina.map((account, idx) => {
             const hc          = healthColor(account.healthStatus);
             const hl          = healthLabel(account.healthStatus || 'ativa');
             const isConnecting = !!connecting[account.id];
             const needsRecon  = account.healthStatus === 'token_invalido';
             const isHealthy   = !account.healthStatus || account.healthStatus === 'ativa';
             const compact     = fmtDateCompact(account.lastSync);
-            const accType     = account.accountType?.toUpperCase() || 'CREATOR';
+            const accType     = (account.accountType || 'creator').toLowerCase();
             const isSel       = selectedIds.has(account.id);
             const linked      = isLinked(account);
 
@@ -851,9 +949,9 @@ export default function Accounts() {
               <div style={{ flexShrink:0, position:'relative' }}>
                 {account.avatar
                   ? <img src={avatarUrl(account.avatar)} alt="" onError={e => { e.target.style.display='none'; e.target.nextSibling.style.display='flex'; }}
-                      style={{ width:44, height:44, borderRadius: 'var(--mf-r-full)', objectFit:'cover', border:`2px solid ${hc}55`, display:'block' }} />
+                      style={{ width:44, height:44, borderRadius: 'var(--mf-r-full)', objectFit:'cover', border:`2px solid ${tom(hc, 33)}`, display:'block' }} />
                   : null}
-                <div style={{ width:44, height:44, borderRadius: 'var(--mf-r-full)', background:`linear-gradient(135deg,${hc}22,${hc}11)`, border:`2px solid ${hc}33`,
+                <div style={{ width:44, height:44, borderRadius: 'var(--mf-r-full)', background:`linear-gradient(135deg,${tom(hc, 13)},${tom(hc, 7)})`, border:`2px solid ${tom(hc, 20)}`,
                   display:account.avatar?'none':'flex', alignItems:'center', justifyContent:'center', fontSize: 'var(--mf-t-h2)', fontWeight:800, color:hc }}>
                   {account.username?.charAt(0)?.toUpperCase() || 'I'}
                 </div>
@@ -861,20 +959,23 @@ export default function Accounts() {
                 <span style={{ position:'absolute', bottom:1, right:1, width:9, height:9, borderRadius: 'var(--mf-r-full)', background:hc, border:'2px solid var(--mf-surface-1)', boxShadow:`0 0 6px ${hc}` }} />
               </div>
             );
+            const titulo = tituloDoGrupo(account, naPagina[idx - 1]);
             const chips = (
               <>
+              <SeloDeHoje conta={account} />
+              {grupos.length > 0 && (
+                <span onClick={e => e.stopPropagation()} style={{ display:'inline-flex', minWidth:0 }}>
+                  <DropdownMenu align="start" aria-label={`Mudar @${account.username} de grupo`} items={destinos([account.id], account.grupoId)}
+                    trigger={<button type="button" className="conta-grupo">{grupoDe(account) ? <MarcaDoGrupo grupo={grupoDe(account)} /> : 'Sem grupo'}<ChevronDown size={11} /></button>} />
+                </span>
+              )}
               <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight:600, padding:'2px 8px 2px 4px', borderRadius: 'var(--mf-r-xl)',
-                background:`${hc}15`, color:hc, border:`1px solid ${hc}28`,
+                background:`${tom(hc, 8)}`, color:hc, border:`1px solid ${tom(hc, 16)}`,
                 display:'inline-flex', alignItems:'center', gap:4 }}>
                 <span style={{ width:5, height:5, borderRadius: 'var(--mf-r-full)', background:hc, boxShadow:`0 0 5px ${hc}` }} />
                 {hl}
               </span>
-              <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', fontWeight:700, padding:'2px 8px', borderRadius: 'var(--mf-r-xl)', background:'var(--mf-border-subtle)', color:'var(--mf-text-3)', letterSpacing:'.5px' }}>{accType}</span>
               {cotas[String(account.id)] && <ChipDeCota cota={cotas[String(account.id)]} />}
-              <a href={`https://instagram.com/${account.username}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
-                style={{ fontSize: 'var(--mf-t-nano)', fontWeight:700, padding:'2px 8px', borderRadius: 'var(--mf-r-xl)', background:'color-mix(in oklch, var(--mf-mod-contas) 8%, transparent)', color:'var(--mf-mod, var(--mf-accent-500))', border:'1px solid color-mix(in oklch, var(--mf-mod-contas) 20%, transparent)', textDecoration:'none', whiteSpace:'nowrap', letterSpacing:'.3px' }}>
-                Ver Perfil ↗
-              </a>
               </>
             );
             const estadoApi = (
@@ -949,7 +1050,9 @@ export default function Accounts() {
 
             if (modoLista) {
               return (
-                <motion.div key={account.id} initial={{ opacity:0, y:6 }} animate={{ opacity:1, y:0 }} transition={{ delay:Math.min(idx, 20)*.02, duration:.2 }}
+                <Fragment key={account.id}>
+                {titulo}
+                <motion.div initial={{ opacity:0, y:6 }} animate={{ opacity:1, y:0 }} transition={{ delay:Math.min(idx, 20)*.02, duration:.2 }}
                   onClick={() => selectMode && toggleSelect(account.id)}
                   className={`conta-linha${isSel ? ' conta-linha--sel' : ''}${selectMode ? ' conta-linha--selecao' : ''}`}
                   style={{ '--hc': hc }}
@@ -966,7 +1069,7 @@ export default function Accounts() {
                         <span className="mf-trunc" style={{ fontWeight:700, fontSize: 'var(--mf-t-sm)', color:'var(--mf-text)' }}>{account.name || account.username}</span>
                         <a href={`https://instagram.com/${account.username}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} style={{ color:'var(--mf-text-3)', fontSize: 'var(--mf-t-nano)', textDecoration:'none', flexShrink:0, lineHeight:1 }}>↗</a>
                       </div>
-                      <div className="mf-trunc" style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)', marginTop:1 }}>@{account.username}</div>
+                      <div className="mf-trunc" style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)', marginTop:1 }}>@{account.username} · {accType}</div>
                     </div>
                   </div>
                   <div className="conta-linha__chips">{chips}</div>
@@ -989,11 +1092,14 @@ export default function Accounts() {
                   <div className="conta-linha__acoes" onClick={e => e.stopPropagation()}>{acoes}</div>
                   {erro && <div className="conta-linha__erro">{erro}</div>}
                 </motion.div>
+                </Fragment>
               );
             }
 
             return (
-              <motion.div key={account.id} initial={{ opacity:0, y:10 }} animate={{ opacity:1, y:0 }} transition={{ delay:idx*.03, duration:.25 }}
+              <Fragment key={account.id}>
+              {titulo}
+              <motion.div initial={{ opacity:0, y:10 }} animate={{ opacity:1, y:0 }} transition={{ delay:Math.min(idx, 20)*.03, duration:.25 }}
                 onClick={() => selectMode && toggleSelect(account.id)}
                 style={{
                   background: isSel ? 'color-mix(in oklch, var(--mf-mod-publicar) 12%, var(--mf-surface-1))' : `color-mix(in oklch, var(--mf-surface-1) 92%, transparent)`,
@@ -1003,7 +1109,7 @@ export default function Accounts() {
                   transition:'transform .2s, box-shadow .2s, border-color .2s, background .15s',
                   cursor:'pointer', position:'relative',
                 }}
-                whileHover={{ y:-2, boxShadow: isSel ? `0 8px 32px color-mix(in oklch, var(--mf-primary-500) 25%, transparent), 0 0 0 1px color-mix(in oklch, var(--mf-primary-500) 40%, transparent)` : `0 8px 32px rgba(0,0,0,.4), 0 0 0 1px ${hc}22` }}
+                whileHover={{ y:-2, boxShadow: isSel ? `0 8px 32px color-mix(in oklch, var(--mf-primary-500) 25%, transparent), 0 0 0 1px color-mix(in oklch, var(--mf-primary-500) 40%, transparent)` : `0 8px 32px rgba(0,0,0,.4), 0 0 0 1px ${tom(hc, 13)}` }}
               >
                 {/* checkbox indicator — only shown in selectMode */}
                 {selectMode && (
@@ -1018,7 +1124,7 @@ export default function Accounts() {
                 )}
 
                 {/* top line */}
-                <div style={{ position:'absolute', top:0, left:16, right:16, height:1, background:`linear-gradient(90deg,transparent,${hc}30,transparent)` }} />
+                <div style={{ position:'absolute', top:0, left:16, right:16, height:1, background:`linear-gradient(90deg,transparent,${tom(hc, 19)},transparent)` }} />
 
                 {/* body */}
                 <div style={{ padding:'12px 12px 12px' }}>
@@ -1031,7 +1137,7 @@ export default function Accounts() {
                         <span style={{ fontWeight:700, fontSize: 'var(--mf-t-sm)', color:'var(--mf-text)', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', maxWidth:140 }}>{account.name || account.username}</span>
                         <a href={`https://instagram.com/${account.username}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} style={{ color:'var(--mf-text-3)', fontSize: 'var(--mf-t-nano)', textDecoration:'none', flexShrink:0, lineHeight:1 }}>↗</a>
                       </div>
-                      <div style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)', marginTop:1 }}>@{account.username}</div>
+                      <div style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-nano)', color:'var(--mf-text-3)', marginTop:1 }}>@{account.username} · {accType}</div>
                       <div style={{ display:'flex', alignItems:'center', gap:5, marginTop:5, flexWrap:'wrap' }}>
                         {chips}
                       </div>
@@ -1077,6 +1183,7 @@ export default function Accounts() {
                   {acoes}
                 </div>
               </motion.div>
+              </Fragment>
             );
           })}
 
@@ -1087,9 +1194,9 @@ export default function Accounts() {
               </div>
               <div style={{ fontSize: 'var(--mf-t-body)', fontWeight:600, color:'var(--mf-text-2)' }}>Nenhuma conta encontrada</div>
               <div style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-micro)', color:'var(--mf-text-3)', textAlign:'center' }}>
-                {safeAccounts.length === 0 ? 'Clique em "Conectar Contas (OAuth)" para adicionar sua primeira conta.' : 'Ajuste o filtro ou a busca.'}
+                {todasAsContas.length === 0 ? 'Clique em "Conectar Contas (OAuth)" para adicionar sua primeira conta.' : 'Ajuste o filtro ou a busca.'}
               </div>
-              {safeAccounts.length === 0 && (
+              {todasAsContas.length === 0 && (
                 <Button variant="primary" onClick={() => openOAuthConnect(null)} style={{ marginTop:4 }}>
                   <IcoLink /> Conectar primeira conta
                 </Button>
@@ -1104,14 +1211,13 @@ export default function Accounts() {
             <motion.div
               initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0, y:20 }}
               style={{
-                position:'fixed', bottom:'calc(28px + env(safe-area-inset-bottom, 0px))', left:'50%', transform:'translateX(-50%)',
+                position:'fixed', bottom:'calc(28px + env(safe-area-inset-bottom, 0px))', left:16, right:16, width:'fit-content', margin:'0 auto',
                 background:'color-mix(in oklch, var(--mf-primary-500) 12%, var(--mf-surface-1))',
                 border:'1px solid var(--mf-border-strong)',
                 borderRadius: 'var(--mf-r-lg)', padding:'8px 16px',
                 display:'flex', alignItems:'center', gap:10, flexWrap:'wrap',
                 boxShadow:'0 8px 32px rgba(0,0,0,.55), 0 0 0 1px color-mix(in oklch, var(--mf-primary-500) 22%, transparent)',
                 backdropFilter:'blur(12px)', zIndex:100,
-                maxWidth:'calc(100vw - 32px)',
               }}
             >
               <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-xs)', fontWeight:700, color:'var(--mf-primary-300)',
@@ -1119,6 +1225,11 @@ export default function Accounts() {
                 {selectedIds.size} selecionada{selectedIds.size !== 1 ? 's' : ''}
               </span>
               <Button variant="secondary" size="sm" onClick={() => { setSelectedIds(new Set()); setSelectMode(false); }}>Desmarcar</Button>
+              {emOrdem.some(a => !selectedIds.has(a.id)) && (
+                <Button variant="secondary" size="sm" onClick={() => setSelectedIds(new Set([...selectedIds, ...emOrdem.map(a => a.id)]))}>Selecionar as {emOrdem.length}</Button>
+              )}
+              <DropdownMenu aria-label="Mover para um grupo" items={destinos([...selectedIds])}
+                trigger={<Button variant="primary" size="sm"><FolderInput size={14} /> Mover para</Button>} />
               <Button variant="danger" size="sm" onClick={() => setBulkDeleteModal(true)} loading={bulkDeleting}>
                 {!bulkDeleting && <IcoTrash />} Excluir {selectedIds.size}
               </Button>
@@ -1126,12 +1237,10 @@ export default function Accounts() {
           )}
         </AnimatePresence>
 
-        {/* Pagination */}
-        {pagination && pagination.pages > 1 && (
-          <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'4px 0' }}>
-            <Button variant="ghost" size="sm" disabled={page<=1} onClick={() => goToPage(page-1)}>← Anterior</Button>
-            <span style={{ fontFamily:'var(--mf-mono)', fontSize: 'var(--mf-t-micro)', color:'var(--mf-text-3)' }}>Página {pagination.page} de {pagination.pages} · {pagination.total} contas</span>
-            <Button variant="ghost" size="sm" disabled={page>=pagination.pages} onClick={() => goToPage(page+1)}>Próxima →</Button>
+        {paginas > 1 && (
+          <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:12, flexWrap:'wrap', fontSize:'var(--mf-t-micro)', color:'var(--mf-text-3)' }}>
+            {emOrdem.length} contas
+            <Pagination page={pagina} totalPages={paginas} onPageChange={setPage} />
           </div>
         )}
 

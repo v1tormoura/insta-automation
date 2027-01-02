@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import StoryMoldura from './StoryMoldura';
 import Segmentado from '../components/Segmentado';
 
@@ -14,6 +14,9 @@ import api from '../services/api';
 import Toast from '../components/Toast';
 import PageShell from '../components/PageShell';
 import AccountPicker from '../components/AccountPicker';
+import ConfirmarMistura from '../components/contas/ConfirmarMistura';
+import { carregarContas, gruposDaSelecao } from '../services/gruposDeContas';
+import { soContasQueExistem } from '../services/rascunhoDoPostar';
 import TituloDeCartao from '../components/TituloDeCartao';
 import useServerEvents from '../services/useServerEvents';
 import { EsqueletoLista } from '../components/Estados';
@@ -32,6 +35,8 @@ export default function Stories() {
   const [accounts, setAccounts]       = useState([]);
   const [contasCarregando, setContasCarregando] = useState(true);
   const [selected, setSelected]       = useState([]);
+  const [grupos, setGrupos]           = useState([]);
+  const [mistura, setMistura]         = useState(null);
   const [medias, setMedias]           = useState([]);   // { file, url, name, size, type, fromLib, id }
   const [uploading, setUploading]     = useState(false);
   const [gridMode, setGridMode]       = useState(true);
@@ -183,10 +188,11 @@ export default function Stories() {
   }, [interval, medias, selected,
       texto, textoPos, textoTam, textoCor]);
 
-  useEffect(() => {
-    api.get('/accounts').then(r => {
-      const accs = r.data.accounts || r.data || [];
-      setAccounts(accs);
+  const lerContas = useCallback(() => {
+    carregarContas().then(({ contas, grupos: meusGrupos }) => {
+      setAccounts(contas);
+      setGrupos(meusGrupos);
+      setSelected(ids => soContasQueExistem(ids, contas));
       /* Nenhuma conta vem marcada.
 
          Antes todas as conectadas entravam selecionadas. Numa tela cujo botão
@@ -200,6 +206,8 @@ export default function Stories() {
          escolheu é diferente de escolher por você. */
     }).catch(() => {});
   }, []);
+  useEffect(() => { lerContas(); }, [lerContas]);
+  useServerEvents(['accounts'], lerContas);
 
   // Escuta eventos SSE em tempo real de stories
   useServerEvents(['stories', 'posts'], (ev) => {
@@ -207,6 +215,7 @@ export default function Stories() {
       setBgStatus(prev => ({ ...(prev || {}), running: true, completed: ev.completed, total: ev.total, lastUser: ev.username }));
     } else if (ev?.action === 'completed') {
       setBgStatus(null);
+      lerContas();
       showToast('success', 'Stories Concluídos!', 'Todos os stories agendados foram publicados.');
     }
   });
@@ -279,9 +288,11 @@ export default function Stories() {
       selectedMedia.length, textoOn, texto]);
 
 
-  async function publish() {
+  async function publish({ misturar = false } = {}) {
     if (!selected.length) return showToast('warning', 'Atenção', 'Selecione pelo menos uma conta.');
     if (!selectedMedia.length) return showToast('warning', 'Atenção', 'Adicione pelo menos uma mídia.');
+    const misturados = gruposDaSelecao(selected, accounts, grupos);
+    if (misturados.length > 1 && !misturar) return setMistura(misturados);
     setLoading(true); setResults(null);
     try {
       const { data } = await api.post('/api/stories', {
@@ -334,6 +345,8 @@ export default function Stories() {
   return (
     <>
       <Toast toast={toast} onClose={() => setToast(null)} />
+      <ConfirmarMistura grupos={mistura} aoCancelar={() => setMistura(null)}
+        aoConfirmar={() => { setMistura(null); publish({ misturar: true }); }} />
 
       <PageShell
         icon={pageIcon}
@@ -667,6 +680,7 @@ export default function Stories() {
                   ? <EsqueletoLista itens={3} />
                   : <AccountPicker
                       accounts={accounts}
+                      grupos={grupos}
                       selected={selected}
                       onChange={setSelected}
                     />}

@@ -7,21 +7,13 @@ const { accounts, anexarContas } = require('../repos');
 const { somarFilas, contarJobs } = require('./contagemDaFila');
 const { totalDeRodadas } = require('../services/distribuicao');
 const { projetar } = require('../services/midiasPorSair');
+const { inicioDoDia, hojeDaConta } = require('../services/publicacoesDoDia');
 
 const FUSO = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
 const ATIVOS = ['queued', 'running', 'waiting_interval'];
 const PROBLEMAS = ['banida', 'restrita', 'token_invalido'];
 const SEM_INSIGHTS = ['banida', 'token_invalido'];
 
-function inicioDoDia() {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-/** Publicações da conta hoje. `posts_today` só zera na próxima publicação ou à meia-noite. */
-function hojeDaConta(a) {
-  return a.lastPostDate && new Date(a.lastPostDate) >= inicioDoDia() ? Number(a.postsToday) || 0 : 0;
-}
 const diasAtras = n => new Date(Date.now() - n * 86_400_000);
 
 /** Série diária dos últimos `dias`, com zero nos dias sem registro. */

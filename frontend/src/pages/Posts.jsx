@@ -1,6 +1,6 @@
 import './Posts.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import api from '../services/api';
 import { enviarMidias, LIMITE_POR_ENVIO } from '../services/enviarMidias';
@@ -24,7 +24,9 @@ import ConfiguracoesDeEnvio from '../components/envio/ConfiguracoesDeEnvio';
 import { contasPorMidiaParaEnvio, contasDeCadaMidia } from '../services/planoDeEnvio';
 import { VARIAVEIS, mudaPorConta, previaDaLegenda } from '../services/previaDeLegenda';
 import { soContasQueExistem, soPreferencias } from '../services/rascunhoDoPostar';
+import { carregarContas, gruposDaSelecao } from '../services/gruposDeContas';
 import ConfirmModal from '../components/ConfirmModal';
+import ConfirmarMistura from '../components/contas/ConfirmarMistura';
 import { Button, Checkbox, Pagination, Select } from '../design/components';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:3000';
@@ -160,9 +162,11 @@ function MediaCard({ file, index, onRemove }) {
 
 export default function Posts() {
   const navigate = useNavigate();
+  const { state: vindoDe } = useLocation();
   const [posts, setPosts] = useState([]);
   const [postType, setPostType] = useState('reel');
   const [accounts, setAccounts] = useState([]);
+  const [grupos, setGrupos] = useState([]);
   const [caption, setCaption] = useState('');
   const [media, setMedia] = useState([]);
   const arquivoInput = useRef(null);
@@ -295,8 +299,13 @@ export default function Posts() {
         }
       }
     } catch { /* segue sem este dado */ }
+    // "Postar nas que faltam", em Contas: a escolha de lá vale no lugar da do rascunho.
+    if (vindoDe?.contas?.length) {
+      setSelectedAccounts(vindoDe.contas);
+      navigate('.', { replace: true, state: null });
+    }
     draftInitialized.current = true;
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- só ao abrir a tela
 
   /* ── Salva rascunho de posts automaticamente ────────────────────────────── */
   useEffect(() => {
@@ -331,6 +340,7 @@ export default function Posts() {
     : legendasAtivas.length;
 
   const [confirmarSemLegenda, setConfirmarSemLegenda] = useState(false);
+  const [mistura, setMistura] = useState(null);
   const sorteioSemLegenda = legendaAleatoria.ativa && !legendasNoSorteio;
   const sairiaSemLegenda = postType !== 'story' && !applyCTASuffix(caption, ctaSuffix).trim() && !(legendaAleatoria.ativa && legendasNoSorteio);
 
@@ -395,7 +405,7 @@ export default function Posts() {
        as outras. */
     const [postsR, accountsR, legendsR] = await Promise.allSettled([
       api.get(`/posts?page=${targetPage}&limit=20`),
-      api.get('/accounts?limit=500'),
+      carregarContas(),
       api.get('/legends'),
     ]);
     if (postsR.status === 'fulfilled') {
@@ -403,9 +413,10 @@ export default function Posts() {
       setPostPagination(postsR.value.data.pagination || null);
     }
     if (accountsR.status === 'fulfilled') {
-      const { accounts: lista = [], pagination } = accountsR.value.data;
-      setAccounts(lista);
-      if (!pagination || pagination.total <= lista.length) setSelectedAccounts(ids => soContasQueExistem(ids, lista));
+      const { contas, grupos: meusGrupos } = accountsR.value;
+      setAccounts(contas);
+      setGrupos(meusGrupos);
+      setSelectedAccounts(ids => soContasQueExistem(ids, contas));
     } else {
       console.warn('[Posts] falha ao carregar contas:', accountsR.reason?.message);
     }
@@ -449,12 +460,14 @@ export default function Posts() {
     if (files.length) setMedia(prev => [...prev, ...files]);
   }
 
-  async function createPost(e, { semLegenda = false } = {}) {
+  async function createPost(e, { semLegenda = false, misturar = false } = {}) {
     e?.preventDefault();
     const hasMedia = mediaSource === 'library' ? libraryMedia.length > 0 : media.length > 0;
     if (!hasMedia) return showToast('warning', 'Atenção', 'Selecione pelo menos uma mídia');
     if (!selectedAccounts.length) return showToast('warning', 'Atenção', 'Selecione uma conta');
     if (sairiaSemLegenda && !semLegenda) return setConfirmarSemLegenda(true);
+    const misturados = gruposDaSelecao(selectedAccounts, accounts, grupos);
+    if (misturados.length > 1 && !misturar) return setMistura(misturados);
     /* Envio grande: sobe em lotes temporários e associa os arquivos ao envio. */
     const passaDoLimite = mediaSource !== 'library'
       && media.reduce((s, f) => s + f.size, 0) + (cover?.size || 0) > LIMITE_POR_ENVIO;
@@ -629,6 +642,8 @@ export default function Posts() {
         confirmLabel="Publicar sem legenda" cancelLabel="Voltar e escrever"
         onCancel={() => setConfirmarSemLegenda(false)}
         onConfirm={() => { setConfirmarSemLegenda(false); createPost(null, { semLegenda: true }); }} />
+      <ConfirmarMistura grupos={mistura} aoCancelar={() => setMistura(null)}
+        aoConfirmar={() => { setMistura(null); createPost(null, { semLegenda: true, misturar: true }); }} />
 
       <PageShell
         icon={pageIcon}
@@ -1156,6 +1171,7 @@ export default function Posts() {
                 <AccountPicker
                   cotas={cotas}
                   accounts={accounts}
+                  grupos={grupos}
                   selected={selectedAccounts}
                   onChange={setSelectedAccounts}
                 />
@@ -1257,7 +1273,7 @@ export default function Posts() {
                   <div className="queue-info">
                     <strong>{post.postType === 'reel' ? 'Reel' : 'Post'}</strong>
                     <span>{post.accounts?.map(a => `@${a.username}`).join(', ') || 'Sem conta'}</span>
-                    {post.error && <em style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-danger-500)', display: 'block', marginTop: 1 }}>{post.error}</em>}
+                    {post.error && <em style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-danger-500)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', marginTop: 1 }}>{post.error}</em>}
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
                     <span className={`badge ${statusBadgeClass(post.status)}`}>{post.status}</span>
