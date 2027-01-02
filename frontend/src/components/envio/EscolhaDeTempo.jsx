@@ -1,15 +1,22 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { Select } from '../../design/components';
 import { MINUTOS_DA_UNIDADE, rotuloDeMinutos, separarMinutos } from '../../services/planoDeEnvio';
-import Fichas from './Fichas';
 
 const UNIDADES = { min: 'minutos', h: 'horas', d: 'dias' };
 
 /** Número + unidade. Trocar a unidade muda o tempo de verdade (3 min → 3 h). */
-function TempoLivre({ minutos, onChange, rotulo, maximo }) {
+function TempoLivre({ minutos, onChange, rotulo, maximo, focar, aoTirar }) {
+  const campo = useRef(null);
   const inicial = separarMinutos(minutos);
   const [unidade, setUnidade] = useState(inicial.unidade);
   const [texto, setTexto] = useState(String(inicial.valor));
+
+  useEffect(() => {
+    if (!focar) return;
+    campo.current?.focus({ preventScroll: true });
+    campo.current?.select();
+  }, [focar]);
 
   const aplicar = (t, u) => {
     const n = Number(t.replace(',', '.'));
@@ -23,30 +30,31 @@ function TempoLivre({ minutos, onChange, rotulo, maximo }) {
 
   return (
     <div className="tempo-livre">
-      <input className="inp sem-setas" type="text" inputMode="decimal" aria-label={rotulo} value={texto} onBlur={arrumar}
+      <input ref={campo} className="inp sem-setas" type="text" inputMode="decimal" aria-label={rotulo} value={texto} onBlur={arrumar}
         onChange={e => { const t = e.target.value.replace(/[^\d.,]/g, ''); setTexto(t); aplicar(t, unidade); }} />
       <Select aria-label={`Unidade: ${rotulo}`} value={unidade} onValueChange={u => { setUnidade(u); aplicar(texto, u); }}
         options={Object.entries(UNIDADES).filter(([u]) => MINUTOS_DA_UNIDADE[u] <= maximo).map(([value, label]) => ({ value, label }))} />
+      <button type="button" onClick={aoTirar} aria-label={`Tirar: ${rotulo}`} title="Tirar"><X size={14} aria-hidden="true" /></button>
     </div>
   );
 }
 
 /**
- * Um tempo em um toque, com "Outro" para quem quer um número diferente.
- * `valor` 0 é a opção `nenhum` ("Sem intervalo", "Juntas").
+ * Um tempo da lista ou, em "Outro tempo", um número qualquer no mesmo lugar:
+ * a linha não muda de altura, então nada na tela sai de onde estava.
+ * `valor` 0 é a opção `nenhum` ("Sem intervalo", "Todas juntas").
  */
 export default function EscolhaDeTempo({ rotulo, nenhum, opcoes, valor, onChange, maximo = 43200 }) {
   const [livre, setLivre] = useState(false);
-  const aberto = valor > 0 && (livre || !opcoes.includes(valor));
+  if (valor > 0 && (livre || !opcoes.includes(valor))) {
+    return <TempoLivre minutos={valor} onChange={onChange} rotulo={rotulo} maximo={maximo} focar={livre} aoTirar={() => { setLivre(false); onChange(0); }} />;
+  }
   return (
-    <>
-      <Fichas rotulo={rotulo} valor={aberto ? 'outro' : valor}
-        opcoes={[{ id: 0, rotulo: nenhum }, ...opcoes.map(m => ({ id: m, rotulo: rotuloDeMinutos(m) })), { id: 'outro', rotulo: 'Outro' }]}
-        onChange={v => {
-          setLivre(v === 'outro');
-          onChange(v === 'outro' ? valor || opcoes[0] : v);
-        }} />
-      {aberto && <TempoLivre minutos={valor} onChange={onChange} rotulo={rotulo} maximo={maximo} />}
-    </>
+    <Select aria-label={rotulo} value={String(valor)}
+      options={[{ value: '0', label: nenhum }, ...opcoes.map(m => ({ value: String(m), label: rotuloDeMinutos(m) })), { value: 'outro', label: 'Outro tempo…' }]}
+      onValueChange={v => {
+        setLivre(v === 'outro');
+        onChange(v === 'outro' ? valor || opcoes[0] : Number(v));
+      }} />
   );
 }

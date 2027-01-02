@@ -10,7 +10,7 @@ const INSERIR = [
   ['{nome}', 'Nome', 'Vira o nome de cada conta'],
   ['{data}', 'Data', 'Vira a data em que sair'],
   ['{hora}', 'Hora', 'Vira a hora em que sair'],
-  ['{Bom dia|Oi|E aí}', 'Texto variado', 'Cada conta recebe uma das opções separadas por |'],
+  ['{Bom dia|Oi|E aí}', 'Variação', 'Cada conta recebe uma das opções separadas por |'],
 ];
 
 /** Escrever a legenda ou sortear uma da biblioteca para cada post. */
@@ -44,7 +44,7 @@ export default function LegendaDoPost({ texto, onTexto, completa, legendas, cate
               onValueChange={v => onSorteio({ ...sorteio, categoria: v === '_todas' ? '' : v })}
               options={[{ value: '_todas', label: 'Todas as categorias' }, ...categorias.map(([nome, n]) => ({ value: nome, label: `${nome} (${n})` }))]} />
           )}
-          <Button variant="ghost" size="sm" onClick={aoGerenciar}>{noSorteio ? 'Gerenciar' : 'Cadastrar legendas'}</Button>
+          {!noSorteio && <Button size="sm" onClick={aoGerenciar}>Cadastrar legendas</Button>}
         </div>
       ) : (
         <>
@@ -66,7 +66,6 @@ export default function LegendaDoPost({ texto, onTexto, completa, legendas, cate
                 options={legendas.map(l => ({ value: l.id, label: l.title }))}
                 onValueChange={id => onTexto(legendas.find(l => l.id === id)?.text || '')} />
               <Button onClick={sortearUma} disabled={legendas.length < 2} title="Pegar uma legenda salva ao acaso"><Dices size={14} /> Uma ao acaso</Button>
-              <Button variant="ghost" onClick={aoGerenciar}>Gerenciar</Button>
             </div>
           )}
         </>

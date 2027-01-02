@@ -5,7 +5,7 @@
  */
 
 export const DISTRIBUICOES = [
-  { id: 'todas', rotulo: 'Todas recebem tudo', dica: 'Cada mídia sai em todas as contas.' },
+  { id: 'todas', rotulo: 'Tudo em todas', dica: 'Cada mídia sai em todas as contas.' },
   { id: 'rodizio', rotulo: 'Rodízio', dica: '1ª mídia na 1ª conta, 2ª na 2ª… Nenhuma se repete.' },
   { id: 'blocos', rotulo: 'Em blocos', dica: 'As primeiras mídias na 1ª conta, as seguintes na 2ª…' },
   { id: 'deslocado', rotulo: 'Ordem diferente', dica: 'Todas recebem tudo, cada uma começando por uma mídia.' },

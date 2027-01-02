@@ -183,6 +183,10 @@
 :where(:not(.nx, .nx *)), :where(:not(.nx, .nx *))::before, :where(:not(.nx, .nx *))::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 html { height: 100%; overflow-x: hidden; overscroll-behavior-x: none; }
+/* Menus e janelas do Radix travam o `body` com `overflow: hidden` e uma margem no lugar
+   da barra de rolagem. Quem rola aqui é o `html`: a trava não impedia nada e só soltava
+   tudo que é `sticky` (a página "pulava" ao abrir um menu). A roda continua bloqueada por eles. */
+html body[data-scroll-locked] { overflow: visible !important; margin-right: 0 !important; }
 body {
   background: var(--bg);
   color: var(--text);

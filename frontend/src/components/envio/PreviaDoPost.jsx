@@ -87,16 +87,16 @@ export default function PreviaDoPost({ itens, atual, onAtual, postType, contas, 
           {formato === 'reel' && <><span className="previa__acoes" aria-hidden="true">{acoes}</span><div className="previa__rodape">{quem}{texto}</div></>}
           {formato === 'post' && <div className="previa__embaixo"><span className="previa__acoes" aria-hidden="true">{acoes}</span>{texto}</div>}
         </div>
-        {itens.length > 1 && (
-          <>
-            <button type="button" className="previa__seta" data-lado="esq" onClick={() => andar(-1)} aria-label="Mídia anterior"><ChevronLeft size={18} /></button>
-            <button type="button" className="previa__seta" data-lado="dir" onClick={() => andar(1)} aria-label="Próxima mídia"><ChevronRight size={18} /></button>
-          </>
-        )}
       </div>
       {(itens.length > 1 || contas.length > 1) && (
         <div className="previa__pe">
-          {itens.length > 1 && <span>{indice + 1} de {itens.length}</span>}
+          {itens.length > 1 && (
+            <span className="previa__passar">
+              <button type="button" onClick={() => andar(-1)} aria-label="Mídia anterior"><ChevronLeft size={16} /></button>
+              {indice + 1}/{itens.length}
+              <button type="button" onClick={() => andar(1)} aria-label="Próxima mídia"><ChevronRight size={16} /></button>
+            </span>
+          )}
           {contas.length > 1 && (
             <Select value={String(conta.id)} onValueChange={setContaId} aria-label="Ver a prévia como"
               options={contas.map(c => ({ value: String(c.id), label: `@${c.username}` }))} />

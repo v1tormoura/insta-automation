@@ -5,8 +5,6 @@ import { ChevronDown, PanelsTopLeft, PenLine, Send } from 'lucide-react';
 import api from '../services/api';
 import { enviarMidias, LIMITE_POR_ENVIO } from '../services/enviarMidias';
 import { useServerEvents } from '../services/useServerEvents';
-import { useColunaPresa } from '../services/useColunaPresa';
-import { momentoDe } from '../services/momento';
 import { useLeituraLocal } from '../services/leituraLocal';
 import { conferirEnvio, impede, problemaDeDuracao } from '../services/conferenciaDoEnvio';
 import { contasDeCadaMidia, contasPorMidiaParaEnvio, plano } from '../services/planoDeEnvio';
@@ -29,7 +27,6 @@ import LogoNoVideo, { useLogo } from '../components/LogoNoVideo';
 import ConfirmModal from '../components/ConfirmModal';
 import ConfirmarMistura from '../components/contas/ConfirmarMistura';
 import ConfiguracoesDeEnvio from '../components/envio/ConfiguracoesDeEnvio';
-import ConferenciaDoEnvio from '../components/envio/ConferenciaDoEnvio';
 import LegendaDoPost from '../components/envio/LegendaDoPost';
 import MidiasDoEnvio from '../components/envio/MidiasDoEnvio';
 import OrdemDasMidias from '../components/envio/OrdemDasMidias';
@@ -148,7 +145,6 @@ export default function Posts() {
   const tarefaDeEnvio = useTarefa('postar');
   const posting = tarefaDeEnvio?.fase === 'rodando';
   const [posted, setPosted] = useState(false);
-  const [colunaDeEnvio, rolarAte] = useColunaPresa();
 
   /* ── O rascunho ───────────────────────────────────────────────────────── */
   const rascunhoLido = useRef(false);
@@ -283,7 +279,7 @@ export default function Posts() {
     setToast({ type, title, message });
     setTimeout(() => setToast(null), type === 'error' ? 8000 : 3500);
   }
-  const irPara = onde => rolarAte(document.getElementById(`postar-${onde}`));
+  const irPara = onde => document.getElementById(`postar-${onde}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   function juntarArquivos(arquivos) {
     if (!doUpload) setMediaSource('upload');
@@ -428,12 +424,6 @@ export default function Posts() {
   const capasProprias = contas.filter(c => capasPorConta[String(c.id)]).length;
   const estadoDaCapa = capaPorPerfil ? `Por perfil (${capasProprias} de ${contas.length})` : capaGeral ? 'Uma para todas' : 'Primeiro quadro do vídeo';
 
-  const passos = [
-    { onde: 'midia', rotulo: 'Mídia', pronto: plural(itens.length, 'pronta', 'prontas') },
-    !story && { onde: 'legenda', rotulo: 'Legenda', pronto: sorteando ? `Sorteada entre ${noSorteio.length}` : `${textoFinal.trim().length.toLocaleString('pt-BR')} caracteres` },
-    { onde: 'contas', rotulo: 'Contas', pronto: plural(contas.length, 'escolhida', 'escolhidas') },
-    { onde: 'envio', rotulo: 'Horário', pronto: `Começa ${momentoDe(comeca)}` },
-  ].filter(Boolean);
   const botao = { tarefa: tarefaDeEnvio, enviado: posted, agendado: temInicio };
 
   return (
@@ -484,13 +474,16 @@ export default function Posts() {
                 onOrdem={id => { setMidiasAleatorias(id === 'embaralhar'); if (id !== 'embaralhar') setOrdemDasMidias(id); }} />
             </Cartao>
 
-            {!story && (
-              <Cartao id="legenda" icone="legenda" titulo="Legenda">
+            <Cartao id="legenda" icone={story ? 'previa' : 'legenda'} titulo={story ? 'Prévia' : 'Legenda'}
+              lado={story ? <span className="envio-nota">Story não leva legenda</span> : <Link to="/legends" className="mf-btn mf-btn--ghost mf-btn--sm">Gerenciar legendas</Link>}>
+              {!story && (
                 <LegendaDoPost texto={caption} onTexto={setCaption} completa={textoFinal} legendas={legendasAtivas} categorias={categorias}
                   sorteio={legendaAleatoria} onSorteio={setLegendaAleatoria} noSorteio={noSorteio.length}
                   sufixo={ctaSuffix} onSufixo={updateCtaSuffix} aoGerenciar={() => navigate('/legends')} />
-              </Cartao>
-            )}
+              )}
+              <PreviaDoPost itens={itens} atual={naPrevia} onAtual={setNaPrevia} postType={postType} contas={contas}
+                legendaDe={legendaDe} sorteada={sorteando} capaDe={capaDe} logo={logo} />
+            </Cartao>
 
             {comCapa && (
               <Opcional icone="capa" titulo="Capa do Reel" estado={estadoDaCapa}>
@@ -517,15 +510,9 @@ export default function Posts() {
                 valor={{ ativa: marcaDagua.ativa && marcaDagua.logo, canto: marcaDagua.logoCanto, tamanho: marcaDagua.logoTamanho, opacidade: marcaDagua.logo ? marcaDagua.opacidade : 90 }}
                 onChange={v => setMarcaDagua({ ...MARCA_PADRAO, ativa: v.ativa, arroba: false, logo: v.ativa, logoCanto: v.canto, logoTamanho: v.tamanho, opacidade: v.opacidade })} />
             </Opcional>
-
-            <Cartao id="previa" icone="previa" titulo="Prévia">
-              <PreviaDoPost itens={itens} atual={naPrevia} onAtual={setNaPrevia} postType={postType} contas={contas}
-                legendaDe={legendaDe} sorteada={sorteando} capaDe={capaDe} logo={logo} />
-              <ConferenciaDoEnvio passos={passos} achados={achados} aoIr={irPara} />
-            </Cartao>
           </div>
 
-          <div className="postar-coluna" ref={colunaDeEnvio}>
+          <div className="postar-coluna">
             <Grupo icone={Send}>Enviar</Grupo>
             <Cartao id="contas" icone="contas" titulo="Contas">
               <AccountPicker cotas={cotas} accounts={accounts} grupos={grupos} selected={selectedAccounts} onChange={setSelectedAccounts} />
@@ -542,7 +529,8 @@ export default function Posts() {
                 porRodada={porRodada} onPorRodada={setSimultaneousLimit}
                 distribuicao={distribuicao} onDistribuicao={setDistribuicao} personalizadas={personalizadas} onPersonalizadas={setPersonalizadas}
                 itens={itens} contas={contas} porConta={resumo.porConta} />
-              <ResumoDoEnvio resumo={resumo} midias={itens.length} contas={contas.length} loop={loopInfinito} intervalo={intervalo} comeca={comeca} />
+              <ResumoDoEnvio resumo={resumo} midias={itens.length} contas={contas.length} loop={loopInfinito} intervalo={intervalo} comeca={comeca}
+                achados={achados} aoIr={irPara} />
             </Cartao>
 
             <div className="postar-publicar mf-card">
