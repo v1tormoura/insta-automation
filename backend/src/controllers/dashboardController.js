@@ -51,7 +51,7 @@ function porDia(uid, status, desde) {
 }
 
 const jobsAtivos = uid => sql`
-  select j.*, (select min(q.run_at) from queue_jobs q where q.name = 'job_round'
+  select j.*, (select min(coalesce((q.data->>'hora')::timestamptz, q.run_at)) from queue_jobs q where q.name = 'job_round'
     and q.status = 'queued' and q.data->>'jobId' = j.id::text) as proxima
   from jobs j where j.usuario_id = ${uid} and j.status = any(${ATIVOS})`;
 

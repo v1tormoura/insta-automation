@@ -8,6 +8,9 @@ const { FFMPEG_BIN } = require('./ffmpegBin');
 
 ffmpeg.setFfmpegPath(FFMPEG_BIN);
 
+/* Cada conversão já usa todos os núcleos: muitas juntas só atrasam todas. */
+const vagasDeConversao = require('../utils/semaforo').semaforo(Number(process.env.CONVERSOES_SIMULTANEAS) || 2);
+
 // Deduplicação de conversão concorrente: evita que dois workers convertam o mesmo arquivo simultaneamente
 const _inProgress = new Map();
 
@@ -70,7 +73,7 @@ function convertToReelFormat(inputPath, options = {}) {
   };
   const cfg = configs[options.quality] || configs.high;
 
-  const promise = new Promise(async (resolve, reject) => {
+  const converter = () => new Promise(async (resolve, reject) => {
     let probe;
     try { probe = await probeVideo(inputPath); } catch { /* segue com o padrão */ }
     const vStream = probe?.streams?.find(s => s.codec_type === 'video');
@@ -115,6 +118,7 @@ function convertToReelFormat(inputPath, options = {}) {
       .save(outputPath);
   });
 
+  const promise = vagasDeConversao.pegar().then(soltar => converter().finally(soltar));
   _inProgress.set(outputPath, promise);
   promise.finally(() => _inProgress.delete(outputPath)).catch(() => {});
   if (!limparMetadados) return promise;

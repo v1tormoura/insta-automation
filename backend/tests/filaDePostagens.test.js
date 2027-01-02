@@ -279,7 +279,7 @@ describe('a ligação com o resto do sistema', () => {
        abriria com o envio vazio em toda linha. */
     const w = ler('../src/worker.js');
     expect(w).toMatch(/jobId: job\.id, jobRound: rodada, jobCiclo: job\.ciclo \|\| 0, jobName: job\.name/);
-    expect(w).toContain('update posts set ig_media_id = ${mediaId}');
+    expect(w).toContain('update posts set ig_media_id = coalesce(${mediaId || null}, ig_media_id)');
   });
 
   test('o id da mídia é anexado atomicamente, sem sobrescrever o de outra conta', () => {

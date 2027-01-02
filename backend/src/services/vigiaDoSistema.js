@@ -62,7 +62,9 @@ async function _envioParado(usuarioId) {
   if (!(await _ehAdmin(usuarioId))) return null;
   const [{ atrasadas, travadas }] = await sql`
     select count(*) filter (where status = 'queued' and run_at < ${new Date(Date.now() - FILA_ATRASADA_MS)}) as atrasadas,
-           count(*) filter (where status = 'running' and locked_at < ${new Date(Date.now() - TAREFA_TRAVADA_MS)}) as travadas
+           -- Uma rodada com intervalo entre contas dura horas; viva, ela atualiza o envio a cada 30 s.
+           count(*) filter (where status = 'running' and locked_at < ${new Date(Date.now() - TAREFA_TRAVADA_MS)} and not exists (
+             select 1 from jobs j where j.id::text = data->>'jobId' and j.updated_at > now() - interval '10 minutes')) as travadas
     from queue_jobs`;
   const n = Number(atrasadas) + Number(travadas);
   return n ? { vars: { tarefas: n }, prioridade: 'alta' } : null;

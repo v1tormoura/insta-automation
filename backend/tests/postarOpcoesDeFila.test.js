@@ -26,6 +26,7 @@
  *                                pediu marca
  */
 
+jest.mock('../src/services/conferirMidias', () => ({ conferirMidias: async () => [] })); // os arquivos daqui não existem
 jest.mock('../src/events/broadcaster', () => ({ broadcast: jest.fn() }));
 
 const banco = require('./helpers/banco');
@@ -216,10 +217,15 @@ describe('o que não mudou', () => {
     expect((await postar(corpo({ intervalMinutes: '0' }))).code).toBe(400);
   });
 
-  test('o agendamento continua virando atraso na fila', async () => {
+  test('o agendamento entra na fila pouco antes, com a hora pedida', async () => {
     const daquiUmaHora = new Date(Date.now() + 3_600_000).toISOString();
     const { job } = await postar(corpo({ scheduledAt: daquiUmaHora }));
-    const [rodada] = await banco.sql`select run_at from queue_jobs where name = 'job_round' and data->>'jobId' = ${job.id}`;
-    expect(rodada.runAt.getTime() - Date.now()).toBeGreaterThan(3_500_000);
+    const [rodada] = await banco.sql`select run_at, data->>'hora' as hora from queue_jobs where name = 'job_round' and data->>'jobId' = ${job.id}`;
+    expect(Math.abs(new Date(rodada.hora) - new Date(daquiUmaHora))).toBeLessThan(1000);
+    expect(Math.round((new Date(daquiUmaHora) - rodada.runAt) / 60_000)).toBe(6);
+  });
+
+  test.each([['passou', () => new Date(Date.now() - 3_600_000).toISOString()], ['ilegível', () => 'amanhã']])('horário %s é recusado, não vira "agora"', async (_, scheduledAt) => {
+    expect((await postar(corpo({ scheduledAt: scheduledAt() }))).code).toBe(400);
   });
 });

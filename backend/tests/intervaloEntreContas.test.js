@@ -9,10 +9,14 @@
  *   pausar não pausa     → pausar no meio da espera precisa impedir as contas seguintes
  */
 
+jest.mock('../src/services/conferirMidias', () => ({ conferirMidias: async () => [] })); // os arquivos daqui não existem
 process.env.ENCRYPTION_KEY = '0'.repeat(63) + '1';
 
 jest.mock('../src/services/publicar', () => ({
-  publicar: jest.fn(async () => ({ mediaId: `ig-${Math.random().toString(36).slice(2)}` })),
+  publicar: jest.fn(async (_conta, _post, { antesDePublicar } = {}) => {
+    await antesDePublicar?.();
+    return { mediaId: `ig-${Math.random().toString(36).slice(2)}` };
+  }),
 }));
 
 const banco = require('./helpers/banco');

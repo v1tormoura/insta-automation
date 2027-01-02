@@ -93,7 +93,7 @@ describe('todos os caminhos de publicação passam por aqui', () => {
 
   test('Postar e Loop usam o mesmo publicador (oficial ou por senha, pelo provider da conta)', () => {
     expect(worker).toContain("conta.provider === 'instagrapi' ? publicarInstagrapi.publicar : publicar");
-    expect(worker).toContain('await publicarNesteProvider(conta, postDaConta);');
+    expect(worker).toContain('await publicarNesteProvider(conta, postDaConta, {');
   });
 });
 
@@ -102,7 +102,7 @@ describe('o ritmo entre contas (como no Publicador)', () => {
   const stories = fs.readFileSync(path.resolve(__dirname, '../src/services/stories.js'), 'utf8');
 
   test('envio (Postar/Loop): contas ao mesmo tempo, na ordem, sem sorteio nem espera aleatória', () => {
-    expect(worker).toContain('emParalelo(');
+    expect(worker).toContain('Promise.all(listas.map(lista => publicarLista(');
     expect(worker).not.toMatch(/embaralhar|Math\.random|comJitter/);
   });
 

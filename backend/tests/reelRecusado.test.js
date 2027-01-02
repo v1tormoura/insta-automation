@@ -53,6 +53,7 @@ test('prepara capa em JPEG com o vídeo limpo e nunca reenvia sem capa', async (
     await expect(publicar(conta, { id: 'p1', postType: 'reel', media: nome, cover: capa, caption: 'oi' })).rejects.toThrow('processar a mídia');
     expect(espiao).toHaveBeenCalledTimes(1);
     expect(gerados).toHaveLength(2);
+    await require('../src/services/reelPronto').esvaziar();
     expect(gerados.every(arquivo => !fs.existsSync(arquivo))).toBe(true);
     expect(fs.existsSync(path.join(UPLOADS, nome))).toBe(true);
     expect(fs.existsSync(path.join(UPLOADS, capa))).toBe(true);

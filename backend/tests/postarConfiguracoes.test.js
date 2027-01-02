@@ -20,6 +20,7 @@ const { publicarNoInstagram } = require('../src/services/publicacao');
 const { publicar } = require('../src/services/publicar');
 const cotaDaApi = require('../src/services/cotaDaApi');
 const { lerMotivos } = require('../src/services/filaDePostagens');
+const reelPronto = require('../src/services/reelPronto');
 const worker = require('../src/worker');
 
 const uploads = path.resolve(__dirname, '../uploads');
@@ -96,6 +97,7 @@ test('o arquivo gerado existe enquanto a Meta lê e some depois, mesmo se ela re
   await expect(publicar(await conta('loja'), post)).rejects.toThrow('recusou');
   expect(vistos).toEqual([expect.any(String), true]);
   expect(vistos[0]).not.toBe(path.join(pasta, 'v.mp4'));
+  await reelPronto.esvaziar();
   expect([fs.existsSync(vistos[0]), fs.existsSync(path.join(pasta, 'v.mp4'))]).toEqual([false, true]);
 }, 60_000);
 
@@ -114,8 +116,8 @@ describe('no envio', () => {
     simultaneousLimit: 1, intervalMinutes: 30, totalRounds: 2, postType: 'post', caption: 'oi', ...campos,
   });
   const proxima = async job => {
-    const [q] = await sql`select run_at from queue_jobs where name = 'job_round' and data->>'jobId' = ${job.id}`;
-    return Math.round((new Date(q.runAt) - Date.now()) / 60_000);
+    const [q] = await sql`select data->>'hora' as hora from queue_jobs where name = 'job_round' and data->>'jobId' = ${job.id}`;
+    return Math.round((new Date(q.hora) - Date.now()) / 60_000);
   };
 
   test('o intervalo conta do começo da rodada, e não depois que a última conta termina', async () => {

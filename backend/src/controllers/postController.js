@@ -18,6 +18,8 @@ const { ordenar, naOrdemDosIds, ORDENS, ORDEM_PADRAO } = require('../services/or
 const { lerDoCorpo: lerMarcaDagua } = require('../services/marcaDagua');
 const { lerDoCorpo: lerLegendaAleatoria } = require('../services/legendaAleatoria');
 const { lerDoCorpo: lerCapasPorConta } = require('../services/capaPorConta');
+const { conferirMidias } = require('../services/conferirMidias');
+const { legendaDaConta } = require('../services/variarLegenda');
 const { normalizarModo, contasPorMidiaDoEnvio, totalDeRodadas, totalDePublicacoes } = require('../services/distribuicao');
 
 const UPLOADS = path.resolve(__dirname, '../../uploads');
@@ -57,7 +59,8 @@ exports.createPost = async (req, res) => {
   const pedidas = [...new Set(lerJson(req.body.accounts, []).map(String).filter(ehUuid))];
   if (!pedidas.length) return res.status(400).json({ error: 'Nenhuma conta selecionada' });
   // Só contas do usuário: um id de outra pessoa é tratado como inexistente.
-  const minhas = new Set((await accounts.de(uid).porIds(pedidas)).map(c => c.id));
+  const contas = await accounts.de(uid).porIds(pedidas);
+  const minhas = new Set(contas.map(c => c.id));
   const accountIds = pedidas.filter(id => minhas.has(id));
   if (accountIds.length !== pedidas.length) return res.status(400).json({ error: 'Conta não encontrada' });
 
@@ -71,9 +74,24 @@ exports.createPost = async (req, res) => {
   // Minutos entre uma conta e a próxima na rodada (0 = todas juntas). Com uma conta só, não se aplica.
   const intervaloEntreContas = accountIds.length > 1 ? Math.min(1440, Math.max(0, Math.round(Number(req.body.intervaloEntreContas) || 0))) : 0;
 
+  // Data ilegível ou que já passou não pode virar "publicar agora" sem ninguém pedir.
+  const quando = req.body.scheduledAt ? new Date(req.body.scheduledAt).getTime() : Date.now();
+  if (!(quando > Date.now() - 5 * 60_000)) return res.status(400).json({ error: 'O horário escolhido já passou. Escolha outro.' });
+
   let postType = req.body.postType || 'reel';
   if (postType === 'auto') postType = ehVideo(midias[0].filename) ? 'reel' : 'post';
   if (!['post', 'reel', 'story'].includes(postType)) postType = 'reel';
+
+  const legendaAleatoria = lerLegendaAleatoria(req.body.legendaAleatoria);
+  const longa = postType !== 'story' && !legendaAleatoria?.ativa
+    && Math.max(...contas.map(c => legendaDaConta({ caption: req.body.caption || '' }, c).legenda.length));
+  if (longa > 2200) return res.status(400).json({ error: `A legenda tem ${longa.toLocaleString('pt-BR')} caracteres. O Instagram aceita até 2.200.` });
+
+  const problemas = await conferirMidias(midias, postType);
+  if (problemas.length) {
+    const lista = problemas.slice(0, 3).map(p => `Mídia ${p.posicao + 1}: ${p.motivo}`).join('. ');
+    return res.status(400).json({ error: `${lista}${problemas.length > 3 ? `. E mais ${problemas.length - 3} com problema` : ''}.`, problemas });
+  }
 
   // A ordem é decidida uma vez e gravada; a semente torna a ordem aleatória reproduzível.
   const sementeDaOrdem = req.body.sementeDaOrdem || crypto.randomBytes(8).toString('hex');
@@ -116,7 +134,7 @@ exports.createPost = async (req, res) => {
     midiasAleatorias,
     sementeDaOrdem,
     marcaDagua: await require('../services/logoDoUsuario').resolverNaMarca(lerMarcaDagua(req.body.marcaDagua), req.user.id),
-    legendaAleatoria: lerLegendaAleatoria(req.body.legendaAleatoria),
+    legendaAleatoria,
     capasPorConta: lerCapasPorConta(req.body.capasPorConta, arquivos.filter(f => f.fieldname === 'capas')),
     rodizioDeMidias: distribuicao === 'deslocado',
     distribuicao,
@@ -133,8 +151,7 @@ exports.createPost = async (req, res) => {
     postsTotal: loopInfinito ? 0 : totalDePublicacoes({ midias: mediaFiles, contas: accountIds, contasPorMidia }),
   });
 
-  const atraso = req.body.scheduledAt ? Math.max(new Date(req.body.scheduledAt).getTime() - Date.now(), 0) : 0;
-  await agendarRodada(job.id, atraso || 0);
+  await agendarRodada(job.id, Math.max(0, quando - Date.now()));
 
   broadcast('posts', { action: 'created' }, uid);
   await require('../services/smartActivity/eventosDePublicacao').notificarEnvio({
@@ -536,7 +553,7 @@ exports.fimDaFila = async (req, res) => {
   const ativos = await sql`
     select j.id, j.name, j.account_ids, j.media_files, j.contas_por_midia, j.simultaneous_limit,
            j.rodizio_de_midias, j.interval_minutes, j.intervalo_entre_contas, j.total_rounds, j.current_round,
-           j.type, j.next_round_at, (select min(q.run_at) from queue_jobs q where q.name = 'job_round' and q.data->>'jobId' = j.id::text) as proxima
+           j.type, j.next_round_at, (select min(coalesce((q.data->>'hora')::timestamptz, q.run_at)) from queue_jobs q where q.name = 'job_round' and q.data->>'jobId' = j.id::text) as proxima
     from jobs j
     where j.usuario_id = ${req.user.id} and j.status in ('queued', 'running', 'waiting_interval')
       and j.account_ids && ${ids}::uuid[]`;

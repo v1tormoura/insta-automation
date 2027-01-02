@@ -13,6 +13,7 @@ jest.mock('../src/services/videoProcessor', () => ({
 const fs = require('fs');
 const path = require('path');
 const { publicar } = require('../src/services/publicar');
+const reelPronto = require('../src/services/reelPronto');
 const { publicarNoInstagram } = require('../src/services/publicacao');
 const { prepararParaConta, marcaDe } = require('../src/services/midiaPorConta');
 const { convertToReelFormat, isVideo } = require('../src/services/videoProcessor');
@@ -54,6 +55,7 @@ test('por padrão gera o arquivo limpo e envia a legenda original', async () => 
   expect(prepararParaConta).not.toHaveBeenCalled();
   expect(convertToReelFormat).toHaveBeenCalledWith(original, { limparMetadados: true, quality: 'high' });
   expect(publicarNoInstagram.mock.calls[0][1]).toMatchObject({ legenda: '🎁', midia: { arquivo: convertido } });
+  await reelPronto.esvaziar();
   expect(fs.existsSync(convertido)).toBe(false);
 });
 

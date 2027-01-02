@@ -23,11 +23,13 @@ const graph = require('./services/instagramAPI');
 const contas = require('./services/contas');
 const cotaDaApi = require('./services/cotaDaApi');
 const { podePublicar } = require('./services/ritmoDaConta');
+const { valeTentarDepois } = require('./services/publicacao');
 const traduzirErro = require('./utils/traduzirErro');
 const avisos = require('./services/smartActivity/eventosDePublicacao');
 const { contasDoEnvio } = require('./services/midiasPorSair');
+const { lerMotivos } = require('./services/filaDePostagens');
 
-const { emParalelo } = require('./utils/emParalelo');
+const { semaforo } = require('./utils/semaforo');
 
 const delay = ms => new Promise(r => setTimeout(r, ms));
 /* Tinha 5 min — menos que os 10 min que `accounts.travar`/`destravarVencidas`
@@ -44,9 +46,20 @@ const TETO_ESPERA_MS = 6 * 60 * 60 * 1000;
 const ESTADOS_ATIVOS = ['queued', 'running', 'waiting_interval'];
 
 /* Como no Publicador: contas diferentes publicam ao mesmo tempo (até este
-   limite), e a MESMA conta espera ao menos 1 min entre uma publicação e outra. */
-const PUBLICACOES_SIMULTANEAS = Math.max(1, Number(process.env.PUBLICACOES_SIMULTANEAS) || 5);
+   limite, no servidor inteiro), e a MESMA conta espera ao menos 1 min entre uma
+   publicação e outra. Quem só espera a hora, com tudo pronto, não ocupa vaga. */
+const PUBLICACOES_SIMULTANEAS = Math.max(1, Number(process.env.PUBLICACOES_SIMULTANEAS) || 10);
+const vagasDePublicacao = semaforo(PUBLICACOES_SIMULTANEAS);
 const INTERVALO_MINIMO_DA_CONTA_MS = 60_000;
+
+/* Converter, subir e esperar a Meta processar leva minutos. A rodada começa
+   antes da hora marcada, deixa tudo pronto e publica na hora. */
+const ANTECEDENCIA_MS = 60_000 * (Number(process.env.ANTECEDENCIA_MIN) || 6);
+/* Atraso maior que este não é mais a mesma hora (servidor fora do ar): as
+   rodadas seguintes contam de agora, senão sairiam emendadas para recuperar. */
+const ATRASO_TOLERADO_MS = 10 * 60_000;
+/* Instabilidade da Meta que sobrou depois das tentativas da própria publicação. */
+const NOVAS_TENTATIVAS_MS = [10, 30, 90].map(min => min * 60_000);
 
 /* O relógio do envio, trocável nos testes (que não esperam minutos de verdade). */
 const relogio = { agora: () => Date.now(), esperar: ms => delay(ms) };
@@ -55,19 +68,19 @@ const ESPERA_DA_RODADA_ANTERIOR_MS = 15_000;
 
 /**
  * Espera `ms` no meio de uma rodada sem parecer travada: a cada 30 s dá sinal
- * de vida no envio e confere se ele foi pausado ou cancelado. Devolve false
- * quando o envio parou (quem chamou não publica mais nada).
+ * de vida no envio e confere se ele foi pausado, cancelado ou apagado. Devolve
+ * false quando o envio parou (quem chamou não publica mais nada).
  */
-async function esperarNoEnvio(jobId, ms) {
+async function esperarNoEnvio(jobId, ms = 0) {
   const fim = relogio.agora() + ms;
-  while (relogio.agora() < fim) {
-    await relogio.esperar(Math.min(PULSO_MS, fim - relogio.agora()));
-    const [{ status } = {}] = await sql`update jobs set updated_at = now() where id = ${jobId} returning status`;
-    if (['paused', 'cancelled'].includes(status)) return false;
+  for (;;) {
+    const falta = fim - relogio.agora();
+    if (falta > 0) await relogio.esperar(Math.min(PULSO_MS, falta));
+    const [job] = await sql`update jobs set updated_at = now() where id = ${jobId} returning status`;
+    if (!job || ['paused', 'cancelled'].includes(job.status)) return false;
+    if (relogio.agora() >= fim) return true;
   }
-  return true;
 }
-
 
 function mesmoDia(data) {
   if (!data) return false;
@@ -127,81 +140,105 @@ async function agendarComentarioFixado(conta, post, mediaId) {
   }
 }
 
+/** Insiste numa gravação que não pode se perder por um soluço do banco. Nunca lança. */
+async function insistir(oQue, gravar) {
+  for (let tentativa = 1; tentativa <= 5; tentativa++) {
+    try { return await gravar(); } catch (err) {
+      console.error(`⚠️ [Publicar] ${oQue} não gravado (tentativa ${tentativa}): ${err.message}`);
+      if (tentativa < 5) await delay(1000 * 2 ** tentativa);
+    }
+  }
+  return null;
+}
+
+/* A mídia já está no ar. Falhar aqui não é falha de publicação: tratada como
+   tal, o "tentar de novo" publicaria outra vez. */
+async function registrarPublicacao(conta, post, { mediaId, permalink }) {
+  const registro = { accountId: conta.id, igMediaId: mediaId || null, permalink: permalink || null, em: new Date().toISOString() };
+  if (post.id) {
+    await insistir(`@${conta.username}: resultado do post`, () => sql.begin(async t => {
+      await t`
+        update posts set ig_media_id = coalesce(${mediaId || null}, ig_media_id),
+          midias_publicadas = midias_publicadas || ${t.json([registro])}
+        where id = ${post.id}`;
+      await t`delete from publicacoes_em_curso where post_id = ${post.id} and account_id = ${conta.id}`;
+    }));
+  }
+  await insistir(`@${conta.username}: contagem do dia`, () => accounts.update(conta.id, {
+    postsToday: (mesmoDia(conta.lastPostDate) ? conta.postsToday || 0 : 0) + 1, lastPostDate: new Date(), lastPostAt: new Date(),
+    healthStatus: 'ativa', lastError: '', ...CONTA_LIVRE,
+  }));
+}
+
+const CONTA_LIVRE = { isBusy: false, busySince: null, busyReason: '' };
+const PULSO_DA_TRAVA_MS = 3 * 60_000;
+
 /**
  * Publica `post` na conta. Lança em falha — com `code: 'RHYTHM_WAIT'` e
- * `retryAt` quando é só "agora não" (ritmo ou cota), para quem chama reagendar.
- * @returns {Promise<{ok: true, mediaId: string}>}
+ * `retryAt` quando é só "agora não" (ritmo ou cota), e `'TENTAR_DEPOIS'` quando
+ * foi instabilidade da Meta e quem chama pediu para saber (`tentarDepois`).
+ *
+ * `antesDePublicar` é chamado com a mídia já pronta na Meta, e pode segurar a
+ * publicação até a hora ou desistir dela (lançando). Com `adiantado` a conta só
+ * é travada nesse ponto: preparar minutos antes não pode prender um story que
+ * alguém mandou agora.
+ * @returns {Promise<{ok: true, mediaId: string|null}>}
  */
-async function publicarNaConta(contaAlvo, post, { respeitarRitmo = true } = {}) {
-  const atual = await accounts.findById(contaAlvo.id);
-  if (!atual) throw erroComCodigo('Conta não encontrada', 'ACCOUNT_UNAVAILABLE');
-  if (atual.healthStatus === 'banida') throw erroComCodigo(`Conta @${atual.username} está banida — publicação cancelada`, 'ACCOUNT_UNAVAILABLE');
-
-  let conta = await travarConta(atual.id, atual.username);
-  broadcast('accounts', { action: 'busy', accountId: conta.id }, conta.usuarioId);
-
-  /* Daqui até o início do try de publicar: qualquer exceção nesta faixa
-     (um soluço do banco no update, uma falha inesperada dentro do próprio
-     cálculo de ritmo/cota) saía sem destravar a conta — a trava ficava presa
-     até `destravarVencidas` ou a própria `travar` reclamá-la como órfã,
-     minutos depois. Quem tentasse publicar nessa conta enquanto isso via
-     exatamente "conta em uso — tempo de espera esgotado", sem a conta estar
-     de fato publicando nada. */
-  let ritmo;
-  try {
-    if (!mesmoDia(conta.lastPostDate)) {
-      conta = await accounts.update(conta.id, { postsToday: 0, lastPostDate: new Date() });
-    }
-    // Story manual (tela de Stories) sai na hora: quem clicou está esperando.
-    ritmo = respeitarRitmo ? await podePublicarAgora(conta) : { pode: true };
-  } catch (err) {
-    await accounts.destravar(conta.id).catch(() => {});
-    throw err;
-  }
-  if (!ritmo.pode) {
-    await accounts.destravar(conta.id);
-    if (ritmo.verificacao) {
-      throw erroComCodigo(ritmo.motivo || 'Instagram pediu verificação nesta conta', 'ACCOUNT_VERIFICATION_REQUIRED');
-    }
-    throw erroComCodigo(ritmo.motivo || 'Aguardando janela de publicação', 'RHYTHM_WAIT', { retryAt: ritmo.ate });
-  }
+async function publicarNaConta(contaAlvo, post, { respeitarRitmo = true, antesDePublicar = null, adiantado = false, tentarDepois = false } = {}) {
+  let conta = await accounts.findById(contaAlvo.id);
+  if (!conta) throw erroComCodigo('Conta não encontrada', 'ACCOUNT_UNAVAILABLE');
+  if (conta.healthStatus === 'banida') throw erroComCodigo(`Conta @${conta.username} está banida — publicação cancelada`, 'ACCOUNT_UNAVAILABLE');
 
   const tipo = post.postType || 'reel';
+  let pulso = null, enviando = false, publicada;
+  const travar = async () => {
+    if (pulso) return;
+    conta = await travarConta(conta.id, conta.username);
+    // Processar um vídeo pode passar dos 10 min em que uma trava é dada como abandonada.
+    pulso = setInterval(() => accounts.manterTrava(conta.id).catch(() => {}), PULSO_DA_TRAVA_MS);
+    pulso.unref?.();
+    broadcast('accounts', { action: 'busy', accountId: conta.id }, conta.usuarioId);
+  };
+
   try {
+    if (!adiantado) await travar();
+    // Story manual (tela de Stories) sai na hora: quem clicou está esperando.
+    const ritmo = respeitarRitmo ? await podePublicarAgora(conta) : { pode: true };
+    if (ritmo.verificacao) throw erroComCodigo(ritmo.motivo, 'ACCOUNT_VERIFICATION_REQUIRED');
+    if (!ritmo.pode) throw erroComCodigo(ritmo.motivo || 'Aguardando janela de publicação', 'RHYTHM_WAIT', { retryAt: ritmo.ate });
+
     const postDaConta = tipo === 'story' ? post : require('./services/capaPorConta').aplicar(post, conta);
     console.log(`[Publicar] @${conta.username} — ${tipo} ${post.media}`);
     const publicarNesteProvider = conta.provider === 'instagrapi' ? publicarInstagrapi.publicar : publicar;
-    const { mediaId, permalink, ...resultado } = await publicarNesteProvider(conta, postDaConta);
-
-    await accounts.update(conta.id, {
-      postsToday: (conta.postsToday || 0) + 1, lastPostDate: new Date(), lastPostAt: new Date(),
-      healthStatus: 'ativa', lastError: '', isBusy: false, busySince: null, busyReason: '',
+    enviando = true;
+    publicada = await publicarNesteProvider(conta, postDaConta, {
+      antesDePublicar: async () => { await antesDePublicar?.(); await travar(); },
     });
-    if (mediaId && post.id) {
-      await sql`
-        update posts set ig_media_id = ${mediaId},
-          midias_publicadas = midias_publicadas || ${sql.json([{ accountId: conta.id, igMediaId: mediaId, permalink: permalink || null, em: new Date().toISOString() }])}
-        where id = ${post.id}`;
-    }
-    console.log(`✅ [Publicar] @${conta.username} — publicado (${mediaId})`);
-    broadcast('accounts', { action: 'synced' }, conta.usuarioId);
-    avisos.notificarPublicado({ conta, contentType: tipo }).catch(e => console.log('[Aviso]', e.message));
-    await agendarComentarioFixado(conta, post, mediaId);
-    return { ok: true, mediaId, ...resultado };
   } catch (err) {
+    clearInterval(pulso);
+    const livre = pulso ? CONTA_LIVRE : {};
+    // Nada disto é notícia sobre a conta: só solta a trava, se for nossa.
+    if (!enviando || ['ENVIO_PARADO', 'ACCOUNT_BUSY'].includes(err?.code)) {
+      if (pulso) await accounts.destravar(conta.id).catch(() => {});
+      throw err;
+    }
     console.log(`❌ [Publicar] @${conta.username}: ${err.message}`);
-    const update = { isBusy: false, busySince: null, busyReason: '' };
 
     if (cotaDaApi.ehErroDeCota(err)) {
       cotaDaApi.marcarCheia(conta);
-      await accounts.update(conta.id, update);
+      await accounts.update(conta.id, livre);
       const ate = await cotaDaApi.proximaLiberacao(conta);
       throw erroComCodigo(`@${conta.username}: ${cotaDaApi.motivo({ usage: cotaDaApi.LIMITE, limite: cotaDaApi.LIMITE }, ate)}`, 'RHYTHM_WAIT', { retryAt: ate });
+    }
+    // Na conta por senha não dá para conferir se a mídia saiu: insistir poderia repeti-la.
+    if (tentarDepois && conta.provider !== 'instagrapi' && valeTentarDepois(err)) {
+      await accounts.update(conta.id, livre);
+      throw erroComCodigo(traduzirErro(err), 'TENTAR_DEPOIS');
     }
 
     // Só muda a saúde quando o Instagram disse algo sobre a CONTA.
     const c = contas.classificarErro(err);
-    update.lastError = c?.mensagem || traduzirErro(err);
+    const update = { ...livre, lastError: c?.mensagem || traduzirErro(err) };
     if (c) update.healthStatus = c.status;
     if (c?.status === 'banida') {
       update.status = 'banida';
@@ -212,6 +249,15 @@ async function publicarNaConta(contaAlvo, post, { respeitarRitmo = true } = {}) 
     avisos.notificarErro({ conta, contentType: tipo, erro: update.lastError }).catch(e => console.log('[Aviso]', e.message));
     throw err;
   }
+  clearInterval(pulso);
+
+  const { mediaId, permalink, ...resultado } = publicada;
+  await registrarPublicacao(conta, post, { mediaId, permalink });
+  console.log(`✅ [Publicar] @${conta.username} — publicado (${mediaId || 'sem id'})`);
+  broadcast('accounts', { action: 'synced' }, conta.usuarioId);
+  avisos.notificarPublicado({ conta, contentType: tipo }).catch(e => console.log('[Aviso]', e.message));
+  await agendarComentarioFixado(conta, post, mediaId);
+  return { ok: true, mediaId: mediaId || null, ...resultado };
 }
 
 /** O que dizer quando a publicação saiu mas a legenda não (ou não deu para confirmar). */
@@ -239,16 +285,27 @@ async function concluirEnvio(job) {
   });
 }
 
-async function agendarRodada(jobId, atrasoMs = 0) {
+/**
+ * Marca a próxima rodada para daqui a `atrasoMs`. O trabalho entra na fila um
+ * pouco antes, para a mídia estar pronta na Meta quando a hora chegar; a hora
+ * oficial vai em `hora`. Numa espera de cota não há o que adiantar.
+ * `folgaMs`: o tempo de a rodada que está terminando sair do caminho.
+ */
+async function agendarRodada(jobId, atrasoMs = 0, { adiantar = true, folgaMs = Math.min(atrasoMs, 2000) } = {}) {
   await fila.cancelarPorDados('job_round', 'jobId', jobId);
-  await fila.enfileirar('job_round', { jobId }, { atrasoMs });
+  await fila.enfileirar('job_round', { jobId, hora: new Date(Date.now() + atrasoMs).toISOString() },
+    { atrasoMs: Math.max(folgaMs, atrasoMs - (adiantar ? ANTECEDENCIA_MS : 0)) });
 }
 
 /* A hora de um envio agendado só existe na fila, que a pausa esvazia: sem
    guardá-la, retomar publicaria na hora o que era para amanhã. */
 async function pausarEnvio(job) {
-  const [{ proxima }] = await sql`select min(run_at) as proxima from queue_jobs
-    where name = 'job_round' and status = 'queued' and data->>'jobId' = ${String(job.id)}`;
+  const [{ proxima }] = await sql`
+    select min(hora) as proxima from (
+      select status, coalesce((data->>'hora')::timestamptz, run_at) as hora from queue_jobs
+      where name = 'job_round' and data->>'jobId' = ${String(job.id)}) q
+    -- Rodada já começada mas antes da hora: está só preparando a mídia.
+    where status = 'queued' or hora > now()`;
   const atualizado = await jobs.update(job.id, { status: 'paused', nextRoundAt: proxima || null });
   await fila.cancelarPorDados('job_round', 'jobId', job.id);
   return atualizado;
@@ -273,7 +330,7 @@ async function duracaoDoVideo(media) {
 }
 
 /** O post desta mídia nesta rodada — o mesmo, se a rodada rodar de novo. */
-async function postDaRodada(job, media, rodada, legenda, contasDoPost = null) {
+async function postDaRodada(job, media, rodada, { legenda, contas: contasDoPost, hora }) {
   const video = /\.(mp4|mov|webm|avi|mkv)$/i.test(media);
   let postType = job.postType || 'reel';
   if (postType === 'reel' && !video) postType = 'post';
@@ -285,7 +342,7 @@ async function postDaRodada(job, media, rodada, legenda, contasDoPost = null) {
       cover: job.cover || '', caption: legenda ?? (job.caption || ''), ctaComment: job.ctaComment || '',
       marcaDagua: job.marcaDagua?.ativa ? job.marcaDagua : null,
       capasPorConta: job.capasPorConta?.length ? job.capasPorConta : null,
-      accountIds: contasDoPost?.length ? contasDoPost : job.accountIds, status: 'processando', scheduledAt: new Date(),
+      accountIds: contasDoPost?.length ? contasDoPost : job.accountIds, status: hora > relogio.agora() ? 'agendado' : 'processando', scheduledAt: new Date(hora),
     })}
     on conflict (job_id, job_ciclo, media, job_round) where job_id is not null do nothing
     returning *`;
@@ -318,7 +375,54 @@ async function encerrarPendentes(jobId) {
   return lista.length;
 }
 
-async function processarRodada({ jobId }) {
+/**
+ * As rodadas acabaram. Se alguma mídia ainda espera para sair numa conta (cota,
+ * nova tentativa), o envio continua aberto: dá para pausar e cancelar, e o
+ * aviso de "envio concluído" sai quando estiver mesmo concluído.
+ */
+async function encerrarRodadas(job) {
+  const [{ proxima }] = await sql`
+    select min(q.run_at) as proxima from queue_jobs q join posts p on p.id::text = q.data->>'postId'
+    where q.name = 'post' and q.data ? 'contas' and p.job_id = ${job.id}`;
+  if (!proxima) return concluirEnvio(job);
+  const espera = Math.max(0, new Date(proxima).getTime() - Date.now()) + PISO_INTERVALO_MS;
+  await sql`update jobs set status = 'waiting_interval', next_round_at = ${new Date(Date.now() + espera)}
+    where id = ${job.id} and status not in ('paused', 'cancelled')`;
+  await agendarRodada(job.id, espera, { adiantar: false });
+  broadcast('jobs', { action: 'job_updated', jobId: job.id }, job.usuarioId);
+}
+
+/**
+ * Deixa para depois a mídia nas contas que não puderam agora; as outras contas
+ * e as próximas rodadas seguem. Uma por minuto, para a conta não receber tudo junto.
+ * @param {{post: object, conta: object, ate: number}[]} adiadas
+ */
+async function adiarPublicacoes(adiadas, { jobId = null, tentativa = 0 } = {}) {
+  const porPost = new Map();
+  for (const a of adiadas) {
+    const p = porPost.get(a.post.id) || { postId: a.post.id, contas: [], ate: a.ate };
+    p.contas.push(String(a.conta.id));
+    p.ate = Math.min(p.ate, a.ate);
+    porPost.set(a.post.id, p);
+  }
+  const [{ naFrente }] = jobId ? await sql`
+    select count(*) as na_frente from queue_jobs q join posts p on p.id::text = q.data->>'postId'
+    where q.name = 'post' and q.status = 'queued' and p.job_id = ${jobId}` : [{ naFrente: 0 }];
+  let vez = naFrente;
+  for (const { postId, contas: quais, ate } of porPost.values()) {
+    const espera = Math.min(TETO_ESPERA_MS, Math.max(PISO_INTERVALO_MS, ate - Date.now())) + vez++ * INTERVALO_MINIMO_DA_CONTA_MS;
+    await fila.enfileirar('post', { postId, contas: quais, tentativa }, { atrasoMs: espera });
+    console.log(`⏳ [Post] ${postId} — ${quais.length} conta(s) para depois; nova tentativa em ${(espera / 60_000).toFixed(1)} min`);
+  }
+}
+
+/** Quando tentar de novo o que foi adiado (a cota diz a hora; sem ela, em 5 min). */
+function horaDeVoltar(err) {
+  const data = new Date(err.retryAt || NaN).getTime();
+  return Number.isFinite(data) ? data : Date.now() + 5 * 60_000;
+}
+
+async function processarRodada({ jobId, hora = null }) {
   const job = await jobs.findById(jobId);
   if (!job || ['cancelled', 'completed', 'paused'].includes(job.status)) return;
 
@@ -327,7 +431,7 @@ async function processarRodada({ jobId }) {
   const [{ rodando }] = await sql`
     select count(*) as rodando from queue_jobs where name = 'job_round' and status = 'running' and data->>'jobId' = ${String(jobId)}`;
   if (rodando > 1) {
-    await agendarRodada(jobId, ESPERA_DA_RODADA_ANTERIOR_MS);
+    await agendarRodada(jobId, Math.max(0, new Date(hora || 0).getTime() - Date.now()), { folgaMs: ESPERA_DA_RODADA_ANTERIOR_MS });
     return;
   }
 
@@ -338,7 +442,7 @@ async function processarRodada({ jobId }) {
   let rodada = job.currentRound;
   if (rodada >= rodadasDoEnvio) {
     if (job.type !== 'loop') {
-      await concluirEnvio(job);
+      await encerrarRodadas(job);
       return;
     }
     rodada = 0;
@@ -348,8 +452,11 @@ async function processarRodada({ jobId }) {
     broadcast('posts', { action: 'loop_cycled', jobId: job.id }, job.usuarioId);
   }
 
+  const marcada = new Date(hora || NaN).getTime();
+  const inicioDaRodada = marcada > relogio.agora() - ATRASO_TOLERADO_MS ? marcada : relogio.agora();
+  let comecou = inicioDaRodada <= relogio.agora();
   const [ativado] = await sql`
-    update jobs set status = 'running', started_at = coalesce(started_at, now())
+    update jobs set ${comecou ? sql`status = 'running'` : sql`next_round_at = ${new Date(inicioDaRodada)}`}, started_at = coalesce(started_at, now())
     where id = ${job.id} and status not in ('paused', 'cancelled', 'completed')
     returning *`;
   if (!ativado) return;
@@ -376,7 +483,6 @@ async function processarRodada({ jobId }) {
   }
   const disponiveis = vereditos.filter(v => v.ritmo.pode).map(v => v.conta);
 
-  const inicioDaRodada = relogio.agora();
   const intervaloDoJob = () => Math.max(PISO_INTERVALO_MS, (job.intervalMinutes || 0) * 60_000);
 
   /* Uma espera de cota/janela tem hora para tentar de novo. Verificação do
@@ -388,20 +494,9 @@ async function processarRodada({ jobId }) {
     const espera = Math.min(TETO_ESPERA_MS, Math.max(intervaloDoJob(), ateLiberar));
     console.log(`[Envio] "${job.name}" — nenhuma conta disponível agora: ${vereditos.map(v => `${v.conta.username}: ${v.ritmo.motivo}`).join(' | ')}`);
     await jobs.update(job.id, { status: 'waiting_interval', nextRoundAt: new Date(Date.now() + espera) });
-    await agendarRodada(job.id, espera);
+    await agendarRodada(job.id, espera, { adiantar: false });
     broadcast('jobs', { action: 'job_updated', jobId: job.id }, job.usuarioId);
     return;
-  }
-
-  /* Se algumas contas da rodada já estão aguardando a Meta/uma janela, as
-     outras podem publicar agora. A rodada, porém, só avança depois que as
-     bloqueadas também forem tentadas; do contrário o restante virava erro ou
-     sumia da fila. */
-  let adiadoAte = null;
-  const bloqueadas = vereditos.filter(v => !v.ritmo.pode && !v.ritmo.verificacao);
-  if (bloqueadas.length) {
-    const datas = bloqueadas.map(v => new Date(v.ritmo.ate || Date.now() + 5 * 60_000).getTime()).filter(Number.isFinite);
-    if (datas.length) adiadoAte = Math.max(...datas);
   }
 
   const sorteio = await require('./services/legendaAleatoria').sortearParaRodada(job, plano.distintas.length)
@@ -410,14 +505,13 @@ async function processarRodada({ jobId }) {
   const semLegendaNoSorteio = sorteio?.vazia && !String(job.caption || '').trim();
   const avisoDoSorteio = `legenda: nenhuma legenda ativa${sorteio?.categoria ? ` em "${sorteio.categoria}"` : ' na biblioteca'} para sortear, e a caixa de legenda estava vazia`;
 
+  // Sem o registro não se publica: se falhar, a fila repete a rodada inteira em vez de pular a mídia.
   const preparadas = [];
   for (const [i, media] of plano.distintas.entries()) {
-    try {
-      const post = await postDaRodada(job, media, rodada, sorteio?.legendas?.[i]?.texto, contasDaMidia(media));
-      preparadas.push({ media, post, sucessos: 0, sucessoIds: [], erros: [], avisos: semLegendaNoSorteio ? [avisoDoSorteio] : [] });
-    } catch (err) {
-      console.log(`⚠️ [Envio] "${job.name}" — preparo de ${media} falhou: ${err.message}`);
-    }
+    const post = await postDaRodada(job, media, rodada, {
+      legenda: sorteio?.legendas?.[i]?.texto, contas: contasDaMidia(media), hora: inicioDaRodada,
+    });
+    preparadas.push({ media, post, sucessoIds: [], erros: [], avisos: semLegendaNoSorteio ? [avisoDoSorteio] : [] });
   }
 
   let sucessos = 0, erros = 0, parado = false;
@@ -438,69 +532,98 @@ async function processarRodada({ jobId }) {
   // Rodada repetida (restart no meio): quem já recebeu não recebe de novo.
   const jaPublicado = new Set(preparadas.flatMap(p => (p.post.midiasPublicadas || []).map(m => `${p.post.id}:${m.accountId}`)));
   const porMidia = new Map(preparadas.map(p => [p.media, p]));
-  const pares = [];
-  for (const conta of disponiveis) {
-    for (const nome of plano.porConta.get(String(conta.id)) || []) {
-      const p = porMidia.get(nome);
-      if (p && !jaPublicado.has(`${p.post.id}:${conta.id}`)) pares.push({ accountId: conta.id, conta, preparada: p });
-    }
-  }
   // Uma fila por conta; as contas publicam ao mesmo tempo, cada uma na sua ordem.
-  const porContaNaRodada = new Map();
-  for (const par of pares) {
-    if (!porContaNaRodada.has(par.accountId)) porContaNaRodada.set(par.accountId, []);
-    porContaNaRodada.get(par.accountId).push(par);
+  const filaDe = conta => (plano.porConta.get(String(conta.id)) || [])
+    .map(nome => ({ conta, preparada: porMidia.get(nome) }))
+    .filter(({ preparada }) => !jaPublicado.has(`${preparada.post.id}:${conta.id}`));
+  const comTrabalho = lista => lista.map(filaDe).filter(l => l.length);
+
+  // Conta com a cota cheia ou Meta instável: só a mídia dela espera, as outras seguem.
+  const adiadas = [];
+  const semCota = new Set();
+  const adiarPelaCota = (lista, ate) => {
+    semCota.add(String(lista[0].conta.id));
+    adiadas.push(...lista.map(({ conta, preparada }) => ({ conta, post: preparada.post, ate })));
+  };
+  const bloqueadas = vereditos.filter(v => !v.ritmo.pode && !v.ritmo.verificacao);
+  for (const lista of comTrabalho(bloqueadas.map(v => v.conta))) {
+    adiarPelaCota(lista, horaDeVoltar({ retryAt: bloqueadas.find(v => v.conta === lista[0].conta).ritmo.ate }));
   }
 
-  const publicarLista = async lista => {
+  /** Chegou a hora: o envio e a mídia passam de "na fila" para "publicando". */
+  const comecar = async post => {
+    if (!comecou) {
+      comecou = true;
+      await sql`update jobs set status = 'running' where id = ${job.id} and status not in ('paused', 'cancelled', 'completed')`;
+      broadcast('jobs', { action: 'job_updated', jobId: job.id }, job.usuarioId);
+    }
+    if (post.status !== 'processando') {
+      post.status = 'processando';
+      await posts.update(post.id, { status: 'processando' });
+      broadcast('posts', { action: 'updated' }, job.usuarioId);
+    }
+  };
+
+  /** Publica as mídias de uma conta; a primeira vai ao ar em `alvo`, com tudo já pronto na Meta. */
+  const publicarLista = async (lista, alvo) => {
     for (const [i, { conta, preparada }] of lista.entries()) {
-      if (i > 0 && !(await esperarNoEnvio(job.id, INTERVALO_MINIMO_DA_CONTA_MS))) {
-        parado = true;
-        return;
-      }
-      // Sinal de vida + leitura do status: pausar/cancelar vale no meio da rodada.
-      const [{ status } = {}] = await sql`update jobs set updated_at = now() where id = ${job.id} returning status`;
-      if (parado || ['paused', 'cancelled'].includes(status)) { parado = true; return; }
+      // Pausar e cancelar valem no meio da rodada, inclusive com a mídia já pronta.
+      const segue = async ms => { if (parado || !(await esperarNoEnvio(job.id, ms))) parado = true; return !parado; };
+      if (!(await segue(i > 0 ? INTERVALO_MINIMO_DA_CONTA_MS : 0))) return;
+      const soltarVaga = await vagasDePublicacao.pegar();
       try {
-        const r = await publicarNaConta(conta, preparada.post);
-        preparada.sucessos++; preparada.sucessoIds.push(String(conta.id)); sucessos++;
+        if (parado) return;
+        const r = await publicarNaConta(conta, preparada.post, {
+          adiantado: alvo > relogio.agora(), tentarDepois: true,
+          antesDePublicar: async () => {
+            soltarVaga();
+            if (!(await segue(alvo - relogio.agora()))) throw erroComCodigo('envio pausado ou cancelado', 'ENVIO_PARADO', { parar: true });
+            await comecar(preparada.post);
+          },
+        });
+        preparada.sucessoIds.push(String(conta.id)); sucessos++;
         const aviso = avisoDaLegenda(r);
         if (aviso) preparada.avisos.push(`@${conta.username}: ${aviso}`);
         if (r?.hashtagsCortadas && !preparada.avisos.some(x => x.startsWith('hashtags:'))) {
           preparada.avisos.push(`hashtags: ${r.hashtagsCortadas} retirada(s) da legenda — o Instagram aceita até 5 por post`);
         }
       } catch (err) {
-        if (err?.code === 'RHYTHM_WAIT') {
-          const data = new Date(err.retryAt || Date.now() + 5 * 60_000).getTime();
-          adiadoAte = Math.max(adiadoAte || 0, Number.isFinite(data) ? data : Date.now() + 5 * 60_000);
-          console.log(`⏳ [Envio] @${conta.username} — publicação adiada; retomará após a liberação da conta/API`);
-          return;
-        }
+        if (err?.code === 'ENVIO_PARADO') return;
+        if (err?.code === 'RHYTHM_WAIT') { adiarPelaCota(lista.slice(i), horaDeVoltar(err)); return; }
+        if (err?.code === 'TENTAR_DEPOIS') { adiadas.push({ conta, post: preparada.post, ate: Date.now() + NOVAS_TENTATIVAS_MS[0] }); continue; }
         preparada.erros.push(`@${conta.username}: ${traduzirErro(err)}`); erros++;
+      } finally {
+        soltarVaga();
       }
     }
   };
 
   /* Intervalo entre contas (como no Nexora antigo): uma conta de cada vez, na
-     ordem escolhida, a k-ésima começando k × intervalo depois da primeira.
-     Sem ele, as contas publicam juntas (até PUBLICACOES_SIMULTANEAS). Numa
-     rodada retomada depois de reiniciar, quem já publicou não está em
-     `porContaNaRodada` — o espaçamento recomeça pelas que faltam. */
-  const listas = [...porContaNaRodada.values()];
+     ordem escolhida, a k-ésima saindo k × intervalo depois da primeira. Sem
+     ele, as contas publicam juntas. Numa rodada retomada depois de reiniciar,
+     quem já publicou não está em `listas` — o espaçamento recomeça pelas que
+     faltam. */
+  const listas = comTrabalho(disponiveis);
   const passoEntreContas = Math.max(0, Number(job.intervaloEntreContas) || 0) * 60_000;
   if (passoEntreContas > 0 && listas.length > 1) {
     const ordem = new Map((job.accountIds || []).map((id, i) => [String(id), i]));
-    listas.sort((a, b) => (ordem.get(String(a[0].accountId)) ?? 0) - (ordem.get(String(b[0].accountId)) ?? 0));
-    const inicio = relogio.agora();
+    listas.sort((a, b) => (ordem.get(String(a[0].conta.id)) ?? 0) - (ordem.get(String(b[0].conta.id)) ?? 0));
+    const inicio = Math.max(inicioDaRodada, relogio.agora());
     for (const [k, lista] of listas.entries()) {
-      const falta = inicio + k * passoEntreContas - relogio.agora();
-      if (falta > 0 && !(await esperarNoEnvio(job.id, falta))) parado = true;
+      const alvo = inicio + k * passoEntreContas;
+      if (k && !(await esperarNoEnvio(job.id, alvo - ANTECEDENCIA_MS / 2 - relogio.agora()))) parado = true;
       if (parado) break;
-      await publicarLista(lista);
+      await publicarLista(lista, alvo);
     }
   } else {
-    await emParalelo(listas, PUBLICACOES_SIMULTANEAS, publicarLista);
+    await Promise.all(listas.map(lista => publicarLista(lista, inicioDaRodada)));
   }
+
+  /* Todas as contas sem cota: a rodada espera por elas. Loop também espera —
+     adiar por conta acumularia uma volta em cima da outra. */
+  const daRodada = [...listas, ...comTrabalho(bloqueadas.map(v => v.conta))];
+  const segurar = semCota.size > 0 && (job.type === 'loop' || daRodada.every(l => semCota.has(String(l[0].conta.id))));
+  const apagado = parado && !(await jobs.findById(job.id));
 
   for (const p of preparadas) {
     const publicadas = new Set([
@@ -509,10 +632,10 @@ async function processarRodada({ jobId }) {
     ]);
     const esperadas = (p.post.accountIds || job.accountIds || []).map(String);
     const todasPublicadas = esperadas.every(id => publicadas.has(id));
-    const status = p.erros.length
-      ? (publicadas.size ? 'parcial' : 'erro')
-      : todasPublicadas ? 'concluido'
-        : adiadoAte || parado ? 'pendente'
+    const espera = adiadas.some(a => a.post.id === p.post.id);
+    const status = todasPublicadas ? 'concluido'
+      : apagado ? (publicadas.size ? 'parcial' : 'cancelado')
+        : espera || (!p.erros.length && (segurar || parado)) ? 'pendente'
           : publicadas.size ? 'parcial' : 'erro';
     await posts.update(p.post.id, { status, error: [...p.erros, ...p.avisos].join(' | ') });
   }
@@ -521,7 +644,7 @@ async function processarRodada({ jobId }) {
   const temMais = proxima < rodadasDoEnvio || job.type === 'loop';
   await sql`
     update jobs set posts_published = posts_published + ${sucessos}, posts_errors = posts_errors + ${erros},
-      rounds_completed = rounds_completed + ${adiadoAte || parado ? 0 : 1}, current_round = ${adiadoAte || parado ? rodada : proxima}
+      rounds_completed = rounds_completed + ${segurar || parado ? 0 : 1}, current_round = ${segurar || parado ? rodada : proxima}
     where id = ${job.id}`;
   broadcast('posts', { action: 'created' }, job.usuarioId);
 
@@ -533,20 +656,22 @@ async function processarRodada({ jobId }) {
     return;
   }
 
-  if (adiadoAte) {
+  if (segurar) {
     const atual = await jobs.findById(job.id);
     if (atual?.status === 'cancelled') await encerrarPendentes(job.id);
     if (!atual || ['paused', 'cancelled'].includes(atual.status)) return;
-    const espera = Math.min(TETO_ESPERA_MS, Math.max(PISO_INTERVALO_MS, adiadoAte - Date.now()));
+    const espera = Math.min(TETO_ESPERA_MS, Math.max(PISO_INTERVALO_MS, Math.min(...adiadas.map(a => a.ate)) - Date.now()));
     await jobs.update(job.id, { status: 'waiting_interval', nextRoundAt: new Date(Date.now() + espera) });
-    await agendarRodada(job.id, espera);
+    await agendarRodada(job.id, espera, { adiantar: false });
     broadcast('jobs', { action: 'job_updated', jobId: job.id }, job.usuarioId);
     console.log(`[Envio] "${job.name}" — rodada ${rodada + 1} preservada; retomada agendada em ${(espera / 60_000).toFixed(1)} min`);
     return;
   }
 
+  await adiarPublicacoes(adiadas, { jobId: job.id, tentativa: 1 });
+
   if (!temMais) {
-    await concluirEnvio(job);
+    await encerrarRodadas(job);
     return;
   }
 
@@ -569,43 +694,58 @@ async function processarRodada({ jobId }) {
   console.log(`[Envio] "${job.name}" — rodada ${rodada + 1} (✓${sucessos} ✗${erros}). Próxima em ${(espera / 60000).toFixed(1)} min`);
 }
 
-/** Reprocessa um post avulso nas contas dele, uma de cada vez. */
-async function processarPost({ postId }) {
+/**
+ * Publica um post avulso nas contas em que ele ainda não saiu: o "tentar de
+ * novo" (todas) e o que uma rodada deixou para depois (só as de `contas`).
+ */
+async function processarPost({ postId, contas: soEstas = null, tentativa = 0 }) {
   const post = await posts.findById(postId);
   if (!post) return;
-  await posts.update(post.id, { status: 'processando', error: '' });
+  const envio = soEstas && post.jobId ? await jobs.findById(post.jobId) : null;
+  if (envio?.status === 'cancelled') { await encerrarPendentes(envio.id); return; }
+  if (envio?.status === 'paused') {
+    await fila.enfileirar('post', { postId, contas: soEstas, tentativa }, { atrasoMs: 2 * PISO_INTERVALO_MS });
+    return;
+  }
 
   // Retentar um post parcial não pode publicar de novo onde ele já saiu.
   const jaSaiu = new Set((post.midiasPublicadas || []).map(m => m.accountId));
-  const pendentes = (await accounts.porIds(post.accountIds)).filter(c => !jaSaiu.has(c.id) && c.usuarioId === post.usuarioId);
-  let ok = jaSaiu.size;
-  const erros = [];
-  const avisosDaLegenda = [];
-  let adiadoAte = null;
-  await emParalelo(pendentes, PUBLICACOES_SIMULTANEAS, async conta => {
+  const doPost = (await accounts.porIds(post.accountIds)).filter(c => c.usuarioId === post.usuarioId);
+  const pendentes = doPost.filter(c => !jaSaiu.has(c.id) && (!soEstas || soEstas.includes(String(c.id))));
+  // O que já se sabe das outras contas continua valendo.
+  const nomes = new Set(pendentes.map(c => c.username));
+  const guardados = soEstas ? lerMotivos(post.error).filter(m => !nomes.has(m.username)).map(m => (m.username ? `@${m.username}: ` : '') + m.mensagem) : [];
+  await posts.update(post.id, { status: 'processando', error: guardados.join(' | ') });
+  broadcast('posts', { action: 'updated' }, post.usuarioId);
+
+  let ok = 0;
+  const erros = [], avisosDaLegenda = [], adiadas = [];
+  await Promise.all(pendentes.map(async conta => {
+    const soltarVaga = await vagasDePublicacao.pegar();
     try {
-      const resultado = await publicarNaConta(conta, post);
+      const resultado = await publicarNaConta(conta, post, { tentarDepois: !!soEstas && tentativa < NOVAS_TENTATIVAS_MS.length });
       ok++;
       const aviso = avisoDaLegenda(resultado);
       if (aviso) avisosDaLegenda.push(`@${conta.username}: ${aviso}`);
+    } catch (err) {
+      if (err?.code === 'RHYTHM_WAIT') adiadas.push({ conta, post, ate: horaDeVoltar(err) });
+      else if (err?.code === 'TENTAR_DEPOIS') adiadas.push({ conta, post, ate: Date.now() + NOVAS_TENTATIVAS_MS[tentativa], instavel: true });
+      else erros.push(`@${conta.username}: ${traduzirErro(err)}`);
+    } finally {
+      soltarVaga();
     }
-    catch (err) {
-      if (err?.code === 'RHYTHM_WAIT') {
-        const data = new Date(err.retryAt || Date.now() + 5 * 60_000).getTime();
-        adiadoAte = Math.max(adiadoAte || 0, Number.isFinite(data) ? data : Date.now() + 5 * 60_000);
-      } else erros.push(`@${conta.username}: ${traduzirErro(err)}`);
-    }
-  });
-  const status = adiadoAte ? 'pendente' : ok && !erros.length ? 'concluido' : ok ? 'parcial' : 'erro';
-  await posts.update(post.id, { status, error: [...erros, ...avisosDaLegenda].join(' | ') });
-  if (adiadoAte) {
-    const espera = Math.min(TETO_ESPERA_MS, Math.max(PISO_INTERVALO_MS, adiadoAte - Date.now()));
-    await fila.enfileirar('post', { postId }, { atrasoMs: espera });
-    console.log(`[Post] ${post.id} — pendente até a liberação; nova tentativa em ${(espera / 60_000).toFixed(1)} min`);
-    broadcast('posts', { action: 'created' }, post.usuarioId);
-    return;
+  }));
+  if (envio && (ok || erros.length)) {
+    await sql`update jobs set posts_published = posts_published + ${ok}, posts_errors = posts_errors + ${erros.length} where id = ${envio.id}`;
   }
-  if (status === 'concluido' && post.jobId) {
+
+  const publicadas = jaSaiu.size + ok;
+  const faltam = doPost.length - doPost.filter(c => jaSaiu.has(c.id)).length - ok;
+  const status = adiadas.length ? 'pendente' : publicadas && !faltam ? 'concluido' : publicadas ? 'parcial' : 'erro';
+  await posts.update(post.id, { status, error: [...guardados, ...erros, ...avisosDaLegenda].join(' | ') });
+  if (adiadas.length) {
+    await adiarPublicacoes(adiadas, { tentativa: tentativa + (adiadas.some(a => a.instavel) ? 1 : 0) });
+  } else if (status === 'concluido' && post.jobId) {
     await require('./services/arquivosDoEnvio').apagarSeConcluido(await jobs.findById(post.jobId))
       .catch(err => console.warn('[Envio] limpeza de arquivos temporários:', err.message));
   }
@@ -674,13 +814,14 @@ async function recuperar() {
   await accounts.destravarVencidas();
   await sql`update posts set status = 'erro', error = 'Processamento interrompido — servidor reiniciado'
             where status = 'processando' and updated_at < now() - interval '30 minutes'
-              and (job_id is null or job_id not in (select id from jobs where status = 'running'))`;
+              and (job_id is null or job_id not in (select id from jobs where status = 'running'))
+              and not exists (select 1 from queue_jobs q where q.status = 'running' and q.data->>'postId' = posts.id::text)`;
   const orfaos = await sql`
-    select id from jobs j where status = any(${ESTADOS_ATIVOS})
+    select id, next_round_at from jobs j where status = any(${ESTADOS_ATIVOS})
       and not exists (select 1 from queue_jobs q where q.name = 'job_round' and q.data->>'jobId' = j.id::text)`;
-  for (const { id } of orfaos) {
+  for (const { id, nextRoundAt } of orfaos) {
     await jobs.update(id, { status: 'queued' });
-    await agendarRodada(id, 0);
+    await agendarRodada(id, Math.max(0, new Date(nextRoundAt || 0).getTime() - Date.now()));
     console.log(`♻️  [Envio] ${id} sem rodada na fila — reagendado`);
   }
 }
@@ -699,7 +840,10 @@ async function iniciarWorker() {
   await recuperar();
   setInterval(() => accounts.destravarVencidas().catch(() => {}), 60_000);
   setInterval(() => recuperar().catch(err => console.error('[Envio] recuperação periódica falhou:', err.message)), INTERVALO_DE_RECUPERACAO_MS);
-  await fila.iniciar(handlers(), { concorrencia: Number(process.env.WORKER_CONCURRENCY) || 5 });
+  await fila.iniciar(handlers(), {
+    concorrencia: Number(process.env.WORKER_CONCURRENCY) || 5,
+    faixas: { job_round: Number(process.env.ENVIOS_SIMULTANEOS) || 30 },
+  });
 }
 
 module.exports = { iniciarWorker, publicarNaConta, podePublicarAgora, agendarRodada, pausarEnvio, retomarEnvio, encerrarPendentes, processarRodada, recuperar, _processarPost: processarPost, _relogio: relogio };

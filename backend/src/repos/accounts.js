@@ -93,6 +93,11 @@ async function travar(id, motivo = 'Publicando') {
   return ler(row);
 }
 
+/** Renova a trava de quem ainda está publicando: processar um vídeo pode passar dos 10 minutos. */
+async function manterTrava(id) {
+  await sql`update accounts set busy_since = now() where id = ${id} and is_busy = true`;
+}
+
 async function destravar(id) {
   await sql`update accounts set is_busy = false, busy_since = null, busy_reason = '' where id = ${id}`;
 }
@@ -132,5 +137,5 @@ function de(usuarioId) {
 
 module.exports = {
   findById, findOne, findMany, porIds, insert, update, remove, count,
-  travar, destravar, destravarVencidas, paraApi, de,
+  travar, manterTrava, destravar, destravarVencidas, paraApi, de,
 };

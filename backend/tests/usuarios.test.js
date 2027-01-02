@@ -13,6 +13,7 @@
  *   senha adivinhada em série     → freio depois de 8 erros
  */
 
+jest.mock('../src/services/conferirMidias', () => ({ conferirMidias: async () => [] })); // os arquivos daqui não existem
 process.env.JWT_SECRET = 'segredo-de-teste';
 process.env.AUTH_USERNAME = 'admin';
 process.env.AUTH_PASSWORD = 'senha-do-ambiente';

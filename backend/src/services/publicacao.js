@@ -31,6 +31,10 @@
  * http://<IP da VPS>/api/uploads/… (enderecoReserva.js) — foto, capa e vídeo.
  * Funcionando pelo IP, as próximas publicações já começam por ele (6 h).
  *
+ * Reinício no meio: cada passo é anotado (`entrada.aoMudar`), e `retomar`
+ * continua do container que já existe. Publicação com hora marcada: o container
+ * fica pronto antes e `entrada.antesDePublicar` segura só o media_publish.
+ *
  * Erros: tentativas até 5, com espera dobrando a partir de 1 min (teto de
  * 30 min) — só para o que é passageiro (rede, 5xx, limite de chamadas,
  * container expirado ou lento). Erro da conta ou da mídia falha na hora.
@@ -48,6 +52,8 @@ const SEGUNDO = 1000;
 const MINUTO = 60 * SEGUNDO;
 const MAX_TENTATIVAS = 5;
 const LIMITE_DO_CONTAINER = 45 * MINUTO;
+/* Entre pedir a publicação e a mídia aparecer no perfil. */
+const JANELA_DA_PUBLICACAO = 15 * MINUTO;
 
 /* Os tempos passam por aqui para os testes poderem encurtá-los. */
 const tempo = {
@@ -64,6 +70,9 @@ class ErroPassageiro extends Error {
     this.esperaMs = esperaMs;
   }
 }
+
+/** Não há o que retomar: o container sumiu, venceu ou foi recusado. */
+class SemRetomada extends Error {}
 
 function exigirConexao(conta) {
   if (!conta?.igUserId || !conta?.accessToken) {
@@ -209,16 +218,24 @@ async function publicarContainer(conta, id, diagnostico) {
   return { mediaId: String(d.id), problemaDaMeta: d.config_issue };
 }
 
-/** Resposta do media_publish perdida: acha a mídia pela data e pela legenda. */
-async function acharPublicada(conta, entrada, desde) {
-  try {
-    const d = await get(`/${conta.igUserId}/media`, { fields: 'id,caption,timestamp', limit: 10 }, conta.accessToken);
-    const achada = (d.data || []).find(m => m.timestamp && new Date(m.timestamp).getTime() >= desde - MINUTO
-      && (entrada.tipo === 'STORY' || (m.caption || '') === (entrada.legenda || '')));
-    return achada?.id || null;
-  } catch {
-    return null;
-  }
+/** Resposta do media_publish perdida: acha a mídia pela data e pela legenda (que o Instagram pode ter recusado). */
+async function procurarPublicada(conta, entrada, desde, ate = Infinity) {
+  const d = await get(`/${conta.igUserId}/media`, { fields: 'id,caption,timestamp', limit: 25 }, conta.accessToken);
+  const recentes = (d.data || []).filter(m => {
+    const quando = new Date(m.timestamp || NaN).getTime();
+    return quando >= desde - MINUTO && quando <= ate;
+  });
+  const achada = recentes.find(m => entrada.tipo === 'STORY' || (m.caption || '') === (entrada.legenda || ''))
+    || recentes.find(m => !m.caption);
+  return achada?.id || null;
+}
+const acharPublicada = (...args) => procurarPublicada(...args).catch(() => null);
+
+/** O container já foi publicado: devolve a mídia, ou o aviso de que não deu para identificá-la. */
+async function jaPublicada(conta, entrada, estado) {
+  const id = await acharPublicada(conta, entrada, estado.inicio);
+  return id ? conferirPublicada(conta, entrada, estado, id)
+    : { mediaId: null, permalink: null, ...(temLegenda(entrada) ? { legendaNaoVerificada: true } : {}) };
 }
 
 /* ── Classificação de erro (errors.ts + decideFailure) ──────────────────── */
@@ -241,6 +258,13 @@ function passageiro(err) {
   return false;
 }
 
+/** Instabilidade da Meta ou da rede que sobrou depois das tentativas: vale insistir mais tarde. */
+function valeTentarDepois(err) {
+  if (err instanceof ErroPassageiro) return true;
+  if (err instanceof GraphError) return passageiro(err) && !ehErroDaConta(err);
+  return /fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up/i.test(`${err?.message} ${err?.cause?.code}`);
+}
+
 function ehErroDaConta(err) {
   return err?.code === 'SEM_TOKEN' || !!require('./contas').classificarErro(err);
 }
@@ -255,18 +279,18 @@ function intervaloDeConsulta(entrada, idadeMs) {
 
 async function uma(conta, entrada, estado) {
   if (!estado.containerId) {
+    if (estado.soRetomar) throw new SemRetomada();
     estado.containerId = await criarContainer(conta, entrada, estado);
     estado.criadoEm = tempo.agora();
+    await entrada.aoMudar?.(estado);
   }
 
   for (;;) {
     const idade = tempo.agora() - estado.criadoEm;
     const st = await statusDoContainer(conta, estado.containerId);
     if (st.statusCode === 'FINISHED') { lembrarEndereco(entrada, estado); break; }
-    if (st.statusCode === 'PUBLISHED') {
-      const id = await acharPublicada(conta, entrada, estado.inicio);
-      return id ? conferirPublicada(conta, entrada, estado, id) : { mediaId: null, permalink: null, ...(temLegenda(entrada) ? { legendaNaoVerificada: true } : {}) };
-    }
+    if (st.statusCode === 'PUBLISHED') return jaPublicada(conta, entrada, estado);
+    if (estado.soRetomar && ['EXPIRED', 'ERROR'].includes(st.statusCode)) throw new SemRetomada();
     if (st.statusCode === 'EXPIRED') {
       estado.containerId = null;
       throw new ErroPassageiro('CONTAINER_EXPIRADO', 'O container de mídia expirou; um novo será criado.');
@@ -308,31 +332,30 @@ async function uma(conta, entrada, estado) {
   }
 
   // Uma tentativa anterior pode ter chamado media_publish e perdido a resposta.
-  if (estado.publishChamado) {
+  if (estado.publicandoEm) {
     const st = await statusDoContainer(conta, estado.containerId).catch(() => null);
-    if (st?.statusCode === 'PUBLISHED') {
-      const id = await acharPublicada(conta, entrada, estado.inicio);
-      return id ? conferirPublicada(conta, entrada, estado, id) : { mediaId: null, permalink: null, ...(temLegenda(entrada) ? { legendaNaoVerificada: true } : {}) };
-    }
+    if (st?.statusCode === 'PUBLISHED') return jaPublicada(conta, entrada, estado);
   }
-  estado.publishChamado = true;
+  await entrada.antesDePublicar?.();
+  estado.publicandoEm ||= tempo.agora();
+  await entrada.aoMudar?.(estado);
   let publicada;
   try {
     estado.publicacaoMeta = {};
     publicada = await publicarContainer(conta, estado.containerId, estado.publicacaoMeta);
   } catch (err) {
     if (naoPronto(err)) {
-      estado.publishChamado = false;
+      estado.publicandoEm = 0;
       await tempo.esperar(20 * SEGUNDO);
       return uma(conta, entrada, estado);
     }
     if (passageiro(err)) {
       const st = await statusDoContainer(conta, estado.containerId).catch(() => null);
-      if (st?.statusCode === 'PUBLISHED') {
-        const id = await acharPublicada(conta, entrada, estado.inicio);
-        return id ? conferirPublicada(conta, entrada, estado, id) : { mediaId: null, permalink: null, ...(temLegenda(entrada) ? { legendaNaoVerificada: true } : {}) };
-      }
+      if (st?.statusCode === 'PUBLISHED') return jaPublicada(conta, entrada, estado);
+      throw err; // pode ter saído: a próxima tentativa confere antes de publicar
     }
+    estado.publicandoEm = 0;
+    await entrada.aoMudar?.(estado);
     throw err;
   }
   return conferirPublicada(conta, entrada, estado, publicada.mediaId, publicada.problemaDaMeta);
@@ -385,19 +408,43 @@ async function conferirPublicada(conta, entrada, estado, mediaId, problemaDaMeta
  *
  * @param {object} conta — `igUserId`, `accessToken`, `username`
  * @param {{ tipo: 'REEL'|'IMAGE'|'STORY', midia: {kind: 'video'|'image', url: string},
- *           legenda?: string, capaUrl?: string, thumbOffsetMs?: number, noFeed?: boolean }} entrada
+ *           legenda?: string, capaUrl?: string, thumbOffsetMs?: number, noFeed?: boolean,
+ *           aoMudar?: (estado: object) => Promise<void>, antesDePublicar?: () => Promise<void> }} entrada
  * @returns {Promise<{mediaId: string|null, permalink: string|null}>}
  */
 async function publicarNoInstagram(conta, entrada) {
   exigirConexao(conta);
-  const estado = { containerId: null, criadoEm: 0, publishChamado: false, inicio: tempo.agora() };
+  return comTentativas(conta, entrada, { containerId: null, criadoEm: 0, publicandoEm: 0, inicio: tempo.agora() });
+}
+
+/**
+ * Continua uma publicação interrompida, a partir do que foi anotado dela.
+ * @param {{containerId: string, criadoEm: number, publicandoEm: number, inicio: number}} salvo
+ * @returns {Promise<object|null>} null = não há o que aproveitar, e nada foi publicado: comece de novo
+ */
+async function retomar(conta, entrada, salvo) {
+  exigirConexao(conta);
+  try {
+    return await comTentativas(conta, entrada, { ...salvo, soRetomar: true });
+  } catch (err) {
+    const containerSumiu = err instanceof GraphError && !passageiro(err) && !ehErroDaConta(err) && Number(err.code) === 100;
+    if (!(err instanceof SemRetomada) && !containerSumiu) throw err;
+    if (!salvo.publicandoEm) return null;
+    /* A publicação chegou a ser pedida. Sem conseguir ler o perfil não dá para
+       saber se saiu, e aí o erro sobe: repetir às cegas publicaria duas vezes. */
+    const id = await procurarPublicada(conta, entrada, salvo.publicandoEm, salvo.publicandoEm + JANELA_DA_PUBLICACAO);
+    return id ? conferirPublicada(conta, entrada, { ...salvo }, id) : null;
+  }
+}
+
+async function comTentativas(conta, entrada, estado) {
   for (let tentativa = 1; ; tentativa++) {
     try {
       const r = await uma(conta, entrada, estado);
       console.log(`✅ [Publicação] @${conta.username} — ${entrada.tipo} publicado (${r.mediaId || 'id não confirmado'})`);
       return r;
     } catch (err) {
-      if (ehErroDaConta(err) || !passageiro(err) || tentativa >= MAX_TENTATIVAS) throw err;
+      if (err instanceof SemRetomada || err?.parar || ehErroDaConta(err) || !passageiro(err) || tentativa >= MAX_TENTATIVAS) throw err;
       const base = err instanceof ErroPassageiro ? err.esperaMs : MINUTO;
       const espera = Math.min(30 * MINUTO, base * 2 ** (tentativa - 1));
       console.log(`↻ [Publicação] @${conta.username} — tentativa ${tentativa} falhou (${err.message}); nova em ${Math.round(espera / 1000)}s`);
@@ -406,4 +453,4 @@ async function publicarNoInstagram(conta, entrada) {
   }
 }
 
-module.exports = { publicarNoInstagram, ErroPassageiro, MAX_TENTATIVAS, _tempo: tempo, _podeEnviarDireto: podeEnviarDireto, _memoria: memoria };
+module.exports = { publicarNoInstagram, retomar, valeTentarDepois, ErroPassageiro, MAX_TENTATIVAS, _tempo: tempo, _podeEnviarDireto: podeEnviarDireto, _memoria: memoria };

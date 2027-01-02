@@ -185,7 +185,7 @@ describe('pausar, retomar e cancelar', () => {
 
   test('pausar e retomar um envio agendado não adianta a hora dele', async () => {
     const job = await envio([await conta('ana')]);
-    const horaNaFila = async () => (await sql`select run_at from queue_jobs where data->>'jobId' = ${job.id}`).map(q => minutosAte(q.runAt));
+    const horaNaFila = async () => (await sql`select data->>'hora' as hora from queue_jobs where data->>'jobId' = ${job.id}`).map(q => minutosAte(q.hora));
     await worker.agendarRodada(job.id, 24 * 60 * 60_000);
     await chamar(jobController.pause, { params: { id: job.id } });
     expect(await horaNaFila()).toEqual([]);

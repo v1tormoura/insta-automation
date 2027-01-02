@@ -66,8 +66,7 @@ test('trava com mais de 10 minutos é considerada órfã e pode ser retomada na 
 
 test('uma falha inesperada antes de publicar destrava a conta em vez de deixá-la presa', async () => {
   const a = await conta('instavel');
-  const erroDoBanco = new Error('conexão com o banco caiu');
-  jest.spyOn(accounts, 'update').mockRejectedValueOnce(erroDoBanco);
+  cotaDaApi.consultar.mockRejectedValueOnce(new Error('conexão com o banco caiu'));
 
   await expect(worker.publicarNaConta(a, { media: 'a.mp4', postType: 'reel', caption: '' }))
     .rejects.toThrow('conexão com o banco caiu');

@@ -12,6 +12,9 @@
  *     chave não cria outro trabalho. Serve de id estável para cancelar.
  *   cancelar(chave)   — tira da fila o que ainda não começou.
  *   iniciar(handlers) — processa em segundo plano, até `concorrencia` por vez.
+ *     `faixas` dá a um tipo de trabalho as próprias vagas: uma rodada de envio
+ *     passa horas esperando entre uma conta e outra, e cinco delas paravam os
+ *     stories, os comentários e os outros envios.
  *
  * Trabalho concluído (ou que falhou) sai da tabela: o histórico que importa já
  * está em posts e jobs. Na subida, o que ficou em 'running' é órfão
@@ -64,12 +67,14 @@ async function existe(chave) {
   return !!row;
 }
 
-async function reservar(quantos) {
+/** Os próximos trabalhos; `so` = apenas destes nomes, `menos` = todos menos estes. */
+async function reservar(quantos, { so = null, menos = [] } = {}) {
   return sql`
     update queue_jobs set status = 'running', locked_at = now(), attempts = attempts + 1
     where id in (
       select id from queue_jobs
       where status = 'queued' and run_at <= now()
+        and ${so ? sql`name = any(${so})` : sql`name <> all(${menos})`}
       order by run_at
       limit ${quantos}
       for update skip locked
@@ -78,15 +83,14 @@ async function reservar(quantos) {
 }
 
 let _rodando = false;
-let _ativos = 0;
 let _timer = null;
 
 /**
  * @param {Record<string, (dados: object) => Promise<void>>} handlers
- * @param {{concorrencia?: number, tentativasMaximas?: number, pausaEntreTentativasMs?: number}} [opts]
+ * @param {{concorrencia?: number, faixas?: Record<string, number>, tentativasMaximas?: number, pausaEntreTentativasMs?: number}} [opts]
  */
 async function iniciar(handlers, {
-  concorrencia = 5, tentativasMaximas = TENTATIVAS_MAXIMAS_PADRAO, pausaEntreTentativasMs = PAUSA_ENTRE_TENTATIVAS_MS_PADRAO,
+  concorrencia = 5, faixas = {}, tentativasMaximas = TENTATIVAS_MAXIMAS_PADRAO, pausaEntreTentativasMs = PAUSA_ENTRE_TENTATIVAS_MS_PADRAO,
 } = {}) {
   if (_rodando) return;
   _rodando = true;
@@ -94,7 +98,13 @@ async function iniciar(handlers, {
   const orfaos = await sql`update queue_jobs set status = 'queued', locked_at = null where status = 'running'`;
   if (orfaos.count) console.log(`♻️  [Fila] ${orfaos.count} trabalho(s) interrompido(s) voltaram para a fila`);
 
-  const executar = async job => {
+  const nomes = Object.keys(faixas);
+  const pistas = [
+    ...nomes.map(nome => ({ vagas: faixas[nome], ativos: 0, quais: { so: [nome] } })),
+    { vagas: concorrencia, ativos: 0, quais: { menos: nomes } },
+  ];
+
+  const executar = async (job, pista) => {
     const handler = handlers[job.name];
     try {
       if (!handler) { console.warn(`[Fila] trabalho sem handler: ${job.name}`); return; }
@@ -109,19 +119,19 @@ async function iniciar(handlers, {
         await sql`delete from queue_jobs where id = ${job.id}`.catch(() => {});
       }
     } finally {
-      _ativos--;
+      pista.ativos--;
     }
   };
 
   const ciclo = async () => {
     if (!_rodando) return;
     try {
-      const livres = concorrencia - _ativos;
-      if (livres > 0) {
-        const jobs = await reservar(livres);
-        for (const job of jobs) {
-          _ativos++;
-          executar(job);
+      for (const pista of pistas) {
+        const livres = pista.vagas - pista.ativos;
+        if (livres <= 0) continue;
+        for (const job of await reservar(livres, pista.quais)) {
+          pista.ativos++;
+          executar(job, pista);
         }
       }
     } catch (err) {
@@ -130,7 +140,7 @@ async function iniciar(handlers, {
     _timer = setTimeout(ciclo, INTERVALO_MS);
   };
   ciclo();
-  console.log(`[Fila] processando (até ${concorrencia} trabalhos ao mesmo tempo)`);
+  console.log(`[Fila] processando (até ${concorrencia} trabalhos ao mesmo tempo${nomes.map(n => ` e ${faixas[n]} de ${n}`).join('')})`);
 }
 
 function parar() {

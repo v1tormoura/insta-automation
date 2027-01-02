@@ -78,7 +78,7 @@ function projetar(job, contas, { maisRodadas, agora = Date.now() } = {}) {
  */
 async function enviosEmAndamento(usuarioId, contas) {
   const [envios, comPost] = await Promise.all([
-    sql`select j.*, (select min(q.run_at) from queue_jobs q where q.name = 'job_round'
+    sql`select j.*, (select min(coalesce((q.data->>'hora')::timestamptz, q.run_at)) from queue_jobs q where q.name = 'job_round'
           and q.status = 'queued' and q.data->>'jobId' = j.id::text) as proxima
         from jobs j where j.usuario_id = ${usuarioId} and j.status = any(${EM_ANDAMENTO})`,
     sql`select p.job_id, p.job_round, p.media from posts p join jobs j on j.id = p.job_id and j.ciclo = p.job_ciclo

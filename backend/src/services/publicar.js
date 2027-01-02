@@ -10,6 +10,9 @@
  *      processado e publicado (publicacao.js)
  *   4. apaga o que foi gerado para a publicação (nunca o original)
  *
+ * Interrompida no meio (reinício, "tentar de novo"), continua do container que
+ * a Meta já tem em vez de publicar outra vez (publicacaoEmCurso.js).
+ *
  * A legenda vai como foi escrita; só as opções `{a|b}` (semente estável no par
  * post+conta) e as variáveis (`{username}`, `{data}`…) são resolvidas.
  */
@@ -20,6 +23,8 @@ const config = require('../config');
 const graph = require('./instagramAPI');
 const publicacao = require('./publicacao');
 const midiaPorConta = require('./midiaPorConta');
+const emCurso = require('./publicacaoEmCurso');
+const reelPronto = require('./reelPronto');
 const { jpegParaInstagram, isVideo, convertToReelFormat } = require('./videoProcessor');
 const { filtroDaMarca } = require('./marcaDagua');
 const { legendaDaConta } = require('./variarLegenda');
@@ -92,7 +97,7 @@ async function midiaParaAConta(post, conta, gerados) {
 }
 
 /** Reel: o vídeo limpo, com capa (imagem própria ou quadro) e legenda. */
-async function reel(conta, post, legenda, gerados) {
+async function reel(conta, post, legenda, { gerados, usados, etapas }) {
   if (legenda.length > 2200) {
     throw new Error('A legenda do Reel ultrapassa o limite de 2.200 caracteres. Reduza o texto ou o sufixo antes de enviar.');
   }
@@ -121,6 +126,7 @@ async function reel(conta, post, legenda, gerados) {
     capaUrl,
     thumbOffsetMs: Number.isFinite(post.thumbOffsetMs) ? post.thumbOffsetMs : undefined,
     noFeed: post.shareToFeed !== false,
+    ...etapas,
   });
 
   if (somenteOriginal) {
@@ -144,28 +150,25 @@ async function reel(conta, post, legenda, gerados) {
     }
   }
 
-  let video;
+  let pronto;
   try {
-    /* 'high' e não 'max': o arquivo é baixado pela Meta a cada conta, e mais
-       qualidade pode ser pedida no Preparo de Mídia. */
-    const marca = filtroDaMarca(post.marcaDagua, conta.username);
-    video = await convertToReelFormat(absoluto(post.media), { limparMetadados: true, quality: 'high', ...(marca ? { marcaDagua: marca } : {}) });
+    pronto = await reelPronto.pegar(absoluto(post.media), filtroDaMarca(post.marcaDagua, conta.username));
   } catch (err) {
     throw new Error('Não foi possível gerar o Reel com os metadados limpos.', { cause: err });
   }
-  gerados.push(video);
-  return enviar(video);
+  usados.push(pronto);
+  return enviar(pronto.arquivo);
 }
 
 /** Foto no feed: JPEG na proporção do feed (a API só aceita JPEG). */
-async function imagem(conta, post, legenda, gerados) {
+async function imagem(conta, post, legenda, { gerados, etapas }) {
   const jpeg = await jpegParaInstagram(absoluto(await midiaParaAConta(post, conta, gerados)), 'feed', { limparMetadados: true });
   gerados.push(jpeg);
-  return publicacao.publicarNoInstagram(conta, { tipo: 'IMAGE', midia: { kind: 'image', url: urlPublica(jpeg) }, legenda });
+  return publicacao.publicarNoInstagram(conta, { tipo: 'IMAGE', midia: { kind: 'image', url: urlPublica(jpeg) }, legenda, ...etapas });
 }
 
 /** Story de imagem ou vídeo, com o texto livre da tela de Stories queimado. */
-async function story(conta, s, gerados) {
+async function story(conta, s, { gerados, usados, etapas }) {
   const origem = await midiaLocal(s.media);
   const limparMetadados = require('./arquivosDoEnvio').pertenceAoEnvio(conta.usuarioId, origem.caminho);
   if (origem.temporario) gerados.push(origem.caminho);
@@ -179,45 +182,66 @@ async function story(conta, s, gerados) {
 
   const daConta = { id: s.id || arquivo, media: arquivo, marcaDagua: s.marcaDagua };
   if (isVideo(arquivo)) {
-    const marca = filtroDaMarca(s.marcaDagua, conta.username);
-    const video = limparMetadados
-      ? await convertToReelFormat(absoluto(arquivo), { limparMetadados: true, quality: 'high', ...(marca ? { marcaDagua: marca } : {}) })
-      : await midiaParaAConta(daConta, conta, gerados);
-    if (limparMetadados) gerados.push(video);
-    return publicacao.publicarNoInstagram(conta, { tipo: 'STORY', midia: { kind: 'video', url: urlPublica(video), arquivo: absoluto(video) } });
+    let video;
+    if (limparMetadados) {
+      const pronto = await reelPronto.pegar(absoluto(arquivo), filtroDaMarca(s.marcaDagua, conta.username));
+      usados.push(pronto);
+      video = pronto.arquivo;
+    } else video = await midiaParaAConta(daConta, conta, gerados);
+    return publicacao.publicarNoInstagram(conta, { tipo: 'STORY', midia: { kind: 'video', url: urlPublica(video), arquivo: absoluto(video) }, ...etapas });
   }
   const jpeg = await jpegParaInstagram(absoluto(await midiaParaAConta(daConta, conta, gerados)), 'story', { limparMetadados });
   gerados.push(jpeg);
-  return publicacao.publicarNoInstagram(conta, { tipo: 'STORY', midia: { kind: 'image', url: urlPublica(jpeg) } });
+  return publicacao.publicarNoInstagram(conta, { tipo: 'STORY', midia: { kind: 'image', url: urlPublica(jpeg) }, ...etapas });
+}
+
+/** Uma tentativa anterior já deixou a mídia na Meta: termina dali. Null = começar do zero. */
+async function continuar(conta, post, tipo, antesDePublicar) {
+  const salvo = await emCurso.ler(post.id, conta.id);
+  if (!salvo) return null;
+  // `{data}` e `{hora}` mudam com o tempo: o que ainda não foi publicado sai com a legenda de agora.
+  if (!salvo.publicandoEm && tipo !== 'STORY' && legendaDaConta(post, conta).legenda !== salvo.legenda) return null;
+  console.log(`↪️ [Publicar] @${conta.username} — continuando a publicação interrompida (container ${salvo.containerId})`);
+  return publicacao.retomar(conta, {
+    tipo, midia: { kind: isVideo(post.media) ? 'video' : 'image' }, legenda: salvo.legenda, antesDePublicar,
+    aoMudar: estado => emCurso.anotar(post.id, conta.id, { ...estado, legenda: salvo.legenda }),
+  }, salvo);
 }
 
 /**
  * Publica o post nesta conta.
+ * @param {{antesDePublicar?: () => Promise<void>}} [opcoes] chamado com tudo pronto na Meta,
+ *   logo antes de a mídia ir ao ar (é onde um envio com hora marcada espera a hora)
  * @returns {Promise<{mediaId: string|null, permalink: string|null}>}
  */
-async function publicar(conta, original) {
+async function publicar(conta, original, { antesDePublicar } = {}) {
+  const tipo = original.postType || 'reel';
+  await conferirId(conta);
+  const retomada = await continuar(conta, original, tipo === 'story' ? 'STORY' : isVideo(original.media) ? 'REEL' : 'IMAGE', antesDePublicar);
+  if (retomada) return retomada;
+
   const post = { ...original, marcaDagua: await marcaDaConta(original.marcaDagua, conta.usuarioId) };
   const local = String(post.media || '');
   if (local && !/^https?:\/\//i.test(local) && !fs.existsSync(absoluto(local))) {
     throw Object.assign(new Error('O arquivo desta mídia foi apagado do servidor (Biblioteca) antes de esta conta publicar — envie de novo'), { code: 'MIDIA_APAGADA' });
   }
-  await conferirId(conta);
   /* O que foi gerado para esta publicação sai DEPOIS de a Meta terminar:
      ela baixa daqui até o container ficar pronto. */
-  const gerados = [];
+  const preparo = { gerados: [], usados: [], etapas: { antesDePublicar, aoMudar: estado => emCurso.anotar(post.id, conta.id, estado) } };
   try {
-    const tipo = post.postType || 'reel';
     if (tipo === 'story') {
-      return await story(conta, { media: post.media, id: post.id, textoLivre: post.textoLivre, marcaDagua: post.marcaDagua }, gerados);
+      return await story(conta, { media: post.media, id: post.id, textoLivre: post.textoLivre, marcaDagua: post.marcaDagua }, preparo);
     }
     const { legenda, total, cortadas } = legendaDaConta(post, conta);
+    preparo.etapas.aoMudar = estado => emCurso.anotar(post.id, conta.id, { ...estado, legenda });
     console.log(`📝 [Publicar] @${conta.username} — legenda: ${legenda.length} caracteres, ${total} hashtag(s)${cortadas ? ` (${cortadas} cortada(s): o Instagram aceita 5)` : ''}`);
     const r = isVideo(post.media)
-      ? await reel(conta, post, legenda, gerados)
-      : await imagem(conta, post, legenda, gerados);
+      ? await reel(conta, post, legenda, preparo)
+      : await imagem(conta, post, legenda, preparo);
     return cortadas ? { ...r, hashtagsCortadas: cortadas } : r;
   } finally {
-    apagar(gerados);
+    apagar(preparo.gerados);
+    preparo.usados.forEach(p => p.soltar());
   }
 }
 

@@ -5,6 +5,7 @@
  * em blocos, dividir (teste) e personalizada — da tela até cada publicação.
  */
 
+jest.mock('../src/services/conferirMidias', () => ({ conferirMidias: async () => [] })); // os arquivos daqui não existem
 process.env.ENCRYPTION_KEY = '0'.repeat(63) + '1';
 
 jest.mock('../src/services/publicar', () => ({
