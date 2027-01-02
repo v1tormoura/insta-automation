@@ -9,7 +9,7 @@ import { Badge, Button } from '../design/components';
 import Midia from '../components/fila/Midia';
 import { Barra, Rodape } from '../components/fila/Barra';
 import { useConsulta } from '../components/fila/useConsulta';
-import { agruparPorDia, tituloDoEnvio } from '../utils/fila';
+import { agruparPorDia, nomeProprioDoEnvio, situacaoDoRegistro, vaiSair } from '../utils/fila';
 import '../components/FilaDePostagens.css';
 
 /**
@@ -29,9 +29,6 @@ const ABAS = {
 };
 const SEM_FILTRO = { filtro: 'atividade', formato: 'todos', busca: '' };
 
-const futura = item => !!item.quando && new Date(item.quando) > new Date();
-const situacaoDe = item => (item.status !== 'pendente' ? item.status : item.pausado ? 'pausado' : futura(item) ? 'agendado' : 'aguardando');
-
 export default function Logs() {
   const consulta = useConsulta('/posts/logs', SEM_FILTRO);
   const { dados, erro, atualizando, ocupado, executar, filtros, mudarFiltro, limparFiltros } = consulta;
@@ -47,7 +44,7 @@ export default function Logs() {
   const contagens = dados?.contagens || {};
   const aba = ABAS[filtros.filtro];
   const filtrando = filtros.formato !== 'todos' || !!filtros.busca;
-  const itens = (dados?.itens || []).map(i => ({ ...i, emAndamento: i.status === 'pendente' && !futura(i) }));
+  const itens = (dados?.itens || []).map(i => ({ ...i, emAndamento: i.status === 'pendente' && !vaiSair(i) }));
 
   return (
     <PageShell icon={<FileText size={18} />} title="Logs do Sistema" subtitle="Cada publicação, com o resultado em cada conta."
@@ -85,7 +82,7 @@ export default function Logs() {
               <h2 className="fila-dia__titulo">{doDia[0].emAndamento ? 'Esperando a vez' : dia}</h2>
               <ul className="fila-midias">
                 {doDia.map(item => (
-                  <Midia key={item.id} solta item={item} situacao={situacaoDe(item)} envio={nomeDoEnvio(item)}
+                  <Midia key={item.id} solta item={item} situacao={situacaoDoRegistro(item)} envio={nomeProprioDoEnvio(item)}
                     onTentar={tentarDeNovo} onApagar={setApagar} />
                 ))}
               </ul>
@@ -101,10 +98,4 @@ export default function Logs() {
         message="O registro sai dos Logs e da Fila, e não dá para desfazer. O que já foi publicado continua no Instagram." />
     </PageShell>
   );
-}
-
-/** O nome que a pessoa deu ao envio; o automático só repete a data. */
-function nomeDoEnvio(item) {
-  const { titulo, proprio } = tituloDoEnvio({ nome: item.envio, quando: item.quando, midias: 1, formatos: [item.formato] });
-  return proprio ? titulo : '';
 }

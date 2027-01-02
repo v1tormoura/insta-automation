@@ -5,13 +5,23 @@
  */
 
 export const DISTRIBUICOES = [
-  { id: 'todas', rotulo: 'Todas recebem todos', dica: 'Cada mídia sai em todas as contas escolhidas.' },
-  { id: 'rodizio', rotulo: 'Rodízio', dica: 'Uma mídia para cada conta, em ordem: 1ª conta, 2ª, 3ª… e volta.' },
-  { id: 'blocos', rotulo: 'Em blocos', dica: 'Divide em partes seguidas: as primeiras mídias na 1ª conta, as seguintes na 2ª…' },
-  { id: 'dividir', rotulo: 'Dividir (teste)', dica: 'Cada conta recebe uma mídia só, e as contas se dividem por igual entre as mídias (A, B, C…): dá para comparar qual rende mais.' },
-  { id: 'deslocado', rotulo: 'Fila deslocada', dica: 'Todas percorrem a fila começando em pontos diferentes. Se a última rodada ficar incompleta, ela continua pelo início da fila.' },
-  { id: 'personalizada', rotulo: 'Personalizada', dica: 'Você escolhe as contas de cada mídia (comece de uma das outras e ajuste).' },
+  { id: 'todas', rotulo: 'Todas recebem tudo', dica: 'Cada mídia sai em todas as contas.' },
+  { id: 'rodizio', rotulo: 'Rodízio', dica: '1ª mídia na 1ª conta, 2ª na 2ª… Nenhuma se repete.' },
+  { id: 'blocos', rotulo: 'Em blocos', dica: 'As primeiras mídias na 1ª conta, as seguintes na 2ª…' },
+  { id: 'deslocado', rotulo: 'Ordem diferente', dica: 'Todas recebem tudo, cada uma começando por uma mídia.' },
+  { id: 'dividir', rotulo: 'Teste A/B', dica: 'Cada conta recebe uma mídia só, para comparar qual rende mais.' },
+  { id: 'personalizada', rotulo: 'Eu escolho', dica: 'Você marca as contas de cada mídia.' },
 ];
+
+/* As ordens de backend/src/services/ordemDasMidias.js. No upload direto tudo
+   acabou de chegar: por data, daria a própria ordem da escolha. */
+export const ORDENS = [
+  { id: 'antigos_primeiro', rotulo: 'Mais antigas' },
+  { id: 'recentes_primeiro', rotulo: 'Mais recentes' },
+  { id: 'selecao', rotulo: 'Como escolhi' },
+  { id: 'embaralhar', rotulo: 'Embaralhar' },
+];
+export const ORDENS_DO_UPLOAD = ORDENS.slice(2);
 
 /** As contas de cada mídia (na ordem das mídias). */
 export function distribuir(qtd, contas, modo) {

@@ -49,10 +49,10 @@ export function concluir(chave, { mensagem = '', dados = {} } = {}) {
   mudou();
 }
 
-export function falhar(chave, mensagem) {
+export function falhar(chave, mensagem, dados = {}) {
   const t = tarefas.get(chave);
   if (!t) return;
-  tarefas.set(chave, { ...t, fase: 'erro', mensagem, consumida: false });
+  tarefas.set(chave, { ...t, fase: 'erro', mensagem, dados: { ...t.dados, ...dados }, consumida: false });
   mudou();
 }
 
@@ -68,7 +68,7 @@ export const rodando = chave => tarefas.get(chave)?.fase === 'rodando';
 
 /**
  * Roda `fn` como tarefa: o que ela devolve vira `dados` do fim; o erro vira a
- * mensagem. Não depende de nenhuma tela estar montada.
+ * mensagem (e `dados.problemas`, quando o servidor diz quais mídias recusou). Não depende de nenhuma tela estar montada.
  */
 export async function rodar(chave, meta, fn) {
   iniciar(chave, meta);
@@ -77,7 +77,7 @@ export async function rodar(chave, meta, fn) {
     concluir(chave, r || {});
     return r;
   } catch (err) {
-    falhar(chave, err?.response?.data?.error || err?.message || 'Falhou.');
+    falhar(chave, err?.response?.data?.error || err?.message || 'Falhou.', { problemas: err?.response?.data?.problemas });
     throw err;
   }
 }

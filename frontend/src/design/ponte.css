@@ -1578,7 +1578,7 @@ span.mf-pilula:hover { border-color: var(--mf-border); color: var(--mf-text-3); 
   display: inline-flex; align-items: center; justify-content: center; gap: var(--mf-2);
   height: 36px; padding-inline: var(--mf-4);
   border-radius: var(--mf-r-md); border: 1px solid transparent;
-  font-size: var(--mf-t-sm); font-weight: 600; white-space: nowrap;
+  font-family: inherit; font-size: var(--mf-t-sm); font-weight: 600; white-space: nowrap;
   cursor: pointer; position: relative; overflow: hidden;
   transition: background var(--mf-fast) var(--mf-ease-out),
               border-color var(--mf-fast) var(--mf-ease-out),
@@ -1592,7 +1592,7 @@ span.mf-pilula:hover { border-color: var(--mf-border); color: var(--mf-text-3); 
 
 .mf-btn--primary {
   background: linear-gradient(180deg, var(--mf-primary-500), var(--mf-primary-600));
-  color: var(--mf-primary-fg);
+  color: #fff;
   box-shadow: var(--mf-shadow-1);
 }
 .mf-btn--primary:hover:not(:disabled) { box-shadow: var(--mf-glow-primary); }
@@ -2106,6 +2106,7 @@ span.mf-pilula:hover { border-color: var(--mf-border); color: var(--mf-text-3); 
    `type=date`/`time`, e a barra de rolagem interna. Sem ela, nenhum truque de
    CSS alcança essas partes. */
 [data-mf] { color-scheme: dark; }
+[data-tema='claro'] [data-mf], [data-mf][data-tema='claro'] { color-scheme: light; }
 
 /* Cor de destaque para o que fica com a pintura nativa (range, progress). */
 [data-mf] input[type="range"],

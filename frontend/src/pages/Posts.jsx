@@ -1,10 +1,21 @@
 import './Posts.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { ChevronDown, Send } from 'lucide-react';
 import api from '../services/api';
 import { enviarMidias, LIMITE_POR_ENVIO } from '../services/enviarMidias';
 import { useServerEvents } from '../services/useServerEvents';
+import { useAlturaVisivel } from '../services/useAlturaVisivel';
+import { useLeituraLocal } from '../services/leituraLocal';
+import { conferirEnvio, impede, problemaDeDuracao } from '../services/conferenciaDoEnvio';
+import { contasDeCadaMidia, contasPorMidiaParaEnvio, plano } from '../services/planoDeEnvio';
+import { previaDaLegenda } from '../services/previaDeLegenda';
+import { soContasQueExistem, soPreferencias } from '../services/rascunhoDoPostar';
+import { carregarContas, gruposDaSelecao } from '../services/gruposDeContas';
+import { getCTASuffix, setCTASuffix, applyCTASuffix } from '../services/captionSuffix';
+import { rodar, useTarefa, consumir } from '../services/tarefas';
+import { useCotas } from '../services/useCotas';
+import { MARCA_PADRAO } from '../services/marcaDagua';
 import Toast from '../components/Toast';
 import PageShell from '../components/PageShell';
 import Segmentado from '../components/Segmentado';
@@ -12,536 +23,357 @@ import AccountPicker from '../components/AccountPicker';
 import LibraryPickerModal from '../components/LibraryPickerModal';
 import CapasPorPerfil from '../components/CapasPorPerfil';
 import SeletorTipoPublicacao from '../components/SeletorTipoPublicacao';
-import { useCotas, diasPelaCota } from '../services/useCotas';
 import TituloDeCartao from '../components/TituloDeCartao';
-import { MARCA_PADRAO } from '../services/marcaDagua';
-import ChaveDeOpcao from '../components/ChaveDeOpcao';
 import LogoNoVideo, { useLogo } from '../components/LogoNoVideo';
-import { getCTASuffix, setCTASuffix, applyCTASuffix } from '../services/captionSuffix';
-import { EsqueletoLista } from '../components/Estados';
-import { rodar, useTarefa, consumir } from '../services/tarefas';
-import ConfiguracoesDeEnvio from '../components/envio/ConfiguracoesDeEnvio';
-import { contasPorMidiaParaEnvio, contasDeCadaMidia } from '../services/planoDeEnvio';
-import { VARIAVEIS, mudaPorConta, previaDaLegenda } from '../services/previaDeLegenda';
-import { soContasQueExistem, soPreferencias } from '../services/rascunhoDoPostar';
-import { carregarContas, gruposDaSelecao } from '../services/gruposDeContas';
 import ConfirmModal from '../components/ConfirmModal';
 import ConfirmarMistura from '../components/contas/ConfirmarMistura';
-import { Button, Checkbox, Pagination, Select } from '../design/components';
+import ConfiguracoesDeEnvio from '../components/envio/ConfiguracoesDeEnvio';
+import LegendaDoPost from '../components/envio/LegendaDoPost';
+import MidiasDoEnvio from '../components/envio/MidiasDoEnvio';
+import PreviaDoPost from '../components/envio/PreviaDoPost';
+import ResumoDoEnvio, { BotaoDePublicar } from '../components/envio/ResumoDoEnvio';
+import UltimasPublicacoes from '../components/envio/UltimasPublicacoes';
+import { plural } from '../utils/fila';
+import { Button, Switch } from '../design/components';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+const CHAVE_DO_RASCUNHO = 'posts_form_draft_v1';
+const EH_VIDEO = /\.(mp4|mov|webm|avi|mkv|m4v)$/i;
+const SEM_FIM = { carregando: false, fimEm: null, envio: null };
+
+const enderecoDe = m => (m.url ? `${API}${m.url}` : `${API}/uploads/${m.filename || ''}`);
+const categoriaDe = l => (l.category || 'Geral').trim() || 'Geral';
+const chaveDoArquivo = f => `up-${f.name}-${f.size}-${f.lastModified}`;
 
 /** Quando o envio começa (Date) — ou null para "agora". `sequencia`: depois do
     fim do último envio ativo das contas (`fimEm`) mais o intervalo. */
-function inicioDoEnvio(id, horas, escolhido, fimEm = null, intervaloMin = 1) {
-  if (id === 'sequencia') {
-    if (!fimEm) return null;
-    return new Date(Math.max(Date.now() + 60_000, new Date(fimEm).getTime() + Math.max(1, intervaloMin) * 60_000));
+function inicioDoEnvio(modo, horas, escolhido, fimEm = null, intervaloMin = 1) {
+  if (modo === 'sequencia') {
+    return fimEm ? new Date(Math.max(Date.now() + 60_000, new Date(fimEm).getTime() + Math.max(1, intervaloMin) * 60_000)) : null;
   }
-  if (id === 'em1h') return new Date(Date.now() + 3_600_000);
-  if (id === 'emHoras') return new Date(Date.now() + Math.max(1, Number(horas) || 1) * 3_600_000);
-  if (id === 'escolher' && escolhido) return new Date(escolhido);
+  if (modo === 'emHoras') return new Date(Date.now() + Math.max(1, Number(horas) || 1) * 3_600_000);
+  if (modo === 'escolher' && escolhido) return new Date(escolhido);
   return null;
 }
 
-/* ── Card de mídia com thumbnail real (canvas para vídeo, objectURL para imagem) ── */
-function MediaCard({ file, index, onRemove }) {
-  const [thumb, setThumb] = useState(null);
-  const isVideo = file.type?.startsWith('video/');
-
-  useEffect(() => {
-    let objectUrl;
-    if (!isVideo) {
-      objectUrl = URL.createObjectURL(file);
-      setThumb(objectUrl);
-      return () => URL.revokeObjectURL(objectUrl);
-    }
-    objectUrl = URL.createObjectURL(file);
-    const video = document.createElement('video');
-    /* O Safari do iPhone/iPad não decodifica o vídeo se o elemento nunca
-       entra na página — `onloadeddata`/`onseeked` simplesmente não disparam,
-       e a miniatura nunca sai (o cartão ficava só com o ícone genérico,
-       sempre, em todo vídeo, só no celular). Por isso ele entra no DOM,
-       fora da tela — não `display:none`, que pelo mesmo motivo do iOS some
-       com a decodificação. Os atributos (não só a propriedade JS) importam:
-       o Safari confere `muted`/`playsinline` como atributo em algumas
-       versões antes de permitir o vídeo tocar sem gesto do usuário. */
-    video.setAttribute('muted', '');
-    video.setAttribute('playsinline', '');
-    video.setAttribute('webkit-playsinline', '');
-    video.muted = true;
-    video.playsInline = true;
-    video.preload = 'metadata';
-    Object.assign(video.style, { position: 'fixed', left: '-9999px', top: '0', width: '1px', height: '1px', opacity: '0' });
-    document.body.appendChild(video);
-    let cancelado = false;
-    /* Sem isto, um vídeo que nunca dispara loadeddata/seeked (arquivo
-       atípico, navegador que não decodifica de jeito nenhum) deixava o
-       cartão esperando pra sempre — sem travar nada, mas sem nunca desistir
-       e mostrar o ícone como resposta final. */
-    const tempoEsgotado = setTimeout(() => { cancelado = true; limpar(); }, 6000);
-    function limpar() {
-      clearTimeout(tempoEsgotado);
-      video.remove();
-      URL.revokeObjectURL(objectUrl);
-    }
-    video.src = objectUrl;
-    video.load();
-    video.onloadeddata = () => {
-      if (cancelado) return;
-      video.currentTime = Math.min(1, (video.duration || 0) * 0.05);
-    };
-    video.onseeked = () => {
-      if (cancelado) return;
-      try {
-        const W = 270, H = 480;
-        const canvas = document.createElement('canvas');
-        canvas.width = W; canvas.height = H;
-        const ctx = canvas.getContext('2d');
-        const vr = video.videoWidth / video.videoHeight;
-        const cr = W / H;
-        let sw, sh, sx, sy;
-        if (vr > cr) { sh = video.videoHeight; sw = sh * cr; sx = (video.videoWidth - sw) / 2; sy = 0; }
-        else { sw = video.videoWidth; sh = sw / cr; sx = 0; sy = (video.videoHeight - sh) / 2; }
-        ctx.drawImage(video, sx, sy, sw, sh, 0, 0, W, H);
-        setThumb(canvas.toDataURL('image/jpeg', 0.75));
-      } catch { /* canvas tainted ou erro */ }
-      limpar();
-    };
-    video.onerror = limpar;
-    return () => { cancelado = true; video.src = ''; limpar(); };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- roda só quando estes mudam, de propósito
-
+function Cartao({ id, icone, titulo, lado, children }) {
   return (
-    <div style={{
-      position: 'relative', borderRadius: 'var(--mf-r-md)', overflow: 'hidden',
-      background: 'var(--mf-bg)', border: '1px solid var(--mf-border)',
-      aspectRatio: '9/16',
-    }}>
-      <button
-        type="button"
-        onClick={() => onRemove(index)}
-        style={{
-          position: 'absolute', top: 5, right: 5, zIndex: 2,
-          background: 'color-mix(in oklch, var(--mf-danger-500) 85%, transparent)', border: 'none', color: 'var(--mf-text)',
-          borderRadius: 'var(--mf-r-xs)', width: 20, height: 20, cursor: 'pointer', fontSize: 'var(--mf-t-nano)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-        }}
-      >✕</button>
+    <section id={`postar-${id}`} className="mf-card postar-cartao" aria-label={titulo}>
+      <header><TituloDeCartao icone={icone}>{titulo}</TituloDeCartao>{lado}</header>
+      <div className="postar-cartao__corpo">{children}</div>
+    </section>
+  );
+}
 
-      {thumb ? (
-        <img src={thumb} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-      ) : (
-        <div style={{
-          width: '100%', height: '100%', display: 'flex', alignItems: 'center',
-          justifyContent: 'center', color: isVideo ? 'var(--mf-primary-300)' : 'var(--mf-info-500)', opacity: .55,
-        }}>
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-            {isVideo
-              ? <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></>
-              : <><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></>}
-          </svg>
-        </div>
-      )}
-
-      <div style={{
-        position: 'absolute', bottom: 0, left: 0, right: 0,
-        background: 'linear-gradient(transparent, oklch(0 0 0 / 0.78))',
-        padding: '24px 4px 4px', pointerEvents: 'none',
-      }}>
-        <div style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 700, color: 'oklch(1 0 0)', textShadow:'0 1px 2px oklch(0 0 0 / 0.6)', fontFamily: 'var(--mf-mono)' }}>
-          #{index + 1}
-        </div>
-        <div style={{ fontSize: 'var(--mf-t-nano)', color: 'oklch(1 0 0 / 0.86)', textShadow:'0 1px 2px oklch(0 0 0 / 0.6)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          {file.name}
-        </div>
-      </div>
-    </div>
+function Opcional({ titulo, estado, children, ...resto }) {
+  return (
+    <details className="opcional" {...resto}>
+      <summary><strong>{titulo}</strong><span className="mf-trunc">{estado}</span><ChevronDown size={16} aria-hidden="true" /></summary>
+      <div>{children}</div>
+    </details>
   );
 }
 
 export default function Posts() {
   const navigate = useNavigate();
   const { state: vindoDe } = useLocation();
-  const [posts, setPosts] = useState([]);
   const [postType, setPostType] = useState('reel');
   const [accounts, setAccounts] = useState([]);
   const [grupos, setGrupos] = useState([]);
+  const [legends, setLegends] = useState([]);
   const [caption, setCaption] = useState('');
+  const [selectedAccounts, setSelectedAccounts] = useState([]);
+
+  const [mediaSource, setMediaSource] = useState('upload');
   const [media, setMedia] = useState([]);
+  const [libraryMedia, setLibraryMedia] = useState([]);
+  const [naPrevia, setNaPrevia] = useState('');
   const arquivoInput = useRef(null);
+  const [aberto, setAberto] = useState(null);   // biblioteca aberta para: 'midias', 'capa' ou o id de uma conta
+  /* O que o servidor recusou no último envio, por chave da mídia. */
+  const [recusadas, setRecusadas] = useState({});
+
+  /* A capa geral (arquivo do aparelho ou da biblioteca) e, por cima dela, a de
+     cada perfil: { [accountId]: { arquivo? (biblioteca), file? (upload), url, rotulo } }. */
   const [cover, setCover] = useState(null);
   const [previewCapa, setPreviewCapa] = useState('');
+  const [coverLibFile, setCoverLibFile] = useState(null);
+  const [capaPorPerfil, setCapaPorPerfil] = useState(false);
+  const [capasPorConta, setCapasPorConta] = useState({});
   useEffect(() => {
-    if (!cover) { setPreviewCapa(''); return; }
+    if (!cover) { setPreviewCapa(''); return undefined; }
     const url = URL.createObjectURL(cover);
     setPreviewCapa(url);
     return () => URL.revokeObjectURL(url);
   }, [cover]);
-  const [coverLibFile, setCoverLibFile] = useState(null);
-  const [showCoverPicker, setShowCoverPicker] = useState(false);
-  /* Capa por perfil: { [accountId]: { arquivo? (biblioteca), file? (upload
-     ainda não enviado), url, rotulo } }. A capa geral (`cover`/`coverLibFile`)
-     continua valendo para quem não tem a sua. */
-  const [capaPorPerfil, setCapaPorPerfil] = useState(false);
-  const [capasPorConta, setCapasPorConta] = useState({});
-  const [pickerCapaDe, setPickerCapaDe] = useState(null);   // accountId aguardando escolha na biblioteca
+  const capaGeral = cover ? previewCapa : coverLibFile ? enderecoDe(coverLibFile) : '';
 
-  /* A biblioteca guarda o arquivo em `filename` e o caminho servido em `url`,
-     e nenhum dos dois é obrigatório. Derivar aqui, uma vez, evita repetir a
-     checagem nos três lugares que usam a capa — e foi a falta dela que fez
-     escolher uma capa apagar a tela. */
-  const nomeDaCapa = coverLibFile?.originalName || coverLibFile?.filename || '';
-  /* `API`, do escopo do módulo — não `API_URL`, que só existe dentro de um
-     callback lá embaixo. Referenciado aqui, lançava ReferenceError, e esta
-     linha só executa quando há capa escolhida: era a tela azul ao selecionar
-     capa da biblioteca. O build não pega, porque o Vite não analisa escopo. */
-  const urlDaCapa  = coverLibFile
-    ? (coverLibFile.url ? `${API}${coverLibFile.url}` : `${API}/uploads/${coverLibFile.filename || ''}`)
-    : '';
-  const [selectedAccounts, setSelectedAccounts] = useState([]);
   const [scheduledAt, setScheduledAt] = useState('');
+  const [inicioEscolhido, setInicioEscolhido] = useState('agora');
+  const [horasDepois, setHorasDepois] = useState(3);
   const [intervalMins, setIntervalMins] = useState(3);   // backend exige >= 1
-  const [simultaneousLimit, setSimultaneousLimit] = useState(1);
-  /* Minutos entre uma conta e a próxima na mesma rodada (0 = todas juntas), como no Nexora antigo. */
+  const [intervaloLigado, setIntervaloLigado] = useState(false);
   const [intervaloEntreContas, setIntervaloEntreContas] = useState(0);
-  const [toast, setToast] = useState(null);
-  const [legends, setLegends] = useState([]);
-  const [selectedLegend, setSelectedLegend] = useState('');
-  /* Sortear uma legenda da biblioteca A CADA POST (o worker sorteia por
-     rodada, sem repetir em sequência). A caixa continua existindo como
-     reserva: só entra se a biblioteca ficar vazia. */
+  const [simultaneousLimit, setSimultaneousLimit] = useState(1);
+  const [distribuicao, setDistribuicao] = useState('todas');
+  const [personalizadas, setPersonalizadas] = useState({});
+  const [ordemDasMidias, setOrdemDasMidias] = useState('antigos_primeiro');
+  const [midiasAleatorias, setMidiasAleatorias] = useState(false);
+  const [loopInfinito, setLoopInfinito] = useState(false);
+  const [marcaDagua, setMarcaDagua] = useState(MARCA_PADRAO);
+  const [logoSalvo, setLogoSalvo] = useLogo();
+
+  /* Sortear uma legenda da biblioteca A CADA POST (o worker sorteia, sem
+     repetir em sequência). O texto escrito é a reserva. */
   const [legendaAleatoria, setLegendaAleatoria] = useState({ ativa: false, categoria: '' });
   const [ctaSuffix, setCtaSuffixState] = useState(() => getCTASuffix());
-
-  function updateCtaSuffix(patch) {
+  const updateCtaSuffix = patch => {
     const next = { ...ctaSuffix, ...patch };
     setCtaSuffixState(next);
     setCTASuffix(next);
-  }
-  const [retryingId, setRetryingId] = useState(null);
-  const [retryingAll, setRetryingAll] = useState(false);
-  const [postPage, setPostPage] = useState(1);
-  const [postPagination, setPostPagination] = useState(null);
-  const [dragOver, setDragOver] = useState(false);
+  };
+
+  const [fimDaFila, setFimDaFila] = useState(SEM_FIM);
+  const [toast, setToast] = useState(null);
+  const [confirmarSemLegenda, setConfirmarSemLegenda] = useState(false);
+  const [mistura, setMistura] = useState(null);
   /* O envio roda FORA da tela (services/tarefas): sair do Postar não o perde,
      e ao voltar a tela lê o progresso daqui. */
   const tarefaDeEnvio = useTarefa('postar');
   const posting = tarefaDeEnvio?.fase === 'rodando';
-  const [posted, setPosted]   = useState(false);
-  const [mediaSource, setMediaSource]     = useState('upload');
-  const [libraryMedia, setLibraryMedia]   = useState([]);
-  const [showLibPicker, setShowLibPicker] = useState(false);
+  const [posted, setPosted] = useState(false);
+  const [formulario, lateral] = useAlturaVisivel();
 
-  /* ── Ordem da fila e marca d'água ─────────────────────────────────────────
-     Todas estas escolhas viajam para o backend e são resolvidas na criação do
-     job: a ordem fixa `mediaFiles`, o loop infinito escolhe `type`, e a marca
-     é gravada como configuração — o texto dela é o @ de cada conta, resolvido
-     no servidor na hora de publicar. */
-  const [ordemDasMidias,  setOrdemDasMidias]  = useState('antigos_primeiro');
-  const [midiasAleatorias, setMidiasAleatorias] = useState(false);
-  /* Rodízio: cada conta percorre a mesma fila começando de um ponto
-     diferente. Sem ele, a rodada manda a MESMA mídia para todas as contas —
-     dez perfis com o mesmo reel no mesmo intervalo. */
-  const [rodizioDeMidias, setRodizioDeMidias] = useState(false);
-  const [loopInfinito,    setLoopInfinito]    = useState(false);
-  const [marcaDagua,      setMarcaDagua]      = useState(MARCA_PADRAO);
-  const [logoSalvo,       setLogoSalvo]       = useLogo();
-
-  /* ── Configurações de envio ─────────────────────────────────────────────── */
-  const [nomeDoEnvio,     setNomeDoEnvio]     = useState('');
-  /* Etiqueta do comparativo de conteúdo (Performance): "Original", "Repost"… */
-  const [rotuloDoEnvio,   setRotuloDoEnvio]   = useState('');
-  const [inicioEscolhido, setInicioEscolhido] = useState('agora');
-  const [horasDepois,     setHorasDepois]     = useState(3);
-  /* Configurações de envio do Nexora antigo (ConfiguracoesDeEnvio.jsx).
-     Desligado por padrão: ninguém deveria ser surpreendido por um intervalo
-     já escolhido por nós — só liga (e escolhe o tempo) quem quiser. */
-  const [intervaloLigado, setIntervaloLigado] = useState(false);
-  const [distribuicao,    setDistribuicao]    = useState('todas');
-  const [personalizadas,  setPersonalizadas]  = useState({});
-  const [fimDaFila,       setFimDaFila]       = useState({ carregando: false, fimEm: null, envio: null });
-  const intervaloEfetivo = intervaloLigado ? intervalMins : 1;
-  const inicio = inicioDoEnvio(inicioEscolhido, horasDepois, scheduledAt, fimDaFila.fimEm, intervaloEfetivo);
-
-  const DRAFT_POSTS_KEY = 'posts_form_draft_v1';
-  const draftInitialized = useRef(false);
-  const skipInitialDraftSave = useRef(true);
-
-  /* ── Restaura rascunho de posts salvo ────────────────────────────────────── */
+  /* ── O rascunho ───────────────────────────────────────────────────────── */
+  const rascunhoLido = useRef(false);
+  const pularPrimeira = useRef(true);
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(DRAFT_POSTS_KEY);
-      if (saved) {
-        const d = JSON.parse(saved);
-        if (d.caption !== undefined) setCaption(d.caption);
-        if (d.postType) setPostType(d.postType);
-        if (d.intervalMins !== undefined) setIntervalMins(d.intervalMins);
-        if (d.simultaneousLimit !== undefined) setSimultaneousLimit(d.simultaneousLimit);
-        if (Array.isArray(d.selectedAccounts) && d.selectedAccounts.length) setSelectedAccounts(d.selectedAccounts);
-        if (d.mediaSource) setMediaSource(d.mediaSource);
-        if (d.ordemDasMidias) setOrdemDasMidias(d.ordemDasMidias);
-        if (d.midiasAleatorias !== undefined) setMidiasAleatorias(!!d.midiasAleatorias);
-        if (d.rodizioDeMidias !== undefined) setRodizioDeMidias(!!d.rodizioDeMidias);
-        if (d.distribuicao) setDistribuicao(d.distribuicao);
-        else if (d.rodizioDeMidias) setDistribuicao('deslocado');
-        if (d.intervaloLigado !== undefined) setIntervaloLigado(!!d.intervaloLigado);
-        if (d.loopInfinito !== undefined) setLoopInfinito(!!d.loopInfinito);
-        if (d.marcaDagua) setMarcaDagua({ ...MARCA_PADRAO, ...d.marcaDagua });
-        if (d.nomeDoEnvio !== undefined) setNomeDoEnvio(d.nomeDoEnvio);
-        if (d.intervaloEntreContas !== undefined) setIntervaloEntreContas(Math.min(1440, Math.max(0, Number(d.intervaloEntreContas) || 0)));
-        if (d.legendaAleatoria && typeof d.legendaAleatoria === 'object') setLegendaAleatoria({ ativa: !!d.legendaAleatoria.ativa, categoria: String(d.legendaAleatoria.categoria || '') });
-        if (d.capaPorPerfil !== undefined) setCapaPorPerfil(!!d.capaPorPerfil);
-        if (d.capasPorConta && typeof d.capasPorConta === 'object') {
-          const so = {};
-          for (const [id, c] of Object.entries(d.capasPorConta)) if (c?.arquivo) so[id] = { arquivo: c.arquivo, url: c.url || '', rotulo: c.rotulo || c.arquivo };
-          setCapasPorConta(so);
-        }
+      const d = JSON.parse(localStorage.getItem(CHAVE_DO_RASCUNHO) || '{}');
+      if (d.caption !== undefined) setCaption(d.caption);
+      if (d.postType) setPostType(d.postType);
+      if (d.intervalMins !== undefined) setIntervalMins(d.intervalMins);
+      if (d.simultaneousLimit !== undefined) setSimultaneousLimit(d.simultaneousLimit);
+      if (Array.isArray(d.selectedAccounts) && d.selectedAccounts.length) setSelectedAccounts(d.selectedAccounts);
+      if (d.mediaSource) setMediaSource(d.mediaSource);
+      if (d.ordemDasMidias) setOrdemDasMidias(d.ordemDasMidias);
+      if (d.midiasAleatorias !== undefined) setMidiasAleatorias(!!d.midiasAleatorias);
+      if (d.distribuicao) setDistribuicao(d.distribuicao);
+      else if (d.rodizioDeMidias) setDistribuicao('deslocado');
+      if (d.intervaloLigado !== undefined) setIntervaloLigado(!!d.intervaloLigado);
+      if (d.loopInfinito !== undefined) setLoopInfinito(!!d.loopInfinito);
+      if (d.marcaDagua) setMarcaDagua({ ...MARCA_PADRAO, ...d.marcaDagua });
+      if (d.intervaloEntreContas !== undefined) setIntervaloEntreContas(Math.min(1440, Math.max(0, Number(d.intervaloEntreContas) || 0)));
+      if (d.legendaAleatoria && typeof d.legendaAleatoria === 'object') setLegendaAleatoria({ ativa: !!d.legendaAleatoria.ativa, categoria: String(d.legendaAleatoria.categoria || '') });
+      if (d.capaPorPerfil !== undefined) setCapaPorPerfil(!!d.capaPorPerfil);
+      if (d.capasPorConta && typeof d.capasPorConta === 'object') {
+        setCapasPorConta(Object.fromEntries(Object.entries(d.capasPorConta).filter(([, c]) => c?.arquivo)
+          .map(([id, c]) => [id, { arquivo: c.arquivo, url: c.url || '', rotulo: c.rotulo || c.arquivo }])));
       }
-    } catch { /* segue sem este dado */ }
+    } catch { /* rascunho estragado: começa do zero */ }
     // "Postar nas que faltam", em Contas: a escolha de lá vale no lugar da do rascunho.
     if (vindoDe?.contas?.length) {
       setSelectedAccounts(vindoDe.contas);
       navigate('.', { replace: true, state: null });
     }
-    draftInitialized.current = true;
+    rascunhoLido.current = true;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- só ao abrir a tela
 
-  /* ── Salva rascunho de posts automaticamente ────────────────────────────── */
   useEffect(() => {
-    if (!draftInitialized.current || skipInitialDraftSave.current) {
-      skipInitialDraftSave.current = false;
-      return;
-    }
+    if (!rascunhoLido.current || pularPrimeira.current) { pularPrimeira.current = false; return; }
     try {
-      localStorage.setItem(DRAFT_POSTS_KEY, JSON.stringify({
-        caption, postType, intervalMins, simultaneousLimit,
-        selectedAccounts, mediaSource,
-        ordemDasMidias, midiasAleatorias, rodizioDeMidias, loopInfinito, marcaDagua,
-        nomeDoEnvio, intervaloEntreContas, legendaAleatoria, capaPorPerfil, distribuicao, intervaloLigado,
-        /* Só o que veio da biblioteca: um File escolhido do computador não
-           sobrevive ao refresh, e guardar só o nome enganaria. */
-        capasPorConta: Object.fromEntries(Object.entries(capasPorConta).filter(([, c]) => c?.arquivo).map(([id, c]) => [id, { arquivo: c.arquivo, url: c.url, rotulo: c.rotulo }])),
+      localStorage.setItem(CHAVE_DO_RASCUNHO, JSON.stringify({
+        caption, postType, intervalMins, simultaneousLimit, selectedAccounts, mediaSource,
+        ordemDasMidias, midiasAleatorias, loopInfinito, marcaDagua,
+        intervaloEntreContas, legendaAleatoria, capaPorPerfil, distribuicao, intervaloLigado,
+        /* Só o que veio da biblioteca: um arquivo do computador não sobrevive ao refresh. */
+        capasPorConta: Object.fromEntries(Object.entries(capasPorConta).filter(([, c]) => c?.arquivo)
+          .map(([id, c]) => [id, { arquivo: c.arquivo, url: c.url, rotulo: c.rotulo }])),
       }));
-    } catch { /* segue sem este dado */ }
-  }, [caption, postType, intervalMins, simultaneousLimit, selectedAccounts, mediaSource, ordemDasMidias, midiasAleatorias, rodizioDeMidias, loopInfinito, marcaDagua, nomeDoEnvio, intervaloEntreContas, legendaAleatoria, capaPorPerfil, capasPorConta, distribuicao, intervaloLigado]);
+    } catch { /* sem espaço no navegador: segue sem rascunho */ }
+  }, [caption, postType, intervalMins, simultaneousLimit, selectedAccounts, mediaSource, ordemDasMidias, midiasAleatorias, loopInfinito, marcaDagua, intervaloEntreContas, legendaAleatoria, capaPorPerfil, capasPorConta, distribuicao, intervaloLigado]);
 
-  /* A biblioteca, do jeito que o sorteio a vê: só ativas, agrupadas por
-     categoria. É o que o bloco "sortear a cada post" mostra — o mesmo filtro
-     que o worker aplica (`isActive`, e `category` quando escolhida). */
-  const legendasAtivas = legends.filter(l => l.isActive !== false && String(l.text || '').trim());
-  const categoriasDeLegenda = [...legendasAtivas.reduce((m, l) => {
-    const nome = (l.category || 'Geral').trim() || 'Geral';
-    m.set(nome, (m.get(nome) || 0) + 1);
-    return m;
-  }, new Map())].sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'));
-  const legendasNoSorteio = legendaAleatoria.categoria
-    ? legendasAtivas.filter(l => ((l.category || 'Geral').trim() || 'Geral') === legendaAleatoria.categoria).length
-    : legendasAtivas.length;
-
-  const [confirmarSemLegenda, setConfirmarSemLegenda] = useState(false);
-  const [mistura, setMistura] = useState(null);
-  const sorteioSemLegenda = legendaAleatoria.ativa && !legendasNoSorteio;
-  const sairiaSemLegenda = postType !== 'story' && !applyCTASuffix(caption, ctaSuffix).trim() && !(legendaAleatoria.ativa && legendasNoSorteio);
-
-  const selectedCount  = selectedAccounts.length;
-  const activeMediaCount = mediaSource === 'library' ? libraryMedia.length : media.length;
-  const postsPorRodadaEfetivo = Math.max(1, Math.min(
-    Math.floor(Number(simultaneousLimit) || 1),
-    Math.max(1, activeMediaCount),
-  ));
-
-
-  /* Cota da API por conta, para o seletor e para a estimativa de duração.
-     O gargalo é a conta selecionada com MENOS cota restante hoje: todas
-     recebem todas as mídias. */
-  const { cotas, limite: limiteDaCota } = useCotas();
-  const restantes = selectedAccounts.map(id => cotas[String(id)]?.restante).filter(v => v != null);
-  const restanteMinimo = restantes.length ? Math.min(...restantes) : null;
-  void diasPelaCota; void restanteMinimo;
-
-  /* As mídias do envio, na ordem em que vão para o servidor (a distribuição
-     personalizada guarda as contas de cada uma pela chave). */
-  const itensDoEnvio = useMemo(() => mediaSource === 'library'
-    ? libraryMedia.map(m => ({ key: `lib-${m.id}`, rotulo: m.originalName || m.filename || 'mídia' }))
-    : media.map(f => ({ key: `up-${f.name}-${f.size}-${f.lastModified}`, rotulo: f.name })), [mediaSource, libraryMedia, media]);
-  const contasSelecionadas = useMemo(() => selectedAccounts.map(String), [selectedAccounts]);
-  const contasEscolhidas = useMemo(() => selectedAccounts.map(id => accounts.find(a => String(a.id) === String(id))).filter(Boolean), [selectedAccounts, accounts]);
-  const totalEstimated = useMemo(() => {
-    if (selectedCount > 1 && distribuicao === 'deslocado') {
-      return Math.ceil(activeMediaCount / postsPorRodadaEfetivo) * postsPorRodadaEfetivo * selectedCount;
-    }
-    return contasDeCadaMidia(itensDoEnvio, contasSelecionadas, selectedCount > 1 ? distribuicao : 'todas', personalizadas)
-      .reduce((t, l) => t + l.length, 0);
-  }, [itensDoEnvio, contasSelecionadas, activeMediaCount, postsPorRodadaEfetivo, selectedCount, distribuicao, personalizadas]);
-
-  /* Iniciar em sequência: quando termina o último envio ativo destas contas. */
-  const chaveDasContas = selectedAccounts.join(',');
-  useEffect(() => {
-    if (inicioEscolhido !== 'sequencia' || !chaveDasContas) { setFimDaFila({ carregando: false, fimEm: null, envio: null }); return; }
-    let vivo = true;
-    setFimDaFila(f => ({ ...f, carregando: true }));
-    api.get('/posts/fim-da-fila', { params: { contas: chaveDasContas } })
-      .then(({ data }) => vivo && setFimDaFila({ carregando: false, fimEm: data?.fimEm || null, envio: data?.envio || null }))
-      .catch(() => vivo && setFimDaFila({ carregando: false, fimEm: null, envio: null }));
-    return () => { vivo = false; };
-  }, [inicioEscolhido, chaveDasContas]);
-
-  function showToast(type, title, message) {
-    setToast({ type, title, message });
-    setTimeout(() => setToast(null), 3500);
-  }
-
-  const [primeiraCarga, setPrimeiraCarga] = useState(true);
-
-  async function load(targetPage = postPage) {
-    /* Três buscas INDEPENDENTES, não um `Promise.all`.
-
-       Estavam juntas num `Promise.all` com catch silencioso: se `/legends`
-       (ou `/posts`) falhasse, a promessa inteira rejeitava e as CONTAS nunca
-       eram preenchidas — o seletor mostrava "Nenhuma conta disponível" por
-       causa de um erro em outra rota, sem nada na tela explicando. Agora cada
-       uma preenche a sua lista no próprio sucesso; a falha de uma não derruba
-       as outras. */
-    const [postsR, accountsR, legendsR] = await Promise.allSettled([
-      api.get(`/posts?page=${targetPage}&limit=20`),
-      carregarContas(),
-      api.get('/legends'),
-    ]);
-    if (postsR.status === 'fulfilled') {
-      setPosts(postsR.value.data.posts || []);
-      setPostPagination(postsR.value.data.pagination || null);
-    }
-    if (accountsR.status === 'fulfilled') {
-      const { contas, grupos: meusGrupos } = accountsR.value;
+  /* ── O que vem do servidor ────────────────────────────────────────────── */
+  async function load() {
+    /* Separadas: uma que falhe não pode esvaziar a outra. */
+    const [contasR, legendasR] = await Promise.allSettled([carregarContas(), api.get('/legends')]);
+    if (contasR.status === 'fulfilled') {
+      const { contas, grupos: meusGrupos } = contasR.value;
       setAccounts(contas);
       setGrupos(meusGrupos);
       setSelectedAccounts(ids => soContasQueExistem(ids, contas));
-    } else {
-      console.warn('[Posts] falha ao carregar contas:', accountsR.reason?.message);
-    }
-    if (legendsR.status === 'fulfilled') {
-      setLegends(Array.isArray(legendsR.value.data) ? legendsR.value.data : []);
-    }
-    setPrimeiraCarga(false);
+    } else console.warn('[Posts] falha ao carregar contas:', contasR.reason?.message);
+    if (legendasR.status === 'fulfilled') setLegends(Array.isArray(legendasR.value.data) ? legendasR.value.data : []);
   }
-
-  function goToPostPage(p) { setPostPage(p); load(p); }
   const recarregar = useRef(load);
   recarregar.current = load;
   useServerEvents(['posts', 'accounts'], () => load());
   useEffect(() => { recarregar.current(); const t = setInterval(() => recarregar.current(), 30000); return () => clearInterval(t); }, []);
+  const { cotas, limite: limiteDaCota } = useCotas();
 
-  async function retryPost(id) {
-    try { setRetryingId(id); await api.post(`/posts/${id}/retry`); showToast('success', 'Reprocessando', 'Post adicionado à fila novamente.'); load(); }
-    catch (err) { showToast('error', 'Erro', err.response?.data?.error || 'Erro ao reprocessar.'); }
-    finally { setRetryingId(null); }
+  /* Começar depois do último envio: quando ele termina nestas contas. */
+  const chaveDasContas = selectedAccounts.join(',');
+  useEffect(() => {
+    if (inicioEscolhido !== 'sequencia' || !chaveDasContas) { setFimDaFila(SEM_FIM); return undefined; }
+    let vivo = true;
+    setFimDaFila(f => ({ ...f, carregando: true }));
+    api.get('/posts/fim-da-fila', { params: { contas: chaveDasContas } })
+      .then(({ data }) => vivo && setFimDaFila({ carregando: false, fimEm: data?.fimEm || null, envio: data?.envio || null }))
+      .catch(() => vivo && setFimDaFila(SEM_FIM));
+    return () => { vivo = false; };
+  }, [inicioEscolhido, chaveDasContas]);
+
+  /* ── O envio, montado ─────────────────────────────────────────────────── */
+  const doUpload = mediaSource !== 'library';
+  const leituras = useLeituraLocal(media);
+  /* Na ordem em que vão para o servidor: é a posição que ele devolve quando recusa uma. */
+  const itens = useMemo(() => (doUpload
+    ? media.map(f => ({ key: chaveDoArquivo(f), rotulo: f.name, video: !!f.type?.startsWith('video/'), arquivo: f, ...leituras.get(f) }))
+    : libraryMedia.map(m => {
+      const video = EH_VIDEO.test(m.filename || '');
+      const src = enderecoDe(m);
+      return { key: `lib-${m.id}`, rotulo: m.originalName || m.filename || 'mídia', video, src, miniatura: video ? `${API}/uploads/${(m.filename || '').replace(/\.[^.]+$/, '')}.thumb.jpg` : src };
+    })), [doUpload, media, leituras, libraryMedia]);
+  const motivos = useMemo(() => Object.fromEntries(itens
+    .map(it => [it.key, recusadas[it.key] || (it.video ? problemaDeDuracao(it.duracao, postType) : null)]).filter(([, m]) => m)), [itens, recusadas, postType]);
+
+  const contas = useMemo(() => selectedAccounts.map(id => accounts.find(a => String(a.id) === String(id))).filter(Boolean), [selectedAccounts, accounts]);
+  const variasContas = selectedAccounts.length > 1;
+  const divisao = variasContas ? distribuicao : 'todas';
+  const porRodada = Math.max(1, Math.min(Math.floor(Number(simultaneousLimit) || 1), Math.max(1, itens.length)));
+  const intervalo = intervaloLigado ? intervalMins : 1;
+  const entreContas = variasContas ? intervaloEntreContas : 0;
+  const comeca = inicioDoEnvio(inicioEscolhido, horasDepois, scheduledAt, fimDaFila.fimEm, intervalo);
+  const comecaMin = Math.floor((comeca?.getTime() || Date.now()) / 60_000);
+  const temInicio = Boolean(comeca);
+  const resumo = useMemo(() => {
+    const ids = selectedAccounts.map(String);
+    return plano({
+      midias: itens.length, contas: ids, contasPorMidia: contasDeCadaMidia(itens, ids, divisao, personalizadas), porRodada, intervaloMin: intervalo,
+      entreContasMin: entreContas, inicio: temInicio ? new Date(comecaMin * 60_000) : null, agora: comecaMin * 60_000, loop: loopInfinito, filaDeslocada: divisao === 'deslocado',
+    });
+  }, [itens, selectedAccounts, divisao, personalizadas, porRodada, intervalo, entreContas, temInicio, comecaMin, loopInfinito]);
+
+  const story = postType === 'story';
+  const comCapa = !story && (postType === 'reel' || itens.some(it => it.video));
+  const legendasAtivas = useMemo(() => legends.filter(l => l.isActive !== false && String(l.text || '').trim()), [legends]);
+  const categorias = [...legendasAtivas.reduce((m, l) => m.set(categoriaDe(l), (m.get(categoriaDe(l)) || 0) + 1), new Map())].sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'));
+  const noSorteio = legendasAtivas.filter(l => !legendaAleatoria.categoria || categoriaDe(l) === legendaAleatoria.categoria);
+  const textoFinal = applyCTASuffix(caption, ctaSuffix);
+  const sorteando = legendaAleatoria.ativa && noSorteio.length > 0;
+  const legendaDe = conta => previaDaLegenda(sorteando ? applyCTASuffix(noSorteio[0].text, ctaSuffix) : textoFinal, conta).trim();
+  const logo = marcaDagua.ativa && marcaDagua.logo && logoSalvo?.url
+    ? { url: `${API}${logoSalvo.url}`, canto: marcaDagua.logoCanto, tamanho: marcaDagua.logoTamanho, opacidade: marcaDagua.opacidade } : null;
+  const capaDe = conta => (comCapa ? (capaPorPerfil && capasPorConta[String(conta?.id)]?.url) || capaGeral : '') || null;
+
+  const conferir = () => conferirEnvio({
+    itens, motivos, contas, postType, legenda: textoFinal, sorteio: { ativa: legendaAleatoria.ativa, quantas: noSorteio.length },
+    inicioModo: inicioEscolhido, agendadoEm: scheduledAt, resumo, limiteDaCota,
+  });
+  const achados = conferir();
+
+  /* ── Ações ────────────────────────────────────────────────────────────── */
+  function showToast(type, title, message) {
+    setToast({ type, title, message });
+    setTimeout(() => setToast(null), type === 'error' ? 8000 : 3500);
   }
+  const irPara = onde => document.getElementById(`postar-${onde}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
-  async function retryAllErrors() {
-    try {
-      setRetryingAll(true);
-      const res = await api.post('/posts/retry-errors');
-      const total = res.data.total || 0;
-      showToast('success', 'Reprocessando', total > 0 ? `${total} posts adicionados à fila.` : 'Nenhum post com erro.');
-      load();
-    } catch (err) { showToast('error', 'Erro', err.response?.data?.error || 'Erro ao reprocessar.'); }
-    finally { setRetryingAll(false); }
+  function juntarArquivos(arquivos) {
+    if (!doUpload) setMediaSource('upload');
+    const ja = new Set(media.map(chaveDoArquivo));
+    const novos = arquivos.filter(f => { const k = chaveDoArquivo(f); if (ja.has(k)) return false; ja.add(k); return true; });
+    if (novos.length) setMedia(m => [...m, ...novos]);
+    const repetidos = arquivos.length - novos.length;
+    if (repetidos) showToast('warning', 'Arquivo repetido', `${plural(repetidos, 'arquivo já estava', 'arquivos já estavam')} na lista e não ${repetidos === 1 ? 'entrou' : 'entraram'} de novo.`);
   }
-
-  async function useRandomLegend() {
-    try { const res = await api.get('/legends/random'); setCaption(res.data.text); showToast('success', 'Legenda carregada', 'Legenda aleatória aplicada.'); }
-    catch { showToast('warning', 'Sem legendas', 'Nenhuma legenda encontrada.'); }
+  function tirarMidias(chaves = itens.map(it => it.key)) {
+    const fora = new Set(chaves);
+    if (doUpload) setMedia(m => m.filter(f => !fora.has(chaveDoArquivo(f))));
+    else setLibraryMedia(m => m.filter(x => !fora.has(`lib-${x.id}`)));
+    setRecusadas(r => Object.fromEntries(Object.entries(r).filter(([k]) => !fora.has(k))));
   }
-
-  function handleDrop(e) {
-    e.preventDefault(); setDragOver(false);
-    const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('video/') || f.type.startsWith('image/'));
-    if (files.length) setMedia(prev => [...prev, ...files]);
+  function escolherDaBiblioteca(escolhidos) {
+    if (aberto === 'midias') {
+      setMediaSource('library');
+      setLibraryMedia(antes => [...new Map([...antes, ...escolhidos].map(m => [m.id, m])).values()]);
+      return;
+    }
+    const item = escolhidos.find(i => i?.filename);
+    if (!item) { if (escolhidos.length) showToast('error', 'Capa inválida', 'Esse item da biblioteca está sem arquivo. Escolha outro.'); return; }
+    if (aberto === 'capa') { setCoverLibFile(item); setCover(null); }
+    else setCapasPorConta(p => ({ ...p, [aberto]: { arquivo: item.filename, url: enderecoDe(item), rotulo: item.originalName || item.filename } }));
   }
 
   async function createPost(e, { semLegenda = false, misturar = false } = {}) {
     e?.preventDefault();
-    const hasMedia = mediaSource === 'library' ? libraryMedia.length > 0 : media.length > 0;
-    if (!hasMedia) return showToast('warning', 'Atenção', 'Selecione pelo menos uma mídia');
-    if (!selectedAccounts.length) return showToast('warning', 'Atenção', 'Selecione uma conta');
-    if (sairiaSemLegenda && !semLegenda) return setConfirmarSemLegenda(true);
+    if (posting) return undefined;
+    const agora = conferir();
+    const impedimento = agora.find(impede);
+    if (impedimento) { irPara(impedimento.onde); return showToast('warning', 'Falta um detalhe', impedimento.texto); }
+    if (!story && !textoFinal.trim() && !sorteando && !semLegenda) return setConfirmarSemLegenda(true);
     const misturados = gruposDaSelecao(selectedAccounts, accounts, grupos);
     if (misturados.length > 1 && !misturar) return setMistura(misturados);
+
     /* Envio grande: sobe em lotes temporários e associa os arquivos ao envio. */
-    const passaDoLimite = mediaSource !== 'library'
-      && media.reduce((s, f) => s + f.size, 0) + (cover?.size || 0) > LIMITE_POR_ENVIO;
+    const passaDoLimite = doUpload && media.reduce((s, f) => s + f.size, 0) + (cover?.size || 0) > LIMITE_POR_ENVIO;
     const form = new FormData();
-    if (mediaSource === 'library') {
-      form.append('mediaIds', JSON.stringify(libraryMedia.map(m => m.id)));
-    } else if (!passaDoLimite) {
-      media.forEach(file => form.append('media', file));
-    }
-    if (cover) form.append('cover', cover);
-    else if (coverLibFile?.filename) form.append('coverFilename', coverLibFile.filename);
-    /* Capa por perfil: uploads vão no campo `capas` (na ordem) e a lista diz
-       qual conta recebe qual — por `indice` (upload desta requisição) ou por
-       `arquivo` (já na biblioteca). Só contas ainda selecionadas. */
-    if (capaPorPerfil) {
-      const itens = [];
-      let indice = 0;
-      for (const [accountId, c] of Object.entries(capasPorConta)) {
-        if (!selectedAccounts.includes(accountId) || !c) continue;
-        if (c.file) { form.append('capas', c.file); itens.push({ accountId, indice: indice++ }); }
-        else if (c.arquivo) itens.push({ accountId, arquivo: c.arquivo });
+    if (!doUpload) form.append('mediaIds', JSON.stringify(libraryMedia.map(m => m.id)));
+    else if (!passaDoLimite) media.forEach(file => form.append('media', file));
+
+    if (comCapa) {
+      if (cover) form.append('cover', cover);
+      else if (coverLibFile?.filename) form.append('coverFilename', coverLibFile.filename);
+      /* Capa por perfil: uploads vão em `capas` e a lista diz qual conta recebe
+         qual, por `indice` (upload) ou `arquivo` (biblioteca). */
+      if (capaPorPerfil) {
+        const capas = [];
+        let indice = 0;
+        for (const [accountId, c] of Object.entries(capasPorConta)) {
+          if (!selectedAccounts.includes(accountId) || !c) continue;
+          if (c.file) { form.append('capas', c.file); capas.push({ accountId, indice: indice++ }); }
+          else if (c.arquivo) capas.push({ accountId, arquivo: c.arquivo });
+        }
+        if (capas.length) form.append('capasPorConta', JSON.stringify(capas));
       }
-      if (itens.length) form.append('capasPorConta', JSON.stringify(itens));
     }
-    form.append('caption', applyCTASuffix(caption, ctaSuffix));
-    /* O sufixo vai SEPARADO no sorteio: a caixa (com sufixo colado) é só a
-       reserva; o texto que sai é o sorteado, e o worker cola o sufixo nele. */
-    if (legendaAleatoria.ativa) {
+
+    form.append('caption', story ? '' : textoFinal);
+    /* O final fixo vai SEPARADO no sorteio: o worker o cola na legenda sorteada. */
+    if (!story && legendaAleatoria.ativa) {
       form.append('legendaAleatoria', JSON.stringify({
-        ativa: true,
-        categoria: legendaAleatoria.categoria || '',
-        sufixo: ctaSuffix.enabled && ctaSuffix.text.trim() ? ctaSuffix.text : '',
+        ativa: true, categoria: legendaAleatoria.categoria || '', sufixo: ctaSuffix.enabled && ctaSuffix.text.trim() ? ctaSuffix.text : '',
       }));
     }
     form.append('postType', postType);
     form.append('accounts', JSON.stringify(selectedAccounts));
-    form.append('intervalMinutes', intervaloEfetivo);
-    form.append('intervaloEntreContas', selectedCount > 1 ? intervaloEntreContas : 0);
-    form.append('simultaneousLimit', postsPorRodadaEfetivo);
-    /* Ordem, loop e marca. `multipart/form-data` só carrega texto — por isso a
-       marca vai como JSON e os booleanos como 'true'/'false'. O backend aceita
-       as duas formas; ver `lerDoCorpo` em marcaDagua.js. */
+    form.append('intervalMinutes', intervalo);
+    form.append('intervaloEntreContas', entreContas);
+    form.append('simultaneousLimit', porRodada);
     form.append('ordemDasMidias', ordemDasMidias);
     form.append('midiasAleatorias', String(midiasAleatorias));
-    /* Distribuição entre as contas (Nexora antigo); a personalizada vai mídia
-       a mídia, na ordem em que as mídias são enviadas. */
-    form.append('distribuicao', selectedCount > 1 ? distribuicao : 'todas');
-    const personalizada = selectedCount > 1 ? contasPorMidiaParaEnvio(itensDoEnvio, selectedAccounts, distribuicao, personalizadas) : null;
+    form.append('distribuicao', divisao);
+    const personalizada = contasPorMidiaParaEnvio(itens, selectedAccounts, divisao, personalizadas);
     if (personalizada) form.append('contasPorMidia', JSON.stringify(personalizada));
     form.append('loopInfinito', String(loopInfinito));
-    if (nomeDoEnvio.trim()) form.append('name', nomeDoEnvio.trim());
-    if (rotuloDoEnvio.trim()) form.append('rotulo', rotuloDoEnvio.trim());
-    /* Não há teto diário interno. A cota da API Meta é conferida no backend e
-       a fila retoma automaticamente se a plataforma pedir para aguardar. */
     if (marcaDagua.ativa) form.append('marcaDagua', JSON.stringify(marcaDagua));
-    /* Recalculado agora, no clique: "daqui 1h" conta a partir do envio; "em
-       sequência" relê o fim do último envio dessas contas. */
-    let fimEm = fimDaFila.fimEm;
-    if (inicioEscolhido === 'sequencia') {
-      try { fimEm = (await api.get('/posts/fim-da-fila', { params: { contas: selectedAccounts.join(',') } })).data?.fimEm || null; } catch { /* usa o que a tela mostrou */ }
-    }
-    if (inicioEscolhido === 'escolher' && !scheduledAt) return showToast('warning', 'Atenção', 'Escolha a data e a hora de início');
-    if (inicioEscolhido === 'escolher' && new Date(scheduledAt).getTime() < Date.now() - 60_000) return showToast('warning', 'Atenção', 'O horário escolhido já passou');
-    const comeca = inicioDoEnvio(inicioEscolhido, horasDepois, scheduledAt, fimEm, intervaloEfetivo);
-    if (comeca) form.append('scheduledAt', comeca.toISOString());
-    const mensagemDoFim = comeca ? 'Posts agendados!' : loopInfinito ? 'Loop infinito iniciado!' : 'Posts enviados!';
-    /* Loop infinito não tem total: ele volta ao começo quando as mídias
-       acabam, então anunciar um número seria anunciar um fim que não vem. */
-    const detalheDoFim = loopInfinito
-      ? `${activeMediaCount} mídia(s) em ${selectedCount} conta(s), repetindo a cada ${intervaloEfetivo} min.`
-      : `${totalEstimated} publicações adicionadas à fila.`;
-    const rotulo = nomeDoEnvio.trim() ? `Enviando “${nomeDoEnvio.trim()}”` : `Enviando ${activeMediaCount} mídia(s) para ${selectedCount} conta(s)`;
 
-    rodar('postar', { rotulo, rota: '/posts', etapa: 'Subindo os arquivos', dados: { local: true } }, async progresso => {
+    /* Recalculado no clique: "daqui a 3 horas" conta a partir de agora, e a
+       sequência relê o fim do último envio dessas contas. */
+    let { fimEm } = fimDaFila;
+    if (inicioEscolhido === 'sequencia') {
+      try { fimEm = (await api.get('/posts/fim-da-fila', { params: { contas: chaveDasContas } })).data?.fimEm || null; } catch { /* usa o que a tela mostrou */ }
+    }
+    const quando = inicioDoEnvio(inicioEscolhido, horasDepois, scheduledAt, fimEm, intervalo);
+    if (quando) form.append('scheduledAt', quando.toISOString());
+
+    const oque = `${plural(itens.length, 'mídia', 'mídias')} em ${plural(selectedAccounts.length, 'conta', 'contas')}`;
+    const fim = {
+      mensagem: quando ? 'Envio agendado' : loopInfinito ? 'Repetição iniciada' : 'Envio na fila',
+      dados: { detalhe: loopInfinito ? `${oque}, repetindo sem parar.` : `${plural(resumo.publicacoes, 'publicação', 'publicações')}: ${oque}.` },
+    };
+    setRecusadas({});
+    rodar('postar', { rotulo: `Enviando ${oque}`, rota: '/posts', etapa: 'Subindo os arquivos', dados: { local: true } }, async progresso => {
       if (passaDoLimite) {
         const subidas = await enviarMidias(media, {
           temporario: true,
@@ -550,753 +382,156 @@ export default function Posts() {
         form.append('arquivosTemporarios', JSON.stringify(subidas.map(m => m.filename)));
       }
       await api.post('/posts', form, {
-        onUploadProgress: e => { if (!passaDoLimite && e.total) progresso({ pct: Math.min(99, Math.round((e.loaded / e.total) * 100)), etapa: 'Subindo os arquivos' }); },
+        onUploadProgress: ev => { if (!passaDoLimite && ev.total) progresso({ pct: Math.min(99, Math.round((ev.loaded / ev.total) * 100)), etapa: ev.loaded >= ev.total ? 'Conferindo as mídias' : 'Subindo os arquivos' }); },
       });
-      // Concluído: o que era deste envio sai do rascunho já — se a tela não estiver aberta, ela volta limpa.
-      try { localStorage.setItem(DRAFT_POSTS_KEY, JSON.stringify(soPreferencias(JSON.parse(localStorage.getItem(DRAFT_POSTS_KEY) || '{}')))); } catch { /* segue */ }
-      return { mensagem: mensagemDoFim, dados: { detalhe: detalheDoFim } };
+      // O que era deste envio sai do rascunho já: se a tela não estiver aberta, ela volta limpa.
+      try { localStorage.setItem(CHAVE_DO_RASCUNHO, JSON.stringify(soPreferencias(JSON.parse(localStorage.getItem(CHAVE_DO_RASCUNHO) || '{}')))); } catch { /* segue */ }
+      return fim;
     }).catch(() => { /* o erro chega pela tarefa (efeito abaixo) */ });
+    return undefined;
   }
 
-  /** Tudo o que foi escolhido para ESTE envio volta ao zero; as preferências (intervalo, marca…) ficam. */
+  /** O que era DESTE envio volta ao zero; as preferências (intervalo, logo…) ficam. */
   function limparFormulario() {
     setCaption(''); setMedia([]); setLibraryMedia([]); setCover(null); setCoverLibFile(null);
-    setCapasPorConta({}); setCapaPorPerfil(false); setSelectedAccounts([]);
-    setScheduledAt(''); setInicioEscolhido('agora'); setSelectedLegend('');
-    setNomeDoEnvio(''); setRotuloDoEnvio(''); setLoopInfinito(false);
+    setCapasPorConta({}); setCapaPorPerfil(false); setSelectedAccounts([]); setPersonalizadas({});
+    setScheduledAt(''); setInicioEscolhido('agora'); setLoopInfinito(false);
     setLegendaAleatoria(l => ({ ...l, ativa: false }));
   }
 
-  /* O fim do envio — com a tela aberta na hora ou ao voltar para ela depois. */
+  /* O fim do envio, com a tela aberta na hora ou ao voltar para ela depois. */
   useEffect(() => {
     if (!tarefaDeEnvio || tarefaDeEnvio.fase === 'rodando') return;
     if (tarefaDeEnvio.fase === 'ok') {
-      limparFormulario();  
-      showToast('success', tarefaDeEnvio.mensagem || 'Posts enviados!', tarefaDeEnvio.dados?.detalhe || '');
+      limparFormulario();
+      showToast('success', tarefaDeEnvio.mensagem || 'Envio na fila', tarefaDeEnvio.dados?.detalhe || '');
       setPosted(true);
       setTimeout(() => setPosted(false), 2500);
       load();
     } else {
-      showToast('error', 'Erro', tarefaDeEnvio.mensagem || 'Erro ao criar posts.');
+      const problemas = tarefaDeEnvio.dados?.problemas || [];
+      if (problemas.length) {
+        setRecusadas(Object.fromEntries(problemas.map(p => [itens[p.posicao]?.key, `${p.motivo.charAt(0).toUpperCase()}${p.motivo.slice(1)}.`]).filter(([k]) => k)));
+        irPara('midia');
+      }
+      showToast('error', 'O envio não saiu', tarefaDeEnvio.mensagem || 'Erro ao criar o envio.');
     }
     consumir('postar');
   }, [tarefaDeEnvio]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function statusBadgeClass(status) {
-    if (status === 'concluido') return 'badge-green';
-    if (status === 'erro') return 'badge-red';
-    if (status === 'processando') return 'badge-indigo';
-    if (status === 'agendado') return 'badge-amber';
-    if (status === 'parcial') return 'badge-amber';
-    return 'badge-gray';
-  }
-
-
-  /* ── Icon ── */
-  const pageIcon = (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/>
-    </svg>
-  );
-
-  /* ── Header actions ── */
-  const pageActions = (
-    <>
-      <Button variant="ghost" onClick={retryAllErrors} loading={retryingAll}>
-        {!retryingAll && '↻ '}Reprocessar vencidos
-      </Button>
-      <Button variant="primary" style={{ minWidth: 120 }}
-        disabled={posting}
-        onClick={() => document.getElementById('postform').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))}>
-        {posting ? (
-          <><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" style={{ animation: 'spin 1s linear infinite' }}><path d="M21 12a9 9 0 11-6.219-8.56"/></svg>{tarefaDeEnvio?.pct != null ? `Publicando… ${tarefaDeEnvio.pct}%` : 'Publicando…'}</>
-        ) : posted ? (
-          <><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><polyline points="20 6 9 17 4 12"/></svg>Publicado!</>
-        ) : (
-          inicio ? 'Agendar' : 'Publicar agora'
-        )}
-      </Button>
-    </>
-  );
-
-  /* ── Premium card style ── */
-  /* Superfícies do formulário sobre os tokens do sistema. O backdrop-filter
-     saiu: a tela tem oito cards empilhados, e desfocar o que está atrás de
-     cada um custa uma camada de composição por card sem nada por baixo que
-     valha a pena ver desfocado. */
-  const cardHdStyle = {
-    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-    gap: 'var(--mf-3)', padding: 'var(--mf-3) var(--mf-4)',
-    borderBottom: '1px solid var(--mf-border)',
-    flexWrap: 'wrap', rowGap: 'var(--mf-2)',
-  };
-  const cardBodyStyle = { padding: 'var(--mf-4)' };
+  const capasProprias = contas.filter(c => capasPorConta[String(c.id)]).length;
+  const estadoDaCapa = capaPorPerfil ? `Por perfil (${capasProprias} de ${contas.length})` : capaGeral ? 'Uma para todas' : 'Primeiro quadro do vídeo';
 
   return (
     <>
       <Toast toast={toast} onClose={() => setToast(null)} />
       <ConfirmModal open={confirmarSemLegenda} tone="primary" title="Publicar sem legenda?"
-        message={sorteioSemLegenda
-          ? `O sorteio está ligado, mas não há nenhuma legenda ativa${legendaAleatoria.categoria ? ` em ${legendaAleatoria.categoria}` : ' na biblioteca'}, e a caixa de legenda está vazia.`
+        message={legendaAleatoria.ativa
+          ? `O sorteio está ligado, mas não há nenhuma legenda ativa${legendaAleatoria.categoria ? ` em ${legendaAleatoria.categoria}` : ' na biblioteca'}.`
           : 'A caixa de legenda está vazia. Depois de publicado, só dá para colocar a legenda pelo app do Instagram.'}
         confirmLabel="Publicar sem legenda" cancelLabel="Voltar e escrever"
-        onCancel={() => setConfirmarSemLegenda(false)}
+        onCancel={() => { setConfirmarSemLegenda(false); irPara('legenda'); }}
         onConfirm={() => { setConfirmarSemLegenda(false); createPost(null, { semLegenda: true }); }} />
       <ConfirmarMistura grupos={mistura} aoCancelar={() => setMistura(null)}
         aoConfirmar={() => { setMistura(null); createPost(null, { semLegenda: true, misturar: true }); }} />
+      {aberto && (
+        <LibraryPickerModal {...(aberto === 'midias' ? {} : { mode: 'single', accept: 'image' })}
+          onClose={() => setAberto(null)} onConfirm={escolherDaBiblioteca} />
+      )}
 
-      <PageShell
-        icon={pageIcon}
-        title="Painel de Publicação"
-        subtitle="Publicações em tempo real · múltiplas contas"
-        accent="purple"
-        actions={pageActions}
-      >
-        {/* Form grid */}
-        {/* Envio em andamento — inclusive o que começou antes de sair desta tela. */}
+      <PageShell icon={<Send size={18} />} title="Postar" subtitle="Monte, confira na prévia e publique em todas as contas." accent="purple"
+        actions={<Link to="/fila" className="mf-btn mf-btn--secondary">Ver a fila</Link>}>
         {posting && (
-          <div role="status" data-envio-em-andamento style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', marginBottom: 16,
-            borderRadius: 'var(--mf-r-lg)', background: 'color-mix(in oklch, var(--mf-primary-500) 9%, var(--mf-surface-1))',
-            border: '1px solid color-mix(in oklch, var(--mf-primary-500) 40%, transparent)' }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--mf-primary-500)" strokeWidth="2.5" strokeLinecap="round" style={{ animation: 'spin 1s linear infinite', flexShrink: 0 }}><path d="M21 12a9 9 0 11-6.219-8.56"/></svg>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 'var(--mf-t-sm)', fontWeight: 700, color: 'var(--mf-text)' }}>
-                {tarefaDeEnvio.rotulo}{tarefaDeEnvio.pct != null ? ` — ${tarefaDeEnvio.pct}%` : ''}
-              </div>
-              <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', marginTop: 2 }}>
-                {tarefaDeEnvio.etapa || 'Em andamento'}. Pode usar outras telas — ao terminar, o formulário é limpo. Só não feche esta aba.
-              </div>
-              <div style={{ height: 4, borderRadius: 2, background: 'var(--mf-surface-3)', marginTop: 8, overflow: 'hidden' }}>
-                <div style={{ height: '100%', width: `${tarefaDeEnvio.pct ?? 10}%`, background: 'var(--mf-primary-500)', transition: 'width .3s' }} />
-              </div>
+          <div role="status" className="enviando" data-envio-em-andamento>
+            <span className="mf-spin" aria-hidden="true" />
+            <div>
+              <strong>{tarefaDeEnvio.rotulo}{tarefaDeEnvio.pct != null ? `: ${tarefaDeEnvio.pct}%` : ''}</strong>
+              <span>{tarefaDeEnvio.etapa || 'Em andamento'}. Pode usar outras telas; só não feche esta aba.</span>
+              <i><b style={{ width: `${tarefaDeEnvio.pct ?? 10}%` }} /></i>
             </div>
           </div>
         )}
-        <form id="postform" onSubmit={createPost} className="layout-form-2col" style={{ marginBottom: 20 }}>
 
-          {/* ── LEFT COLUMN ── */}
-          <motion.div
-            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25 }}
-          >
+        <form id="postform" ref={formulario} onSubmit={createPost}>
+          <div className="postar-principal">
+            <Cartao id="midia" icone="midia" titulo="Mídia" lado={(
+              <Segmentado rotulo="Origem da mídia" valor={doUpload ? 'upload' : 'library'} onChange={setMediaSource}
+                opcoes={[{ value: 'upload', label: 'Do aparelho' }, { value: 'library', label: 'Biblioteca' }]} />
+            )}>
+              <SeletorTipoPublicacao valor={postType} onChange={t => { setPostType(t); setRecusadas({}); }} />
+              <input ref={arquivoInput} type="file" accept="image/*,video/*" multiple hidden
+                onChange={e => { juntarArquivos(Array.from(e.target.files || [])); e.target.value = ''; }} />
+              <MidiasDoEnvio itens={itens} motivos={motivos} naPrevia={naPrevia || itens[0]?.key} doUpload={doUpload}
+                onArquivos={juntarArquivos} onEscolherArquivos={() => arquivoInput.current?.click()} onAbrirBiblioteca={() => setAberto('midias')}
+                onVer={setNaPrevia} onRemover={k => tirarMidias([k])} onLimpar={tirarMidias} />
+            </Cartao>
 
-            {/* Cabeçalho do grupo — "Compor": mídia, legenda, comentário, modo */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ width: 24, height: 24, borderRadius: 7, flexShrink: 0, background: 'color-mix(in oklch, var(--mf-mod-publicar) 15%, transparent)', color: 'var(--mf-mod-publicar)', display: 'grid', placeItems: 'center' }}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-              </span>
-              <h2 style={{ fontSize: 'var(--mf-t-sm)', fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--mf-text-2)', margin: 0 }}>Compor</h2>
-              <span style={{ flex: 1, height: 1, background: 'var(--mf-border)' }} />
-            </div>
-
-            {/* Upload / Biblioteca */}
-            {showLibPicker && (
-              <LibraryPickerModal
-                onClose={() => setShowLibPicker(false)}
-                onConfirm={items => setLibraryMedia(prev => {
-                  const existing = new Map(prev.map(m => [m.id, m]));
-                  items.forEach(m => existing.set(m.id, m));
-                  return Array.from(existing.values());
-                })}
-              />
+            {!story && (
+              <Cartao id="legenda" icone="legenda" titulo="Legenda">
+                <LegendaDoPost texto={caption} onTexto={setCaption} completa={textoFinal} legendas={legendasAtivas} categorias={categorias}
+                  sorteio={legendaAleatoria} onSorteio={setLegendaAleatoria} noSorteio={noSorteio.length}
+                  sufixo={ctaSuffix} onSufixo={updateCtaSuffix} aoGerenciar={() => navigate('/legends')} />
+              </Cartao>
             )}
 
-            {/* Picker de capa da biblioteca */}
-            {showCoverPicker && (
-              <LibraryPickerModal
-                mode="single"
-                accept="image"
-                onClose={() => setShowCoverPicker(false)}
-                onConfirm={items => {
-                  /* Recusa o item sem arquivo na hora da escolha. Aceitar e
-                     falhar depois, na hora de publicar, esconde o problema
-                     atrás de um passo que o usuário já considerava resolvido. */
-                  const escolhido = items.find(i => i?.filename);
-                  if (escolhido) { setCoverLibFile(escolhido); setCover(null); }
-                  else if (items.length) setToast({ type: 'error', title: 'Capa inválida', message: 'Esse item da biblioteca está sem arquivo. Escolha outro.' });
-                  setShowCoverPicker(false);
-                }}
-              />
-            )}
-            {/* Picker de capa POR PERFIL: mesma biblioteca, mas o resultado vai
-                para a conta que abriu o modal. */}
-
-            {pickerCapaDe && (
-              <LibraryPickerModal
-                mode="single"
-                accept="image"
-                onClose={() => setPickerCapaDe(null)}
-                onConfirm={items => {
-                  const escolhido = items.find(i => i?.filename);
-                  if (escolhido) {
-                    const url = escolhido.url ? `${API}${escolhido.url}` : `${API}/uploads/${escolhido.filename}`;
-                    setCapasPorConta(p => ({ ...p, [pickerCapaDe]: { arquivo: escolhido.filename, url, rotulo: escolhido.originalName || escolhido.filename } }));
-                  } else if (items.length) setToast({ type: 'error', title: 'Capa inválida', message: 'Esse item da biblioteca está sem arquivo. Escolha outro.' });
-                  setPickerCapaDe(null);
-                }}
-              />
-            )}
-            <div className="mf-card">
-              <div style={cardHdStyle}>
-                <TituloDeCartao icone="midia">Mídia</TituloDeCartao>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  {/* Source toggle */}
-                  <Segmentado
-                    rotulo="Origem da mídia"
-                    opcoes={[{ value:'upload', label:'Upload' }, { value:'library', label:'Biblioteca' }]}
-                    valor={mediaSource} onChange={setMediaSource} mod="publicar"
-                  />
-                  <span className="mf-mono" style={{ fontSize:'var(--mf-t-micro)', borderRadius:'var(--mf-r-full)', padding:'2px 8px', whiteSpace:'nowrap',
-                    background:'color-mix(in oklch, var(--mf-mod-contas) 12%, transparent)',
-                    color:'var(--mf-mod-contas)',
-                    border:'1px solid color-mix(in oklch, var(--mf-mod-contas) 26%, transparent)' }}>
-                    {activeMediaCount} {activeMediaCount === 1 ? 'arquivo' : 'arquivos'}
-                  </span>
-                </div>
-              </div>
-              <div style={cardBodyStyle}>
-                {/* Tipo da publicação — cartões grandes: é a decisão que muda
-                    formato do arquivo, existência de capa e caminho de publicação. */}
-                <div style={{ marginBottom: 'var(--mf-4)' }}>
-                  <SeletorTipoPublicacao valor={postType} onChange={setPostType} mod="publicar" />
-                </div>
-
-                {/* O par "Upload de arquivos | Abrir biblioteca" que ficava aqui
-                    duplicava o seletor do cabeçalho (que escolhe a fonte) E os
-                    botões de dentro da área de arraste (que fazem a ação). Eram
-                    seis botões para duas ações, um terço da tela em 510px. */}
-
-                {mediaSource === 'upload' ? (
-                  <>
-                    <div
-                      className={`upload-zone${dragOver ? ' drag-over' : ''}`}
-                      onDragOver={e => { e.preventDefault(); setDragOver(true); }}
-                      onDragLeave={() => setDragOver(false)}
-                      onDrop={handleDrop}
-                    >
-                      <input ref={arquivoInput} type="file" accept="image/*,video/*" multiple hidden
-                        onChange={e => {
-                          const files = Array.from(e.target.files || []);
-                          setMedia(prev => [...prev, ...files]);
-                          e.target.value = '';
-                        }} />
-                      <div style={{ marginBottom: 8 }}>
-                        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--mf-mod, var(--mf-primary-500))' }}>
-                          <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
-                        </svg>
-                      </div>
-                      <strong>Arraste ou envie seus vídeos / fotos</strong>
-                      <span>MP4, MOV, JPG, PNG — sem limite de quantidade</span>
-                      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                        <Button variant="primary" size="sm" onClick={() => arquivoInput.current?.click()}>Selecionar arquivos</Button>
-                        <Button variant="ghost" size="sm" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowLibPicker(true); setMediaSource('library'); }}>Usar da biblioteca</Button>
-                      </div>
-                    </div>
-                    {media.length > 0 && (
-                      /* Teto de altura com rolagem própria. Sem ele, 40 vídeos
-                         viravam 40 cartões empilhados e a página inteira crescia
-                         até o botão Publicar sumir para baixo da dobra. O
-                         `paddingRight` deixa a barra de rolagem fora dos cartões
-                         em vez de cobrir a coluna da direita. */
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(100px,1fr))', gap: 8, marginTop: 12,
-                        maxHeight: 'min(520px, 55vh)', overflowY: 'auto', paddingRight: 4, alignContent: 'start' }}>
-                        {media.map((file, i) => (
-                          <MediaCard
-                            key={`${file.name}-${i}`}
-                            file={file}
-                            index={i}
-                            onRemove={idx => setMedia(m => m.filter((_, j) => j !== idx))}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <button type="button" onClick={() => setShowLibPicker(true)}
-                      style={{ width: '100%', padding: '16px 16px', border: '1.5px dashed color-mix(in oklch, var(--mf-primary-500) 35%, transparent)', borderRadius: 'var(--mf-r-md)', background: 'color-mix(in oklch, var(--mf-primary-500) 4%, transparent)', cursor: 'pointer', color: 'var(--mf-mod, var(--mf-accent-500))', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, transition: 'all var(--mf-fast) var(--mf-ease-out)' }}>
-                      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
-                      <span style={{ fontSize: 'var(--mf-t-sm)', fontWeight: 600 }}>Escolher da biblioteca</span>
-                      <span style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)' }}>Selecione mídias já enviadas nas suas pastas</span>
-                    </button>
-                    {libraryMedia.length > 0 && (
-                      <div style={{ marginTop: 12 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                          <span style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', fontFamily: 'var(--mf-mono)' }}>{libraryMedia.length} selecionado(s)</span>
-                          <button type="button" onClick={() => setShowLibPicker(true)} style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-mod, var(--mf-accent-500))', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>+ Adicionar mais</button>
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(80px,1fr))', gap: 6,
-                          maxHeight: 'min(520px, 55vh)', overflowY: 'auto', paddingRight: 4, alignContent: 'start' }}>
-                          {libraryMedia.map((m, i) => {
-                            const isVideo = /\.(mp4|mov|webm|avi|mkv)$/i.test(m.filename || '');
-                            const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-                            const src = isVideo ? `${API_URL}/uploads/${(m.filename||'').replace(/\.[^.]+$/,'')}.thumb.jpg` : `${API_URL}${m.url || `/uploads/${m.filename}`}`;
-                            return (
-                              <div key={m.id} style={{ position: 'relative', aspectRatio: '9/16', borderRadius: 'var(--mf-r-sm)', overflow: 'hidden', border: '1px solid var(--mf-border)', background: 'var(--mf-bg)' }}>
-                                {/* Esconder a imagem quebrada deixava o cartão PRETO, com só o
-                                    botão de remover — foi o que apareceu no celular com vinte
-                                    mídias escolhidas, porque a miniatura só era gerada no upload
-                                    do Loop (ver services/miniaturaDeVideo.js). A miniatura agora
-                                    é gerada nos dois caminhos, mas ela leva alguns segundos para
-                                    ficar pronta e os vídeos antigos podem não ter: sem imagem, o
-                                    cartão mostra o ÍCONE e o nome, que é o que identifica. */}
-                                <img src={src} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                                  onError={e => { e.target.style.visibility = 'hidden'; e.target.parentElement?.setAttribute('data-sem-capa', 'sim'); }} />
-                                <span aria-hidden="true" className="sem-capa-ico" style={{ position: 'absolute', inset: 0, display: 'none', alignItems: 'center', justifyContent: 'center', color: 'var(--mf-text-3)' }}>
-                                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                                    <rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 9l5 3-5 3z"/>
-                                  </svg>
-                                </span>
-                                <button type="button" onClick={() => setLibraryMedia(prev => prev.filter(x => x.id !== m.id))}
-                                   style={{ position: 'absolute', top: 3, right: 3, width: 18, height: 18, borderRadius: 'var(--mf-r-xs)', background: 'color-mix(in oklch, var(--mf-danger-500) 85%, transparent)', border: 'none', color: 'var(--mf-text)', cursor: 'pointer', fontSize: 'var(--mf-t-nano)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✕</button>
-                                <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, background: 'linear-gradient(transparent,oklch(0 0 0 / .7))', padding: '12px 4px 2px' }}>
-                                  <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text)', fontFamily: 'var(--mf-mono)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>#{i+1} {m.originalName || m.filename}</div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </>
-                )}
-
-                {/* ── Ordem da fila ────────────────────────────────────────
-                    Estas três opções decidem em que ordem as mídias entram na
-                    fila, e a ordem é fixada na criação do job — o worker só
-                    caminha pelo array. Ver `ordemDasMidias.js`.
-
-                    Só aparecem com duas ou mais mídias: com uma, ordem não é
-                    uma pergunta. */}
-                {(activeMediaCount > 1 || loopInfinito) && (
-                  <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--mf-border)' }}>
-                    <label style={{ fontSize: 'var(--mf-t-micro)', fontWeight: 700, color: 'var(--mf-text-3)', letterSpacing: .5, textTransform: 'uppercase', display: 'block', marginBottom: 7 }}>
-                      Ordem de postagem
+            <section className="mf-card postar-opcionais" aria-label="Capa e logo">
+              {comCapa && (
+                <Opcional titulo="Capa" estado={estadoDaCapa}>
+                  <div className="capa-geral">
+                    {capaGeral && <img src={capaGeral} alt="Capa escolhida" />}
+                    <Button size="sm" onClick={() => setAberto('capa')}>Da biblioteca</Button>
+                    <label className="mf-btn mf-btn--secondary mf-btn--sm">
+                      <input type="file" accept="image/*" hidden onChange={e => { setCover(e.target.files?.[0] || null); setCoverLibFile(null); e.target.value = ''; }} />
+                      Do aparelho
                     </label>
-                    <Select value={ordemDasMidias} onValueChange={setOrdemDasMidias}
-                      disabled={midiasAleatorias}
-                      className="mf-select-trigger--cheio"
-                      options={[
-                        { value: 'antigos_primeiro', label: 'Mais antigos primeiro (padrão)' },
-                        { value: 'recentes_primeiro', label: 'Mais recentes primeiro' },
-                        { value: 'selecao', label: 'Na ordem em que eu escolhi' },
-                      ]} />
-                    <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', marginTop: 6, lineHeight: 1.6 }}>
-                      {mediaSource === 'library'
-                        ? 'Ordem de entrada na fila.'
-                        /* Upload direto não tem data na biblioteca: todos
-                           acabaram de subir. Dizer isso evita a pergunta
-                           "escolhi recentes primeiro e nada mudou". */
-                        : 'No upload direto, a ordem é a que você selecionou.'}
-                    </div>
-
-                    {midiasAleatorias && (
-                      <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-warning-500)', marginTop: 6 }}>
-                        Embaralhar está ligado em Distribuição — a ordem acima não vale.
-                      </div>
-                    )}
-                    <ChaveDeOpcao
-                      titulo="Modo Loop Infinito"
-                      descricao="Repete as mídias continuamente, respeitando o intervalo."
-                      marcada={loopInfinito}
-                      onChange={setLoopInfinito}
-                    />
+                    {capaGeral && <Button variant="ghost" size="sm" onClick={() => { setCover(null); setCoverLibFile(null); }}>Tirar</Button>}
                   </div>
-                )}
-              </div>
-            </div>
-
-            {/* Caption */}
-            <div className="mf-card">
-              <div style={cardHdStyle}>
-                <TituloDeCartao icone="legenda">Legenda</TituloDeCartao>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <Button variant="ghost" size="sm" onClick={() => navigate('/legends')}>Gerenciar →</Button>
-                  <span style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', fontFamily: 'var(--mf-mono)' }}>{caption.length}/2200</span>
-                </div>
-              </div>
-              <div style={cardBodyStyle}>
-                {legends.length > 0 && (
-                  <div style={{ marginBottom: 10 }}>
-                    <Select
-                      value={selectedLegend || '_nenhuma'}
-                      placeholder="Selecione uma legenda salva..."
-                      options={[
-                        { value: '_nenhuma', label: 'Selecione uma legenda salva...' },
-                        ...legends.map(l => ({ value: l.id, label: l.title })),
-                      ]}
-                      onValueChange={id => {
-                        const real = id === '_nenhuma' ? '' : id;
-                        setSelectedLegend(real);
-                        const l = legends.find(l => l.id === real);
-                        if (l) setCaption(l.text);
-                        else if (!real) setCaption('');
-                      }}
-                    />
-                  </div>
-                )}
-                <textarea className="txta"
-                  placeholder="Legenda — #hashtags e {variáveis} funcionam"
-                  value={caption} maxLength={2200} onChange={e => setCaption(e.target.value)} rows={4} />
-                <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', marginTop: 4, fontFamily: 'var(--mf-mono)' }}>
-                  Variáveis: {VARIAVEIS.join(' ')}
-                </div>
-                {(() => {
-                  /* O Instagram aceita até 5 hashtags por post; acima disso a Meta
-                     pode publicar SEM a legenda. O servidor corta as excedentes. */
-                  const n = (applyCTASuffix(caption, ctaSuffix).match(/#[\p{L}\p{N}_]+/gu) || []).length;
-                  if (n <= 5) return n ? (
-                    <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', marginTop: 4 }}>{n}/5 hashtags</div>
-                  ) : null;
-                  return (
-                    <div data-testid="aviso-hashtags" style={{ fontSize: 'var(--mf-t-small)', color: 'var(--mf-warning-500, #f5af20)', marginTop: 6, lineHeight: 1.4 }}>
-                      ⚠️ {n} hashtags — o Instagram aceita até 5 por post. Só as 5 primeiras vão; as outras {n - 5} saem antes de publicar (com mais de 5, a Meta pode publicar sem a legenda).
-                    </div>
-                  );
-                })()}
-                <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-                  <Button variant="ghost" size="sm" onClick={useRandomLegend}>Aleatória</Button>
-                </div>
-
-                {/* ── Sortear da biblioteca a cada post ─────────────────────
-                    "Aleatória" acima preenche a caixa UMA vez; isto aqui faz o
-                    worker sortear uma legenda diferente para cada post do
-                    envio (legendaAleatoria.js), sem repetir em sequência. */}
-                <div style={{ marginTop: 10, borderTop: '1px solid var(--mf-border)', paddingTop: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                    <label style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', userSelect: 'none' }}>
-                      <Checkbox checked={legendaAleatoria.ativa}
-                        onChange={v => setLegendaAleatoria(p => ({ ...p, ativa: v }))} />
-                      Sortear da biblioteca a cada post
-                      <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 600, color: 'var(--mf-text-3)', fontFamily: 'var(--mf-mono)' }}>{legendasAtivas.length} ativa{legendasAtivas.length === 1 ? '' : 's'}</span>
-                    </label>
-                    {legendaAleatoria.ativa && categoriasDeLegenda.length > 1 && (
-                      <Select value={legendaAleatoria.categoria || '_todas'}
-                        onValueChange={v => setLegendaAleatoria(p => ({ ...p, categoria: v === '_todas' ? '' : v }))}
-                        aria-label="Categoria das legendas sorteadas"
-                        options={[
-                          { value: '_todas', label: 'Todas as categorias' },
-                          ...categoriasDeLegenda.map(([nome, n]) => ({ value: nome, label: `${nome} (${n})` })),
-                        ]} />
-                    )}
-                  </div>
-                  {legendaAleatoria.ativa && (
-                    <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', marginTop: 6, lineHeight: 1.65 }}>
-                      {legendasNoSorteio > 0 ? (
-                        <>Cada post recebe uma das <strong style={{ color: 'var(--mf-text-2)' }}>{legendasNoSorteio}</strong> legendas{legendaAleatoria.categoria ? <> de <strong style={{ color: 'var(--mf-text-2)' }}>{legendaAleatoria.categoria}</strong></> : ''}, sem repetir em sequência. Variáveis, <code style={{ fontFamily: 'var(--mf-mono)', color: 'var(--mf-mod-publicar)' }}>{'{a|b}'}</code> e o sufixo continuam valendo. O texto acima só entra se a biblioteca ficar vazia.</>
-                      ) : (
-                        <span style={{ color: 'var(--mf-warning-500)' }}>
-                          Nenhuma legenda ativa{legendaAleatoria.categoria ? ` em ${legendaAleatoria.categoria}` : ' na biblioteca'} — {caption.trim() ? 'o envio sairia com o texto acima.' : 'o envio sairia sem legenda.'}{' '}
-                          <button type="button" onClick={() => navigate('/legends')} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--mf-mod-publicar)', cursor: 'pointer', fontSize: 'inherit', fontWeight: 700 }}>Cadastrar legendas →</button>
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* ── Variação de legenda por conta (spintax) ──────────────────
-                    Guia + prévia. O backend resolve `{a|b}` por conta no publish
-                    (variarLegenda.js) sempre que houver o padrão — a UI aqui só
-                    explica e mostra o resultado. Distinto das {variáveis}: aqui
-                    é escolha entre opções, com `|`. */}
-                <div style={{ marginTop: 10, borderTop: '1px solid var(--mf-border)', paddingTop: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--mf-t-xs)', color: 'var(--mf-mod-publicar)', fontWeight: 700, marginBottom: 4 }}>
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>
-                    Variação de legenda
-                    <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 600, color: 'var(--mf-text-3)', fontFamily: 'var(--mf-mono)' }}>engajamento</span>
-                  </div>
-                  <div style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', lineHeight: 1.65 }}>
-                    Escreva opções entre chaves separadas por <code style={{ fontFamily: 'var(--mf-mono)', color: 'var(--mf-mod-publicar)' }}>|</code>: <code style={{ fontFamily: 'var(--mf-mono)', color: 'var(--mf-text-2)' }}>{'{Bom dia|Oi|E aí}'} pessoal</code>. Cada conta recebe uma combinação fixa e diferente — evita a mesma legenda idêntica em todas.
-                  </div>
-                  {mudaPorConta(applyCTASuffix(caption, ctaSuffix)) && selectedCount > 0 && (
-                    <div style={{ marginTop: 8, border: '1px solid var(--mf-border)', borderRadius: 'var(--mf-r-sm)', overflow: 'hidden' }}>
-                      <div style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 700, letterSpacing: .5, textTransform: 'uppercase', color: 'var(--mf-text-3)', padding: '7px 10px', background: 'var(--mf-surface-2)', borderBottom: '1px solid var(--mf-border)' }}>
-                        Prévia por conta
-                      </div>
-                      {accounts.filter(a => selectedAccounts.includes(a.id)).slice(0, 3).map(a => (
-                        <div key={a.id} style={{ padding: '8px 10px', borderBottom: '1px solid var(--mf-border-subtle)' }}>
-                          <div style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 700, color: 'var(--mf-mod-publicar)', fontFamily: 'var(--mf-mono)' }}>@{a.username}</div>
-                          <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-2)', lineHeight: 1.5, marginTop: 2, whiteSpace: 'pre-wrap' }}>
-                            {previaDaLegenda(applyCTASuffix(caption, ctaSuffix), a)}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                {/* CTA sufixo automático */}
-                <div style={{ marginTop: 10, borderTop: '1px solid var(--mf-border)', paddingTop: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: ctaSuffix.enabled ? 8 : 0 }}>
-                    <label style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', userSelect: 'none' }}>
-                      <Checkbox checked={ctaSuffix.enabled} onChange={v => updateCtaSuffix({ enabled: v })} />
-                      Sufixo automático na legenda
-                    </label>
-                    {ctaSuffix.enabled && (
-                      <span style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', fontFamily: 'var(--mf-mono)' }}>adicionado ao final</span>
-                    )}
-                  </div>
-                  {ctaSuffix.enabled && (
-                    <textarea
-                      value={ctaSuffix.text}
-                      onChange={e => updateCtaSuffix({ text: e.target.value })}
-                      rows={2}
-                      placeholder={`Ex: \n\n🔗 Link na bio`}
-                      style={{ width:'100%', padding:'var(--mf-3)', borderRadius:'var(--mf-r-md)', border:'1px solid var(--mf-border)', background:'var(--mf-surface-2)', color:'var(--mf-text)', fontSize:'var(--mf-t-sm)', lineHeight:1.5, resize:'vertical', fontFamily:'inherit', boxSizing:'border-box', outline:'none' }}
-                    />
-                  )}
-                </div>
-
-              </div>
-            </div>
-
-            {/* Cover */}
-            <details className="mf-card post-opcional">
-              <summary style={cardHdStyle}>
-                <TituloDeCartao icone="capa">Capa do Reel</TituloDeCartao>
-                <span style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)' }}>{capaPorPerfil ? 'Geral + uma por perfil' : 'Opcional — aplica a todos'}</span>
-              </summary>
-              <div style={cardBodyStyle}>
-                {/* Botões de origem */}
-                <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-                  <button type="button"
-                    onClick={() => setShowCoverPicker(true)}
-                    style={{ flex: 1, padding: '8px 0', borderRadius: 'var(--mf-r-sm)', border: '1px solid var(--mf-border)', background: coverLibFile ? 'color-mix(in oklch, var(--mf-mod-contas) 8%, transparent)' : 'var(--mf-border-subtle)', color: coverLibFile ? 'var(--mf-mod, var(--mf-accent-500))' : 'var(--mf-text-2)', fontSize: 'var(--mf-t-xs)', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, transition: 'all var(--mf-fast) var(--mf-ease-out)' }}>
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-                    {/* `filename` não é obrigatório no modelo de mídia, então
-                        pode chegar vazio. Antes isto era `.slice()` direto num
-                        possível undefined, e a exceção derrubava o render
-                        inteiro — a tela ficava em branco ao escolher a capa. */}
-                    {nomeDaCapa ? nomeDaCapa.slice(0, 18) + (nomeDaCapa.length > 18 ? '…' : '') : 'Da biblioteca'}
-                  </button>
-                  <label style={{ flex: 1, padding: '8px 0', borderRadius: 'var(--mf-r-sm)', border: '1px solid var(--mf-border)', background: cover ? 'color-mix(in oklch, var(--mf-info-500) 8%, transparent)' : 'var(--mf-border-subtle)', color: cover ? 'var(--mf-info-500)' : 'var(--mf-text-2)', fontSize: 'var(--mf-t-xs)', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, transition: 'all var(--mf-fast) var(--mf-ease-out)' }}>
-                    <input type="file" accept="image/*" style={{ display: 'none' }}
-                      onChange={e => { setCover(e.target.files?.[0] || null); setCoverLibFile(null); }} />
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                    {cover ? cover.name.slice(0, 18) + '…' : 'Upload'}
-                  </label>
-                </div>
-                {/* Preview / estado vazio */}
-                {(cover || coverLibFile) ? (
-                  <div style={{ position: 'relative', display: 'inline-block' }}>
-                    {cover
-                      ? <img src={previewCapa || undefined} alt="Capa" style={{ height: 80, borderRadius: 'var(--mf-r-sm)', objectFit: 'cover', border: '1px solid var(--mf-border)' }} />
-                      : <img src={urlDaCapa} alt="Capa" style={{ height: 80, borderRadius: 'var(--mf-r-sm)', objectFit: 'cover', border: '1px solid var(--mf-border)' }} />
-                    }
-                    <button type="button" onClick={() => { setCover(null); setCoverLibFile(null); }}
-                      style={{ position: 'absolute', top: -6, right: -6, width: 18, height: 18, borderRadius: 'var(--mf-r-full)', background: 'var(--mf-danger-500)', border: 'none', color: 'var(--mf-text)', fontSize: 'var(--mf-t-micro)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}>✕</button>
-                  </div>
-                ) : (
-                  <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', fontStyle: 'italic' }}>Sem capa — usa o primeiro frame do vídeo</div>
-                )}
-
-                {/* ── Capa por perfil ───────────────────────────────────────
-                    Uma capa diferente para cada conta do envio (a cara da dona
-                    do perfil, a cor da marca). Quem não tem a sua herda a capa
-                    geral acima. O backend troca `cover` por conta na hora de
-                    publicar — capaPorConta.js. */}
-                <div style={{ marginTop: 12, borderTop: '1px solid var(--mf-border)', paddingTop: 10 }}>
-                  <label style={{ fontSize: 'var(--mf-t-xs)', color: 'var(--mf-text-2)', display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', userSelect: 'none' }}>
-                    <Checkbox checked={capaPorPerfil} onChange={setCapaPorPerfil} />
-                    Capa por perfil
-                    <span style={{ fontSize: 'var(--mf-t-nano)', fontWeight: 600, color: 'var(--mf-text-3)', fontFamily: 'var(--mf-mono)' }}>uma capa para cada conta</span>
-                  </label>
+                  <label className="opcional__chave"><Switch size="sm" checked={capaPorPerfil} onChange={setCapaPorPerfil} label="Uma capa para cada perfil" />Uma capa para cada perfil</label>
                   {capaPorPerfil && (
-                    <div style={{ marginTop: 8 }}>
-                      <CapasPorPerfil
-                        contas={accounts.filter(a => selectedAccounts.includes(a.id))}
-                        capas={capasPorConta}
-                        capaGeralUrl={cover ? previewCapa : (coverLibFile ? urlDaCapa : '')}
-                        onBiblioteca={id => setPickerCapaDe(id)}
-                        onArquivo={(id, f) => setCapasPorConta(p => ({ ...p, [id]: { file: f, url: URL.createObjectURL(f), rotulo: f.name } }))}
-                        onLimpar={id => setCapasPorConta(p => { const n = { ...p }; delete n[id]; return n; })}
-                      />
-                    </div>
+                    <CapasPorPerfil contas={contas} capas={capasPorConta} capaGeralUrl={capaGeral} onBiblioteca={setAberto}
+                      onArquivo={(id, f) => setCapasPorConta(p => ({ ...p, [id]: { file: f, url: URL.createObjectURL(f), rotulo: f.name } }))}
+                      onLimpar={id => setCapasPorConta(p => Object.fromEntries(Object.entries(p).filter(([k]) => k !== id)))} />
                   )}
-                </div>
-              </div>
-            </details>
-
-            {/* ── Logo no vídeo ─────────────────────────────────────────
-                O logo da pessoa no canto de cada vídeo e foto deste envio.
-                Vai como marca d'água (só o logo, sem o @): o servidor o
-                desenha na conversão de cada conta — marcaDagua.js. */}
-            <details className="mf-card post-opcional" data-logo-postar>
-              <summary style={cardHdStyle}>
-                <TituloDeCartao icone="marca">Logo no vídeo</TituloDeCartao>
-                <span style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)' }}>Opcional — aplica a todos</span>
-              </summary>
-              <div style={cardBodyStyle}>
-                <LogoNoVideo
-                  logo={logoSalvo} setLogo={setLogoSalvo}
+                </Opcional>
+              )}
+              {/* O logo vai como marca d'água sem o @: o servidor o desenha em cada vídeo e foto (marcaDagua.js). */}
+              <Opcional titulo="Meu logo" estado={logo ? 'Em todas as mídias' : 'Desligado'} data-logo-postar>
+                <LogoNoVideo logo={logoSalvo} setLogo={setLogoSalvo}
                   valor={{ ativa: marcaDagua.ativa && marcaDagua.logo, canto: marcaDagua.logoCanto, tamanho: marcaDagua.logoTamanho, opacidade: marcaDagua.logo ? marcaDagua.opacidade : 90 }}
-                  onChange={v => setMarcaDagua({ ...MARCA_PADRAO, ativa: v.ativa, arroba: false, logo: v.ativa, logoCanto: v.canto, logoTamanho: v.tamanho, opacidade: v.opacidade })}
-                />
-              </div>
-            </details>
+                  onChange={v => setMarcaDagua({ ...MARCA_PADRAO, ativa: v.ativa, arroba: false, logo: v.ativa, logoCanto: v.canto, logoTamanho: v.tamanho, opacidade: v.opacidade })} />
+              </Opcional>
+            </section>
 
+            <Cartao id="contas" icone="contas" titulo="Contas">
+              <AccountPicker cotas={cotas} accounts={accounts} grupos={grupos} selected={selectedAccounts} onChange={setSelectedAccounts} />
+            </Cartao>
 
-          </motion.div>
+            <Cartao id="envio" icone="relogio" titulo="Envio">
+              <ConfiguracoesDeEnvio
+                inicio={{
+                  modo: inicioEscolhido, onModo: id => { setInicioEscolhido(id); if (id !== 'escolher') setScheduledAt(''); },
+                  agendadoEm: scheduledAt, onAgendadoEm: setScheduledAt, horas: horasDepois, onHoras: setHorasDepois, comeca, fimDaFila,
+                }}
+                intervalo={intervaloLigado ? intervalMins : 0} onIntervalo={m => { setIntervaloLigado(m > 0); if (m > 0) setIntervalMins(m); }}
+                entreContas={intervaloEntreContas} onEntreContas={setIntervaloEntreContas}
+                porRodada={porRodada} onPorRodada={setSimultaneousLimit}
+                distribuicao={distribuicao} onDistribuicao={setDistribuicao} personalizadas={personalizadas} onPersonalizadas={setPersonalizadas}
+                ordem={midiasAleatorias ? 'embaralhar' : ordemDasMidias} doUpload={doUpload}
+                onOrdem={id => { setMidiasAleatorias(id === 'embaralhar'); if (id !== 'embaralhar') setOrdemDasMidias(id); }}
+                loop={loopInfinito} onLoop={setLoopInfinito} itens={itens} contas={contas} porConta={resumo.porConta} />
+            </Cartao>
+          </div>
 
-          {/* ── RIGHT COLUMN ── */}
-          <motion.div
-            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25, delay: 0.06 }}
-          >
-
-            {/* Cabeçalho do grupo — "Enviar": ritmo, contas, publicar */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ width: 24, height: 24, borderRadius: 7, flexShrink: 0, background: 'color-mix(in oklch, var(--mf-mod-publicar) 15%, transparent)', color: 'var(--mf-mod-publicar)', display: 'grid', placeItems: 'center' }}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z"/></svg>
-              </span>
-              <h2 style={{ fontSize: 'var(--mf-t-sm)', fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--mf-text-2)', margin: 0 }}>Enviar</h2>
-              <span style={{ flex: 1, height: 1, background: 'var(--mf-border)' }} />
-            </div>
-
-            {/* Contas primeiro (como o Nexora antigo): escolher as contas não pode
-                empurrar nada — as Configurações de envio, que crescem com 2+ contas,
-                ficam DEPOIS, e o botão de publicar no fim. */}
-            <div className="mf-card">
-              <div style={cardHdStyle}>
-                <TituloDeCartao icone="contas">Contas</TituloDeCartao>
-              </div>
-              <div style={cardBodyStyle}>
-                <div style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', marginBottom: 10 }}>
-                  Cada conta publica cada mídia uma vez.
-                </div>
-
-                <AccountPicker
-                  cotas={cotas}
-                  accounts={accounts}
-                  grupos={grupos}
-                  selected={selectedAccounts}
-                  onChange={setSelectedAccounts}
-                />
-              </div>
-            </div>
-
-            {/* ── Configurações de envio ─────────────────────────────────────
-                Quatro blocos na ordem em que se decide: nome, ritmo, início e
-                o resumo do que vai acontecer. Cada bloco com um rótulo e uma
-                linha de ajuda, no máximo. */}
-            <div className="mf-card">
-              <div style={cardHdStyle}>
-                <TituloDeCartao icone="envio">Configurações de envio</TituloDeCartao>
-              </div>
-              <div style={cardBodyStyle}>
-                <ConfiguracoesDeEnvio
-                  inicioModo={inicioEscolhido}
-                  onInicioModo={id => { setInicioEscolhido(id); if (id !== 'escolher') setScheduledAt(''); }}
-                  agendadoEm={scheduledAt} onAgendadoEm={setScheduledAt}
-                  horasDepois={horasDepois} onHorasDepois={setHorasDepois}
-                  inicioCalculado={inicio} fimDaFila={fimDaFila}
-                  intervaloMin={intervalMins} onIntervaloMin={setIntervalMins}
-                  intervaloLigado={intervaloLigado} onIntervaloLigado={setIntervaloLigado}
-                  entreContasMin={intervaloEntreContas} onEntreContasMin={setIntervaloEntreContas}
-                  porRodada={postsPorRodadaEfetivo} onPorRodada={setSimultaneousLimit}
-                  distribuicao={distribuicao} onDistribuicao={setDistribuicao}
-                  personalizadas={personalizadas} onPersonalizadas={setPersonalizadas}
-                  aleatoria={midiasAleatorias} onAleatoria={setMidiasAleatorias} loop={loopInfinito}
-                  itens={itensDoEnvio} contas={contasEscolhidas} limiteDaCota={limiteDaCota}
-                />
-              </div>
-            </div>
-
-            {/* Publicar: fica preso no rodapé da coluna enquanto se rola pelas configurações. */}
-            <div className="mf-card" style={{ position: 'sticky', bottom: 12, zIndex: 5, boxShadow: '0 -12px 32px -18px rgb(0 0 0 / .7)' }}>
-              <div style={cardBodyStyle}>
-                <button className="btn-primary" type="submit" disabled={posting}
-                  style={{
-                    width: '100%', justifyContent: 'center', padding: '14px 12px', marginTop: 0,
-                    fontSize: 'var(--mf-t-body)', fontWeight: 750, letterSpacing: '.01em',
-                    display: 'flex', alignItems: 'center', gap: 9, borderRadius: 'var(--mf-r-lg)',
-                    border: 'none',
-                    transition: 'all var(--mf-normal) var(--mf-ease-out)',
-                    /* Gradiente e brilho: e o botao que dispara a acao da tela
-                       inteira, e ate aqui tinha o mesmo peso de um secundario. */
-                    background: posted
-                      ? 'linear-gradient(135deg, var(--mf-success-500), #059669)'
-                      : 'linear-gradient(135deg, color-mix(in oklch, var(--mf-mod-publicar) 86%, white) 0%, var(--mf-mod-publicar) 48%, color-mix(in oklch, var(--mf-mod-publicar) 72%, black) 100%)',
-                    boxShadow: posting ? 'none'
-                      : '0 6px 20px -6px color-mix(in oklch, var(--mf-mod-publicar) 65%, transparent), inset 0 1px 0 color-mix(in oklch, white 28%, transparent)',
-                    opacity: posting ? 0.85 : 1,
-                  }}>
-                  {posting ? (
-                    <>
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" style={{ animation: 'spin 1s linear infinite', flexShrink: 0 }}><path d="M21 12a9 9 0 11-6.219-8.56"/></svg>
-                      {posting && tarefaDeEnvio?.pct != null ? `Publicando… ${tarefaDeEnvio.pct}%` : 'Publicando…'}
-                    </>
-                  ) : posted ? (
-                    <>
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" style={{ flexShrink: 0 }}><polyline points="20 6 9 17 4 12"/></svg>
-                      Publicado!
-                    </>
-                  ) : (
-                    <>
-                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                        {inicio
-                          ? <><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></>
-                          : <><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></>}
-                      </svg>
-                      {inicio ? 'Agendar postagens' : 'Publicar agora'}
-                    </>
-                  )}
-                </button>
-                <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-              </div>
-            </div>
-          </motion.div>
+          <aside className="postar-lado" ref={lateral} aria-label="Prévia e resumo do envio">
+            <PreviaDoPost itens={itens} atual={naPrevia} onAtual={setNaPrevia} postType={postType} contas={contas}
+              legendaDe={legendaDe} sorteada={sorteando} capaDe={capaDe} logo={logo} />
+            <ResumoDoEnvio resumo={resumo} midias={itens.length} contas={contas.length} loop={loopInfinito} intervalo={intervalo} comeca={comeca}
+              achados={achados} comLegenda={!story} aoIr={irPara} />
+            <BotaoDePublicar tarefa={tarefaDeEnvio} enviado={posted} agendado={temInicio} quantas={contas.length && !loopInfinito ? resumo.publicacoes : 0} />
+          </aside>
         </form>
 
-        {/* Posts list */}
-        {posts.length > 0 && (
-          <div className="mf-card" style={{ marginTop: 4 }}>
-            <div style={cardHdStyle}>
-              <TituloDeCartao icone="fila">Posts registrados</TituloDeCartao>
-              <span style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-text-3)', fontFamily: 'var(--mf-mono)' }}>{postPagination?.total || posts.length} no total</span>
-            </div>
-            <div className="queue-list">
-              {primeiraCarga && !posts.length && <EsqueletoLista itens={5} />}
-              {posts.map(post => (
-                <div className="queue-row" key={post.id}>
-                  <div className="queue-icon" style={{ background: post.postType === 'reel' ? 'var(--indigo-dim)' : 'var(--cyan-dim)' }}>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                      {post.postType === 'reel'
-                        ? <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></>
-                        : <><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></>
-                      }
-                    </svg>
-                  </div>
-                  <div className="queue-info">
-                    <strong>{post.postType === 'reel' ? 'Reel' : 'Post'}</strong>
-                    <span>{post.accounts?.map(a => `@${a.username}`).join(', ') || 'Sem conta'}</span>
-                    {post.error && <em style={{ fontSize: 'var(--mf-t-micro)', color: 'var(--mf-danger-500)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', marginTop: 1 }}>{post.error}</em>}
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-                    <span className={`badge ${statusBadgeClass(post.status)}`}>{post.status}</span>
-                    <span style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)', fontFamily: 'var(--mf-mono)' }}>
-                      {post.scheduledAt ? new Date(post.scheduledAt).toLocaleString('pt-BR') : new Date(post.createdAt).toLocaleString('pt-BR')}
-                    </span>
-                  </div>
-                  {['erro', 'parcial', 'cancelado'].includes(post.status) && (
-                    <Button variant="ghost" size="sm" onClick={() => retryPost(post.id)} loading={retryingId === post.id}>
-                      ↺ Retry
-                    </Button>
-                  )}
-                </div>
-              ))}
-            </div>
-            {postPagination && postPagination.pages > 1 && (
-              <div className="pagination">
-                <Pagination page={postPage} totalPages={postPagination.pages} onPageChange={goToPostPage} />
-                <span style={{ fontSize: 'var(--mf-t-nano)', color: 'var(--mf-text-3)' }}>{postPagination.total} posts</span>
-              </div>
-            )}
-          </div>
-        )}
+        <UltimasPublicacoes />
       </PageShell>
     </>
   );

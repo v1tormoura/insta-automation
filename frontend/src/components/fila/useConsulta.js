@@ -11,13 +11,13 @@ const soPreenchidos = ({ formato, ...filtros }) => Object.fromEntries(
  * Lista paginada e filtrada no servidor, relida a cada evento da fila. É a
  * mesma leitura na Fila e nos Logs; muda a rota e o que cada tela filtra.
  */
-export function useConsulta(url, filtrosIniciais) {
+export function useConsulta(url, filtrosIniciais, itensPorPagina = 10) {
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState('');
   const [filtros, setFiltros] = useState(filtrosIniciais);
   const [texto, setTexto] = useState('');
   const [pagina, setPagina] = useState(1);
-  const [porPagina, setPorPagina] = useState(10);
+  const [porPagina, setPorPagina] = useState(itensPorPagina);
   const [atualizando, setAtualizando] = useState(true);
   const [ocupado, setOcupado] = useState('');
   const iniciais = useRef(filtrosIniciais);

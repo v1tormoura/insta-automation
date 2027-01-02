@@ -16,7 +16,8 @@
 /* Fora das telas do Nexora (`.nx`): lá os botões usam as classes do Tailwind
    (`text-xs`, `text-muted-foreground`...), e esta regra, fora de camada,
    venceria todas. `:where` mantém a especificidade de antes no resto do app. */
-[data-mf] button:where(:not(.nx, .nx *)) { font: inherit; color: inherit; }
+/* `.mf-btn` fica de fora: o reset vencia a classe e tirava dos botões o peso, o tamanho e a cor (no claro, texto escuro sobre roxo). */
+[data-mf] button:where(:not(.nx, .nx *, .mf-btn)) { font: inherit; color: inherit; }
 
 /* Foco visível sempre — e só no teclado. `:focus-visible` evita o anel no
    clique de mouse sem punir quem navega por tabulação. */

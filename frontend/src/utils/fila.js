@@ -43,6 +43,18 @@ export function tituloDoEnvio(envio) {
   return { titulo: `${contagemDeMidias(envio)}${hora ? ` às ${hora}` : ''}`, proprio: false };
 }
 
+/** O nome que a pessoa deu ao envio de um registro; o automático só repete a data. */
+export function nomeProprioDoEnvio(item) {
+  const { titulo, proprio } = tituloDoEnvio({ nome: item.envio, quando: item.quando, midias: 1, formatos: [item.formato] });
+  return proprio ? titulo : '';
+}
+
+export const vaiSair = item => !!item.quando && new Date(item.quando) > new Date();
+
+/** A situação de um registro avulso: o "pendente" do banco pode ser pausado, agendado ou à espera da vez. */
+export const situacaoDoRegistro = item => (item.status !== 'pendente' ? item.status
+  : item.pausado ? 'pausado' : vaiSair(item) ? 'agendado' : 'aguardando');
+
 /** "Hoje", "Ontem", "29 de dezembro" (com o ano quando não é o atual). */
 export function diaDe(quando, agora = new Date()) {
   if (!quando) return 'Sem data';
