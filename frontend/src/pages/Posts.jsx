@@ -1,11 +1,12 @@
 import './Posts.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown, Send } from 'lucide-react';
+import { ChevronDown, PanelsTopLeft, PenLine, Send } from 'lucide-react';
 import api from '../services/api';
 import { enviarMidias, LIMITE_POR_ENVIO } from '../services/enviarMidias';
 import { useServerEvents } from '../services/useServerEvents';
-import { useAlturaVisivel } from '../services/useAlturaVisivel';
+import { useColunaPresa } from '../services/useColunaPresa';
+import { momentoDe } from '../services/momento';
 import { useLeituraLocal } from '../services/leituraLocal';
 import { conferirEnvio, impede, problemaDeDuracao } from '../services/conferenciaDoEnvio';
 import { contasDeCadaMidia, contasPorMidiaParaEnvio, plano } from '../services/planoDeEnvio';
@@ -28,8 +29,10 @@ import LogoNoVideo, { useLogo } from '../components/LogoNoVideo';
 import ConfirmModal from '../components/ConfirmModal';
 import ConfirmarMistura from '../components/contas/ConfirmarMistura';
 import ConfiguracoesDeEnvio from '../components/envio/ConfiguracoesDeEnvio';
+import ConferenciaDoEnvio from '../components/envio/ConferenciaDoEnvio';
 import LegendaDoPost from '../components/envio/LegendaDoPost';
 import MidiasDoEnvio from '../components/envio/MidiasDoEnvio';
+import OrdemDasMidias from '../components/envio/OrdemDasMidias';
 import PreviaDoPost from '../components/envio/PreviaDoPost';
 import ResumoDoEnvio, { BotaoDePublicar } from '../components/envio/ResumoDoEnvio';
 import UltimasPublicacoes from '../components/envio/UltimasPublicacoes';
@@ -65,14 +68,17 @@ function Cartao({ id, icone, titulo, lado, children }) {
   );
 }
 
-function Opcional({ titulo, estado, children, ...resto }) {
+/** Cartão que abre: capa e logo, que só parte dos envios usa. */
+function Opcional({ icone, titulo, estado, children, ...resto }) {
   return (
-    <details className="opcional" {...resto}>
-      <summary><strong>{titulo}</strong><span className="mf-trunc">{estado}</span><ChevronDown size={16} aria-hidden="true" /></summary>
+    <details className="mf-card opcional" {...resto}>
+      <summary><TituloDeCartao icone={icone}>{titulo}</TituloDeCartao><span className="mf-trunc">{estado}</span><ChevronDown size={16} aria-hidden="true" /></summary>
       <div>{children}</div>
     </details>
   );
 }
+
+const Grupo = ({ icone: Icone, children }) => <h2 className="postar-grupo"><span><Icone size={14} aria-hidden="true" /></span>{children}</h2>;
 
 export default function Posts() {
   const navigate = useNavigate();
@@ -142,7 +148,7 @@ export default function Posts() {
   const tarefaDeEnvio = useTarefa('postar');
   const posting = tarefaDeEnvio?.fase === 'rodando';
   const [posted, setPosted] = useState(false);
-  const [formulario, lateral] = useAlturaVisivel();
+  const [colunaDeEnvio, rolarAte] = useColunaPresa();
 
   /* ── O rascunho ───────────────────────────────────────────────────────── */
   const rascunhoLido = useRef(false);
@@ -277,7 +283,7 @@ export default function Posts() {
     setToast({ type, title, message });
     setTimeout(() => setToast(null), type === 'error' ? 8000 : 3500);
   }
-  const irPara = onde => document.getElementById(`postar-${onde}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const irPara = onde => rolarAte(document.getElementById(`postar-${onde}`));
 
   function juntarArquivos(arquivos) {
     if (!doUpload) setMediaSource('upload');
@@ -422,6 +428,14 @@ export default function Posts() {
   const capasProprias = contas.filter(c => capasPorConta[String(c.id)]).length;
   const estadoDaCapa = capaPorPerfil ? `Por perfil (${capasProprias} de ${contas.length})` : capaGeral ? 'Uma para todas' : 'Primeiro quadro do vídeo';
 
+  const passos = [
+    { onde: 'midia', rotulo: 'Mídia', pronto: plural(itens.length, 'pronta', 'prontas') },
+    !story && { onde: 'legenda', rotulo: 'Legenda', pronto: sorteando ? `Sorteada entre ${noSorteio.length}` : `${textoFinal.trim().length.toLocaleString('pt-BR')} caracteres` },
+    { onde: 'contas', rotulo: 'Contas', pronto: plural(contas.length, 'escolhida', 'escolhidas') },
+    { onde: 'envio', rotulo: 'Horário', pronto: `Começa ${momentoDe(comeca)}` },
+  ].filter(Boolean);
+  const botao = { tarefa: tarefaDeEnvio, enviado: posted, agendado: temInicio };
+
   return (
     <>
       <Toast toast={toast} onClose={() => setToast(null)} />
@@ -439,8 +453,8 @@ export default function Posts() {
           onClose={() => setAberto(null)} onConfirm={escolherDaBiblioteca} />
       )}
 
-      <PageShell icon={<Send size={18} />} title="Postar" subtitle="Monte, confira na prévia e publique em todas as contas." accent="purple"
-        actions={<Link to="/fila" className="mf-btn mf-btn--secondary">Ver a fila</Link>}>
+      <PageShell icon={<PanelsTopLeft size={18} />} title="Painel de Publicação" subtitle="Publicações em tempo real · múltiplas contas" accent="purple"
+        actions={<><Link to="/fila" className="mf-btn mf-btn--ghost">Ver a fila</Link><BotaoDePublicar {...botao} curto form="postform" /></>}>
         {posting && (
           <div role="status" className="enviando" data-envio-em-andamento>
             <span className="mf-spin" aria-hidden="true" />
@@ -452,8 +466,9 @@ export default function Posts() {
           </div>
         )}
 
-        <form id="postform" ref={formulario} onSubmit={createPost}>
-          <div className="postar-principal">
+        <form id="postform" onSubmit={createPost}>
+          <div className="postar-coluna">
+            <Grupo icone={PenLine}>Compor</Grupo>
             <Cartao id="midia" icone="midia" titulo="Mídia" lado={(
               <Segmentado rotulo="Origem da mídia" valor={doUpload ? 'upload' : 'library'} onChange={setMediaSource}
                 opcoes={[{ value: 'upload', label: 'Do aparelho' }, { value: 'library', label: 'Biblioteca' }]} />
@@ -464,6 +479,9 @@ export default function Posts() {
               <MidiasDoEnvio itens={itens} motivos={motivos} naPrevia={naPrevia || itens[0]?.key} doUpload={doUpload}
                 onArquivos={juntarArquivos} onEscolherArquivos={() => arquivoInput.current?.click()} onAbrirBiblioteca={() => setAberto('midias')}
                 onVer={setNaPrevia} onRemover={k => tirarMidias([k])} onLimpar={tirarMidias} />
+              <OrdemDasMidias quantas={itens.length} doUpload={doUpload} loop={loopInfinito} onLoop={setLoopInfinito}
+                ordem={midiasAleatorias ? 'embaralhar' : ordemDasMidias}
+                onOrdem={id => { setMidiasAleatorias(id === 'embaralhar'); if (id !== 'embaralhar') setOrdemDasMidias(id); }} />
             </Cartao>
 
             {!story && (
@@ -474,39 +492,46 @@ export default function Posts() {
               </Cartao>
             )}
 
-            <section className="mf-card postar-opcionais" aria-label="Capa e logo">
-              {comCapa && (
-                <Opcional titulo="Capa" estado={estadoDaCapa}>
-                  <div className="capa-geral">
-                    {capaGeral && <img src={capaGeral} alt="Capa escolhida" />}
-                    <Button size="sm" onClick={() => setAberto('capa')}>Da biblioteca</Button>
-                    <label className="mf-btn mf-btn--secondary mf-btn--sm">
-                      <input type="file" accept="image/*" hidden onChange={e => { setCover(e.target.files?.[0] || null); setCoverLibFile(null); e.target.value = ''; }} />
-                      Do aparelho
-                    </label>
-                    {capaGeral && <Button variant="ghost" size="sm" onClick={() => { setCover(null); setCoverLibFile(null); }}>Tirar</Button>}
-                  </div>
-                  <label className="opcional__chave"><Switch size="sm" checked={capaPorPerfil} onChange={setCapaPorPerfil} label="Uma capa para cada perfil" />Uma capa para cada perfil</label>
-                  {capaPorPerfil && (
-                    <CapasPorPerfil contas={contas} capas={capasPorConta} capaGeralUrl={capaGeral} onBiblioteca={setAberto}
-                      onArquivo={(id, f) => setCapasPorConta(p => ({ ...p, [id]: { file: f, url: URL.createObjectURL(f), rotulo: f.name } }))}
-                      onLimpar={id => setCapasPorConta(p => Object.fromEntries(Object.entries(p).filter(([k]) => k !== id)))} />
-                  )}
-                </Opcional>
-              )}
-              {/* O logo vai como marca d'água sem o @: o servidor o desenha em cada vídeo e foto (marcaDagua.js). */}
-              <Opcional titulo="Meu logo" estado={logo ? 'Em todas as mídias' : 'Desligado'} data-logo-postar>
-                <LogoNoVideo logo={logoSalvo} setLogo={setLogoSalvo}
-                  valor={{ ativa: marcaDagua.ativa && marcaDagua.logo, canto: marcaDagua.logoCanto, tamanho: marcaDagua.logoTamanho, opacidade: marcaDagua.logo ? marcaDagua.opacidade : 90 }}
-                  onChange={v => setMarcaDagua({ ...MARCA_PADRAO, ativa: v.ativa, arroba: false, logo: v.ativa, logoCanto: v.canto, logoTamanho: v.tamanho, opacidade: v.opacidade })} />
+            {comCapa && (
+              <Opcional icone="capa" titulo="Capa do Reel" estado={estadoDaCapa}>
+                <div className="capa-geral">
+                  {capaGeral && <img src={capaGeral} alt="Capa escolhida" />}
+                  <Button size="sm" onClick={() => setAberto('capa')}>Da biblioteca</Button>
+                  <label className="mf-btn mf-btn--secondary mf-btn--sm">
+                    <input type="file" accept="image/*" hidden onChange={e => { setCover(e.target.files?.[0] || null); setCoverLibFile(null); e.target.value = ''; }} />
+                    Do aparelho
+                  </label>
+                  {capaGeral && <Button variant="ghost" size="sm" onClick={() => { setCover(null); setCoverLibFile(null); }}>Tirar</Button>}
+                </div>
+                <label className="opcional__chave"><Switch size="sm" checked={capaPorPerfil} onChange={setCapaPorPerfil} label="Uma capa para cada perfil" />Uma capa para cada perfil</label>
+                {capaPorPerfil && (
+                  <CapasPorPerfil contas={contas} capas={capasPorConta} capaGeralUrl={capaGeral} onBiblioteca={setAberto}
+                    onArquivo={(id, f) => setCapasPorConta(p => ({ ...p, [id]: { file: f, url: URL.createObjectURL(f), rotulo: f.name } }))}
+                    onLimpar={id => setCapasPorConta(p => Object.fromEntries(Object.entries(p).filter(([k]) => k !== id)))} />
+                )}
               </Opcional>
-            </section>
+            )}
+            {/* O logo vai como marca d'água sem o @: o servidor o desenha em cada vídeo e foto (marcaDagua.js). */}
+            <Opcional icone="marca" titulo="Logo no vídeo" estado={logo ? 'Em todas as mídias' : 'Desligado'} data-logo-postar>
+              <LogoNoVideo logo={logoSalvo} setLogo={setLogoSalvo}
+                valor={{ ativa: marcaDagua.ativa && marcaDagua.logo, canto: marcaDagua.logoCanto, tamanho: marcaDagua.logoTamanho, opacidade: marcaDagua.logo ? marcaDagua.opacidade : 90 }}
+                onChange={v => setMarcaDagua({ ...MARCA_PADRAO, ativa: v.ativa, arroba: false, logo: v.ativa, logoCanto: v.canto, logoTamanho: v.tamanho, opacidade: v.opacidade })} />
+            </Opcional>
 
+            <Cartao id="previa" icone="previa" titulo="Prévia">
+              <PreviaDoPost itens={itens} atual={naPrevia} onAtual={setNaPrevia} postType={postType} contas={contas}
+                legendaDe={legendaDe} sorteada={sorteando} capaDe={capaDe} logo={logo} />
+              <ConferenciaDoEnvio passos={passos} achados={achados} aoIr={irPara} />
+            </Cartao>
+          </div>
+
+          <div className="postar-coluna" ref={colunaDeEnvio}>
+            <Grupo icone={Send}>Enviar</Grupo>
             <Cartao id="contas" icone="contas" titulo="Contas">
               <AccountPicker cotas={cotas} accounts={accounts} grupos={grupos} selected={selectedAccounts} onChange={setSelectedAccounts} />
             </Cartao>
 
-            <Cartao id="envio" icone="relogio" titulo="Envio">
+            <Cartao id="envio" icone="envio" titulo="Configurações de envio">
               <ConfiguracoesDeEnvio
                 inicio={{
                   modo: inicioEscolhido, onModo: id => { setInicioEscolhido(id); if (id !== 'escolher') setScheduledAt(''); },
@@ -516,19 +541,14 @@ export default function Posts() {
                 entreContas={intervaloEntreContas} onEntreContas={setIntervaloEntreContas}
                 porRodada={porRodada} onPorRodada={setSimultaneousLimit}
                 distribuicao={distribuicao} onDistribuicao={setDistribuicao} personalizadas={personalizadas} onPersonalizadas={setPersonalizadas}
-                ordem={midiasAleatorias ? 'embaralhar' : ordemDasMidias} doUpload={doUpload}
-                onOrdem={id => { setMidiasAleatorias(id === 'embaralhar'); if (id !== 'embaralhar') setOrdemDasMidias(id); }}
-                loop={loopInfinito} onLoop={setLoopInfinito} itens={itens} contas={contas} porConta={resumo.porConta} />
+                itens={itens} contas={contas} porConta={resumo.porConta} />
+              <ResumoDoEnvio resumo={resumo} midias={itens.length} contas={contas.length} loop={loopInfinito} intervalo={intervalo} comeca={comeca} />
             </Cartao>
-          </div>
 
-          <aside className="postar-lado" ref={lateral} aria-label="Prévia e resumo do envio">
-            <PreviaDoPost itens={itens} atual={naPrevia} onAtual={setNaPrevia} postType={postType} contas={contas}
-              legendaDe={legendaDe} sorteada={sorteando} capaDe={capaDe} logo={logo} />
-            <ResumoDoEnvio resumo={resumo} midias={itens.length} contas={contas.length} loop={loopInfinito} intervalo={intervalo} comeca={comeca}
-              achados={achados} comLegenda={!story} aoIr={irPara} />
-            <BotaoDePublicar tarefa={tarefaDeEnvio} enviado={posted} agendado={temInicio} quantas={contas.length && !loopInfinito ? resumo.publicacoes : 0} />
-          </aside>
+            <div className="postar-publicar mf-card">
+              <BotaoDePublicar {...botao} quantas={contas.length && !loopInfinito ? resumo.publicacoes : 0} />
+            </div>
+          </div>
         </form>
 
         <UltimasPublicacoes />

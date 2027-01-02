@@ -1,17 +1,11 @@
-import { AlertTriangle, CalendarClock, Check, Circle, Send, XCircle } from 'lucide-react';
+import { CalendarClock, Check, Send } from 'lucide-react';
 import { Button } from '../../design/components';
 import { momentoDe } from '../../services/momento';
 import { rotuloDeMinutos } from '../../services/planoDeEnvio';
 import { plural } from '../../utils/fila';
 
-const ICONES = { ok: Check, falta: Circle, erro: XCircle, aviso: AlertTriangle };
-const PIOR = ['erro', 'falta', 'aviso'];
-
-/** Quantas publicações, de quando a quando, e o que ainda falta. */
-export default function ResumoDoEnvio({ resumo, midias, contas, loop, intervalo, comeca, achados, comLegenda, aoIr }) {
-  const passos = [['midia', 'Mídia'], ...(comLegenda ? [['legenda', 'Legenda']] : []), ['contas', 'Contas'], ['envio', 'Horário']]
-    .map(([onde, rotulo]) => ({ onde, rotulo, estado: PIOR.find(n => achados.some(a => a.onde === onde && a.nivel === n)) || 'ok' }));
-  const recados = achados.filter(a => a.nivel !== 'falta');
+/** Quantas publicações saem, e de quando a quando. */
+export default function ResumoDoEnvio({ resumo, midias, contas, loop, intervalo, comeca }) {
   const pronto = midias > 0 && contas > 0;
 
   return (
@@ -29,29 +23,17 @@ export default function ResumoDoEnvio({ resumo, midias, contas, loop, intervalo,
             : resumo.duracaoMin > 0 && <div><dt>Termina</dt><dd>{momentoDe(resumo.terminaEm)}<small> · {rotuloDeMinutos(resumo.duracaoMin)}</small></dd></div>}
         </dl>
       )}
-
-      <ul className="resumo__passos" aria-label="O que já está pronto">
-        {passos.map(({ onde, rotulo, estado }) => {
-          const Icone = ICONES[estado];
-          return <li key={onde}><button type="button" data-estado={estado} onClick={() => aoIr(onde)}><Icone size={13} strokeWidth={estado === 'ok' ? 3 : 2} aria-hidden="true" />{rotulo}</button></li>;
-        })}
-      </ul>
-
-      {recados.length > 0 && (
-        <ul className="resumo__recados">
-          {recados.map(a => <li key={a.texto} data-nivel={a.nivel}><button type="button" onClick={() => aoIr(a.onde)}>{a.texto}</button></li>)}
-        </ul>
-      )}
     </div>
   );
 }
 
-export function BotaoDePublicar({ tarefa, enviado, agendado, quantas }) {
+/** `curto`: o do cabeçalho da página, sem a contagem. */
+export function BotaoDePublicar({ tarefa, enviado, agendado, quantas, curto = false, ...resto }) {
   const enviando = tarefa?.fase === 'rodando';
   const Icone = enviado ? Check : agendado ? CalendarClock : Send;
   return (
-    <Button type="submit" variant="primary" className="botao-publicar" loading={enviando} data-enviado={enviado || undefined}>
-      {enviando ? `Enviando…${tarefa.pct != null ? ` ${tarefa.pct}%` : ''}` : <><Icone size={17} aria-hidden="true" />{enviado ? 'Enviado!' : agendado ? 'Agendar' : 'Publicar agora'}{quantas > 1 && !enviado && <span>{quantas.toLocaleString('pt-BR')}</span>}</>}
+    <Button type="submit" variant="primary" className={curto ? undefined : 'botao-publicar'} loading={enviando} data-enviado={enviado || undefined} {...resto}>
+      {enviando ? `Enviando…${tarefa.pct != null ? ` ${tarefa.pct}%` : ''}` : <><Icone size={17} aria-hidden="true" />{enviado ? 'Enviado!' : agendado ? 'Agendar' : 'Publicar agora'}{!curto && quantas > 1 && !enviado && <span>{quantas.toLocaleString('pt-BR')}</span>}</>}
     </Button>
   );
 }

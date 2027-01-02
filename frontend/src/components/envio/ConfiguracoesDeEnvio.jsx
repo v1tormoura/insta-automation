@@ -1,10 +1,11 @@
-import { ArrowDownUp, CalendarClock, Clock, Layers, Minus, Plus, Repeat, Shuffle, Users } from 'lucide-react';
-import { Button, Switch } from '../../design/components';
-import { DISTRIBUICOES, ORDENS, ORDENS_DO_UPLOAD, atalhosDeHorario, semearPersonalizada } from '../../services/planoDeEnvio';
+import { CalendarClock, Clock, Layers, Minus, Plus, Shuffle, Users } from 'lucide-react';
+import { Button } from '../../design/components';
+import { DISTRIBUICOES, atalhosDeHorario, semearPersonalizada } from '../../services/planoDeEnvio';
 import { momentoDe, paraCampoLocal } from '../../services/momento';
 import EditorDeDistribuicao from './EditorDeDistribuicao';
 import EscolhaDeTempo from './EscolhaDeTempo';
 import Fichas from './Fichas';
+import Linha from './Linha';
 
 const INICIOS = [
   { id: 'agora', rotulo: 'Agora' },
@@ -14,18 +15,6 @@ const INICIOS = [
 ];
 const INTERVALOS = [15, 30, 60, 120, 360, 1440];
 const ENTRE_CONTAS = [1, 2, 5, 10, 30];
-
-function Linha({ icone: Icone, titulo, sub, children }) {
-  return (
-    <div className="envio-linha">
-      <div className="envio-linha__rotulo">
-        <Icone size={15} aria-hidden="true" />
-        <div>{titulo}{sub && <small>{sub}</small>}</div>
-      </div>
-      <div className="envio-linha__controle">{children}</div>
-    </div>
-  );
-}
 
 function Contador({ valor, minimo, maximo, onChange, rotulo }) {
   return (
@@ -73,8 +62,7 @@ function Quando({ modo, onModo, agendadoEm, onAgendadoEm, horas, onHoras, comeca
 /** Quando, de quanto em quanto tempo e para quem. Só aparece o que muda este envio. */
 export default function ConfiguracoesDeEnvio({
   inicio, intervalo, onIntervalo, entreContas, onEntreContas, porRodada, onPorRodada,
-  distribuicao, onDistribuicao, personalizadas, onPersonalizadas, ordem, onOrdem, doUpload, loop, onLoop,
-  itens, contas, porConta,
+  distribuicao, onDistribuicao, personalizadas, onPersonalizadas, itens, contas, porConta,
 }) {
   const ids = contas.map(c => String(c.id));
   const variasMidias = itens.length > 1;
@@ -114,21 +102,10 @@ export default function ConfiguracoesDeEnvio({
       )}
 
       {variasMidias && (
-        <Linha icone={ArrowDownUp} titulo="Ordem" sub="das mídias">
-          <Fichas rotulo="Ordem das mídias" opcoes={doUpload ? ORDENS_DO_UPLOAD : ORDENS}
-            valor={doUpload && ordem !== 'embaralhar' ? 'selecao' : ordem} onChange={onOrdem} />
-        </Linha>
-      )}
-
-      {variasMidias && (
         <Linha icone={Layers} titulo="Posts por vez" sub="em cada conta">
           <Contador rotulo="Posts por vez" valor={porRodada} minimo={1} maximo={itens.length} onChange={onPorRodada} />
         </Linha>
       )}
-
-      <Linha icone={Repeat} titulo="Repetir sempre" sub="recomeça quando acabar">
-        <Switch checked={loop} onChange={onLoop} label="Repetir sempre" />
-      </Linha>
     </div>
   );
 }

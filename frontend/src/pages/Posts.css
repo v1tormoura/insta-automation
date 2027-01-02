@@ -1,8 +1,11 @@
-/* A tela de Postar: o trabalho à esquerda e, à direita, a prévia, o resumo e o
-   botão sempre à vista. Os cartões são contêineres (`card`, em avancado.css). */
+/* A tela de Postar: "Compor" à esquerda, "Enviar" à direita, com o botão preso
+   no fim da coluna. Os cartões são contêineres (`card`, em avancado.css). */
 #postform { --mf-mod: var(--mf-mod-publicar); display: flex; flex-direction: column; gap: var(--mf-4); min-width: 0; }
-.postar-principal { display: grid; gap: var(--mf-4); min-width: 0; align-content: start; }
-.postar-principal > * { min-width: 0; scroll-margin-top: calc(var(--mf-topbar) + var(--mf-3)); }
+.postar-coluna { display: contents; }
+.postar-coluna > * { min-width: 0; scroll-margin-top: calc(var(--mf-topbar) + var(--mf-3)); }
+.postar-grupo { display: flex; align-items: center; gap: 10px; margin: 0; font-size: var(--mf-t-sm); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--mf-text-2); }
+.postar-grupo > span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; color: var(--mf-mod); background: color-mix(in oklab, var(--mf-mod) 15%, transparent); }
+.postar-grupo::after { content: ''; flex: 1; height: 1px; background: var(--mf-border); }
 
 .postar-cartao > header {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--mf-2) var(--mf-3);
@@ -91,6 +94,8 @@
 }
 .midias-envio .midia-envio__mais:hover { color: var(--mf-text); border-color: var(--mf-mod); }
 
+.envio-linhas.midias-ordem { margin-block: 0 calc(var(--mf-3) * -1); border-top: 1px solid var(--mf-border-subtle); }
+
 /* ── Legenda ────────────────────────────────────────────────────────────── */
 .legenda-post { display: grid; gap: var(--mf-3); min-width: 0; }
 .legenda-post textarea { display: block; width: 100%; box-sizing: border-box; border: 0; outline: 0; resize: vertical; background: transparent; color: var(--mf-text); font: inherit; font-size: var(--mf-t-body); line-height: 1.55; }
@@ -112,14 +117,13 @@
 .legenda-post__final > textarea { padding: var(--mf-2) var(--mf-3); }
 
 /* ── Capa e logo ────────────────────────────────────────────────────────── */
-.opcional + .opcional { border-top: 1px solid var(--mf-border-subtle); }
-.opcional > summary { display: flex; align-items: center; gap: var(--mf-3); min-height: 50px; padding: 0 var(--mf-5); cursor: pointer; list-style: none; }
+.opcional > summary { display: flex; align-items: center; gap: var(--mf-3); min-height: 58px; padding: 0 var(--mf-5); cursor: pointer; list-style: none; }
 .opcional > summary::-webkit-details-marker { display: none; }
-.opcional > summary strong { font-size: var(--mf-t-sm); color: var(--mf-text); white-space: nowrap; }
-.opcional > summary span { margin-left: auto; font-size: var(--mf-t-xs); color: var(--mf-text-3); }
+.opcional > summary > span { margin-left: auto; font-size: var(--mf-t-xs); color: var(--mf-text-3); }
 .opcional > summary svg { flex-shrink: 0; color: var(--mf-text-3); transition: rotate var(--mf-normal) var(--mf-ease-out); }
 .opcional[open] > summary svg { rotate: 180deg; }
-.opcional > div { display: grid; gap: var(--mf-4); padding: var(--mf-1) var(--mf-5) var(--mf-5); }
+.opcional[open] > summary { border-bottom: 1px solid var(--mf-border-subtle); }
+.opcional > div { display: grid; gap: var(--mf-4); padding: var(--mf-4) var(--mf-5) var(--mf-5); }
 .capa-geral { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mf-2); }
 .capa-geral img { height: 76px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: var(--mf-r-sm); border: 1px solid var(--mf-border); }
 
@@ -164,7 +168,7 @@
   .postar-cartao > header { padding: var(--mf-4) var(--mf-4) 0; }
   .postar-cartao__corpo { padding: var(--mf-4); }
   .opcional > summary { padding: 0 var(--mf-4); }
-  .opcional > div { padding: var(--mf-1) var(--mf-4) var(--mf-4); }
+  .opcional > div { padding: var(--mf-4); }
   .tipos button { flex-direction: column; gap: var(--mf-2); text-align: center; }
   .tipos__txt { justify-items: center; }
   .soltar { flex-wrap: wrap; padding: var(--mf-4); }
@@ -226,8 +230,7 @@
 }
 
 /* ── Resumo ─────────────────────────────────────────────────────────────── */
-.resumo { display: grid; gap: var(--mf-3); min-width: 0; }
-.resumo ul { list-style: none; margin: 0; padding: 0; }
+.resumo { display: grid; gap: var(--mf-3); min-width: 0; padding-top: var(--mf-4); border-top: 1px solid var(--mf-border); }
 .resumo__total { display: flex; align-items: center; gap: var(--mf-3); min-height: 38px; }
 .resumo__total > strong { font-size: 2rem; line-height: 1; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; color: var(--mf-text); }
 .resumo__total > span { font-size: var(--mf-t-sm); font-weight: 650; line-height: 1.3; color: var(--mf-text); }
@@ -238,43 +241,47 @@
 .resumo__tempo dt { color: var(--mf-text-3); }
 .resumo__tempo dd { margin: 0; text-align: right; font-weight: 650; color: var(--mf-text); }
 .resumo__tempo small { font-size: inherit; font-weight: 400; color: var(--mf-text-3); }
-.resumo__passos { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 1px; border: 1px solid var(--mf-border); border-radius: var(--mf-r-sm); overflow: hidden; background: var(--mf-border); }
-.resumo__passos button { width: 100%; min-height: 46px; display: grid; justify-items: center; align-content: center; gap: 4px; padding: 0 2px; border: 0; cursor: pointer; background: var(--mf-surface-1); color: var(--mf-text-2); font: inherit; font-size: var(--mf-t-micro); font-weight: 600; }
-.resumo__passos button:hover { background: var(--mf-surface-2); }
-.resumo__passos svg { color: var(--mf-text-3); }
-.resumo__passos [data-estado='ok'] svg { color: var(--mf-success-500); }
-.resumo__passos [data-estado='aviso'] svg { color: var(--mf-warning-500); }
-.resumo__passos [data-estado='erro'] svg { color: var(--mf-danger-500); }
-.resumo__recados { display: grid; gap: 4px; max-height: 118px; overflow-y: auto; }
-.resumo__recados li { --c: var(--mf-warning-500); }
-.resumo__recados li[data-nivel='erro'] { --c: var(--mf-danger-500); }
-.resumo__recados button { width: 100%; text-align: left; padding: 6px 9px; cursor: pointer; font: inherit; font-size: var(--mf-t-xs); line-height: 1.45; color: var(--mf-text-2); border: 0; border-left: 2px solid var(--c); border-radius: 0 var(--mf-r-xs) var(--mf-r-xs) 0; background: color-mix(in oklab, var(--c) 9%, transparent); overflow-wrap: anywhere; }
+
+/* ── Conferência ────────────────────────────────────────────────────────── */
+.conferencia { list-style: none; margin: 0; padding: 0; display: grid; align-content: center; min-width: 0; }
+.conferencia li + li { border-top: 1px solid var(--mf-border-subtle); }
+.conferencia button { --c: var(--mf-text-3); width: 100%; display: flex; align-items: flex-start; gap: var(--mf-3); padding: var(--mf-3) var(--mf-2); border: 0; border-radius: var(--mf-r-sm); background: none; text-align: left; cursor: pointer; }
+.conferencia button:hover { background: var(--mf-surface-2); }
+.conferencia [data-estado='ok'] { --c: var(--mf-success-500); }
+.conferencia [data-estado='aviso'] { --c: var(--mf-warning-500); }
+.conferencia [data-estado='erro'] { --c: var(--mf-danger-500); }
+.conferencia__ico { flex-shrink: 0; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--c); background: color-mix(in oklab, var(--c) 14%, transparent); }
+.conferencia__txt { min-width: 0; display: grid; gap: 1px; }
+.conferencia strong { font-size: var(--mf-t-sm); color: var(--mf-text); }
+.conferencia small { font-size: var(--mf-t-xs); line-height: 1.45; color: var(--mf-text-3); overflow-wrap: anywhere; }
+.conferencia [data-estado='erro'] small { color: var(--mf-text-2); }
 
 #postform .botao-publicar { width: 100%; height: 48px; border-radius: var(--mf-r-md); font-size: var(--mf-t-body); font-weight: 700; }
 .botao-publicar.mf-btn span:not(.mf-spin) { padding: 1px 8px; border-radius: var(--mf-r-full); background: oklch(1 0 0 / .2); font-size: var(--mf-t-xs); font-variant-numeric: tabular-nums; }
 .botao-publicar[data-enviado] { background: var(--mf-success-500); }
 
-/* ── A lateral em cada largura ──────────────────────────────────────────── */
-.postar-lado { min-width: 0; }
-@media (min-width: 1100px) {
-  #postform { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 24vw, 372px); gap: var(--mf-5); align-items: start; }
-  .postar-lado {
-    position: sticky; top: calc(var(--mf-topbar) + var(--mf-3)); box-sizing: border-box;
-    height: clamp(500px, calc(var(--altura, 100dvh) - var(--mf-3)), 920px); overflow-y: auto; overscroll-behavior: contain;
-    display: grid; grid-template-rows: minmax(180px, 1fr) auto auto; gap: var(--mf-4); padding: var(--mf-4);
-    border: 1px solid var(--mf-border); border-radius: var(--mf-r-lg); background: var(--mf-surface-1); box-shadow: var(--mf-shadow-1);
-  }
+/* ── A prévia ocupa o que sobrar da coluna ──────────────────────────────── */
+#postar-previa { display: flex; flex-direction: column; }
+#postar-previa > .postar-cartao__corpo { flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: 380px auto; }
+@container card (min-width: 480px) {
+  #postar-previa > .postar-cartao__corpo { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(340px, 1fr); gap: var(--mf-5); }
 }
-/* Numa coluna, a lateral se desfaz: a prévia e o resumo descem e o botão
-   acompanha a rolagem (só funciona como filho direto do formulário). */
-@media (max-width: 1099.98px) {
-  #postform { flex-flow: row wrap; }
-  .postar-principal, .botao-publicar.mf-btn { flex: 1 1 100%; }
-  .postar-lado { display: contents; }
-  .previa, .resumo { flex: 1 1 280px; padding: var(--mf-4); border: 1px solid var(--mf-border); border-radius: var(--mf-r-lg); background: var(--mf-surface-1); }
-  .resumo { align-content: center; }
-  .previa__palco { height: 340px; }
-  .botao-publicar.mf-btn { position: sticky; bottom: calc(var(--mf-3) + env(safe-area-inset-bottom, 0px)); z-index: 6; box-shadow: 0 10px 30px -8px oklch(0 0 0 / .6); }
+.postar-publicar { position: sticky; bottom: calc(var(--mf-3) + env(safe-area-inset-bottom, 0px)); z-index: 6; padding: var(--mf-3); box-shadow: 0 -12px 32px -18px oklch(0 0 0 / .7); }
+
+/* Uma coluna: a prévia vira a última conferida, e o botão já está preso embaixo. */
+@media (max-width: 999px) {
+  #postar-previa { order: 1; }
+  .postar-publicar { order: 2; }
+}
+@media (max-width: 640px) { [data-mf] .mf-btn[form='postform'] { display: none; } }
+
+/* Duas colunas. A da esquerda estica e a prévia cresce até o fim dela; a da
+   direita, quando é a mais curta, acompanha a rolagem (useColunaPresa). */
+@media (min-width: 1000px) {
+  #postform { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(340px, 1fr); gap: clamp(14px, 2vw, 28px); align-items: stretch; }
+  .postar-coluna { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .postar-coluna:last-child { align-self: start; position: sticky; top: var(--preso, 0px); }
+  #postar-previa { flex: 1 0 auto; max-height: max(460px, calc(100dvh - var(--mf-topbar) - var(--mf-6))); position: sticky; top: calc(var(--mf-topbar) + var(--mf-3)); }
 }
 
 /* ── Envio em andamento e últimas publicações ───────────────────────────── */
